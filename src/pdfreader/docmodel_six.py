@@ -2519,8 +2519,23 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
         # rows of single letters and digits (`10 a a a a b`) under 11.7 em
         # rules, which are separators; 7e9f's bars are 6 em.
         _short = (x1 - x0) / max(size, 1.0) <= _ITALIC_OPERAND_EM
-        if not ((_above_math or (_short and _operand(1)))
-                and (_below_math or (_short and _operand(-1)))):
+
+        # A NUMBER OVER MATHS IS A FRACTION. Digits alone do not make a side
+        # an operand (4333 p51's table of numbers has digits on both sides),
+        # but digits facing a side that IS maths do: lib:58cb38b964dd p265's
+        # `\frac{1}{(1-x^p)(1-x_2)}`, 7 em, has a lone upright `1` above it.
+        def _numeric(side):
+            gs = [g for g in glyphs
+                  if x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1
+                  and 0 < side * (g.baseline - mid) < window]
+            return bool(gs) and all(
+                all(c.isdigit() for c in (g.text or "").strip())
+                for g in gs)
+
+        up = _above_math or (_short and _operand(1))
+        dn = _below_math or (_short and _operand(-1))
+        if not ((up or (_short and dn and _numeric(1)))
+                and (dn or (_short and up and _numeric(-1)))):
             return "separator"
 
     # A frame rule is not a fraction bar. The border of a code listing runs
@@ -5628,6 +5643,64 @@ def _row_holds_both_sides_of(row, bar) -> bool:
             and any(g.baseline < mid for g in inside))
 
 
+def _has_word(grp) -> bool:
+    """Three touching text letters: a word, which a display fragment lacks."""
+    run, prev = 0, None
+    for g in sorted(grp, key=lambda g: g.rect[0]):
+        t = (g.text or "").strip()
+        if len(t) == 1 and t.isalpha() and not g.is_math:
+            touch = (prev is not None
+                     and g.rect[0] - prev.rect[2] < 0.1 * max(g.size, 1.0))
+            run = run + 1 if touch else 1
+            prev = g
+            if run >= 3:
+                return True
+        else:
+            run, prev = 0, None
+    return False
+
+
+def _absorb_band(groups: list, k: int, rule, span_pt: float) -> None:
+    r"""Join to row k every word-free row lying wholly in the bar's band.
+
+    A DISPLAY ROW CAN ARRIVE IN MANY PIECES. lib:58cb38b964dd p265
+    sets `\frac{\eta_R(\hat v_1^i \hat v_2^j)-..}{p^{1+e_0}v_1^{1+e_1}}
+    \equiv \frac{..}{..}`, and the grouper handed this pass fifteen
+    rows for its three lines -- the numerators' superscripts, their
+    bases, the hats with the subscripts, the denominators' scripts,
+    their bases -- each on its own baseline. Merging the one row
+    nearest above and below the bar left the rest stranded as
+    `1+e≡1+e` and `+e0v+e0v1`. Every glyph of such a fragment sits
+    within 1.5 em of the bar (a fraction's numerator and
+    denominator with their scripts do), it reaches into the bar's
+    x-range, and it holds no word -- three touching text letters --
+    which is how a prose line next to the display differs.
+    """
+    #: FULL-SIZE GLYPHS ARE HELD CLOSER. A numerator's or denominator's own
+    #: base sits about 0.7-1.05 em from the bar (p265: 1.03 em); its scripts
+    #: reach 1.3. The next prose line under an inline fraction sits 1.4 em
+    #: away and is all full size: lib:1a36bfe66b9c p154 page 3's
+    #: `G_1(\tau) = -G_1(\tau).`, no word in it, 1.43 em below two bars of
+    #: the line above, was swept into that line.
+    mid = 0.5 * (rule.rect[1] + rule.rect[3])
+    band = 1.5 * span_pt
+    near = 1.1 * span_pt
+    for i, grp in enumerate(groups):
+        if i == k or not grp:
+            continue
+        if not all(abs(g.baseline - mid)
+                   < (near if g.size >= 0.9 * span_pt else band)
+                   for g in grp):
+            continue
+        if not any(g.rect[2] > rule.rect[0] and g.rect[0] < rule.rect[2]
+                   for g in grp):
+            continue
+        if _has_word(grp):
+            continue
+        groups[k] = groups[k] + grp
+        groups[i] = []
+
+
 def _crop_in_layout_frame(crop, media, rotate=0) -> tuple:
     r"""The CropBox in the frame the glyphs are in: from the MediaBox origin.
 
@@ -6135,6 +6208,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # them -- otherwise numerator and denominator never meet and no `\frac`
         # can ever be built.
         rule_line: dict[int, int] = {}
+
         # A glyph of the row each bar was given to, so the bar can follow it
         # when a later pass merges that row into another (see the remap).
         rule_anchor: dict[int, object] = {}
@@ -6165,6 +6239,19 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             #: p293 L4 and L22, found by inkdrill-10.
             if (_row_straddles_bar(groups[up], r, span_pt)
                     or _row_straddles_bar(groups[dn], r, span_pt)):
+                # ...but the bar is still that fraction's own. When an
+                # earlier bar of one display row merged the row holding
+                # BOTH fractions' numerators with the one holding both
+                # denominators, this bar's numerator and denominator are
+                # already in that row and the row straddles it. Dropped
+                # here, the second fraction lost its bar and read flat:
+                # lib:58cb38b964dd p265's `\frac{\eta_R(..)-..}{p^{1+e_0}
+                # v_1^{1+e_1}} \equiv \frac{..}{p^{1+e_0}v_1^{1+e_1}}`.
+                for k in (up, dn):
+                    if _row_holds_both_sides_of(groups[k], r):
+                        rule_line[id(r)] = k
+                        rule_anchor[id(r)] = groups[k][0]
+                        break
                 continue
             groups[up] = groups[up] + groups[dn]
             groups[dn] = []
@@ -6207,6 +6294,18 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             if host is not None:
                 groups[up] = groups[up] + groups[host]
                 groups[host] = []
+        # AFTER every bar has made its own merges: absorbing fragments
+        # while the bars were still being placed changed which rows a later
+        # bar found nearest (lib:1a36bfe66b9c p154 page 3 then joined a
+        # whole prose line to the one above it).
+        for r in rules:
+            a = rule_anchor.get(id(r))
+            if a is None:
+                continue
+            k = next((i for i, grp in enumerate(groups)
+                      if any(g is a for g in grp)), None)
+            if k is not None:
+                _absorb_band(groups, k, r, span_pt)
         # 730 — REJOIN A ROW SPLIT BY A RAISED ELEMENT.
         #
         # Measured on wzlxjtu-006, `L=\prod_{i=0}^3 e^{\phi^i K^i}`:

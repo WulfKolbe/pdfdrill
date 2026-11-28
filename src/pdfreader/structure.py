@@ -1209,6 +1209,15 @@ def _merge_accents(glyphs: list[GlyphNode],
                 continue
             if width > 0.1 * a.size:
                 cx = 0.5 * (g.rect[0] + g.rect[2])
+                # A BASE TOUCHES ITS ACCENT. The window's 0.15 em margins let
+                # a glyph whose centre sits just outside the accent in; on
+                # lib:58cb38b964dd p265 `|\widehat{v}_1|` the bar [467.44,
+                # 470.21] ends before the hat [470.31, 475.84] begins, yet
+                # its centre 468.825 lies 0.01 inside the margin, and it came
+                # out `\widehat{|v}_1|`. A glyph with no horizontal overlap
+                # with the accent is beside it, not under it.
+                if g.rect[2] <= a.rect[0] or g.rect[0] >= a.rect[2]:
+                    continue
                 if a.rect[0] - 0.15 * a.size <= cx <= a.rect[2] + 0.15 * a.size:
                     under.append(j)
             else:
