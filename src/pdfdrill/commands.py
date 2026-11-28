@@ -476,6 +476,27 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                 f"  pdfdrill glyphlines {pdf.name}   (free: the page's own "
                 f"glyphs, with their coordinates)")
 
+    # T-0171 -- A SCAN WITH ITS OWN OCR LAYER IS TAUGHT BY THAT LAYER.
+    # `gd3-overlay read` (GLYPHDRILL3 8962f5b) learns the document's
+    # dictionary from the layer's text on gd3-learn's picked pages, reads
+    # every page with it, and takes the layer's line where gd3 withholds
+    # one. Measured by GLYPHDRILL3 on the judged page, today's route ->
+    # this: BH1 0.1248 -> 0.1061, BH3 0.0741 -> 0.0476, lib:025f 0.3018 ->
+    # 0.1869. Refused (exit 3) or absent, today's route reads the page and
+    # the reading says why, as `reader_fallback` does for pdfread.
+    overlay_fallback = None
+    if not no_dict and _scan_with_ocr_layer(pdf, text_layer):
+        if pages:
+            overlay_fallback = ("gd3-overlay reads every page; --pages "
+                                "asked for a selection")
+        else:
+            t_ov = time.monotonic()
+            state, doc, msg = _gd3.overlay_read(pdf, _gd3.doc_dir(sc.blob_dir))
+            secs_ov = time.monotonic() - t_ov
+            if state == "read":
+                return _write_overlay_reading(pdf, sc, doc, msg, secs_ov)
+            overlay_fallback = msg
+
     trees = _gd3.trees_path(sc.blob_dir, pdf)
     rejected = _gd3.rejected_path(sc.blob_dir, pdf)
     self_refused = _gd3.self_refused_path(sc.blob_dir, pdf)
@@ -607,6 +628,10 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                   "seconds_learn": round(secs_learn, 2),
                   "seconds_read": round(secs, 2),
                   "orchestrator": "pdfdrill.gd3"}
+    if overlay_fallback:
+        doc["overlay_fallback"] = overlay_fallback
+        out.append(f"gd3-overlay not used: {overlay_fallback}; today's "
+                   f"route read it.")
     target = Path(_gr_lines_target(pdf))
     n_pages = len(doc.get("pages") or [])
     n_lines = sum(len(p.get("lines") or []) for p in doc.get("pages") or [])
@@ -630,7 +655,9 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                 f"written; {target.name} is "
                 + ("unchanged." if target.exists() else "still absent.")
                 + (f" Learning {secs_learn:.1f} s, reading {secs:.1f} s."
-                   if (self_taught or hybrid) else ""))
+                   if (self_taught or hybrid) else "")
+                + (f" gd3-overlay not used: {overlay_fallback}."
+                   if overlay_fallback else ""))
     # A READING THAT COST MONEY IS PARKED, NOT CLOBBERED — the convention three
     # other call sites already follow. One lines.json per document means the
     # lane that runs last owns the name; it does not mean a paid reading may
@@ -658,6 +685,67 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         out.append("  NO LINE CARRIES TEXT. That is what the compiled-in fonts "
                    "do on a scan they cannot read: the boxes are right and the "
                    "words are absent. A dictionary is what changes it.")
+    out.append("Next: build the unified model from lines.json (pdfdrill model).")
+    return "\n".join(out)
+
+
+def _scan_with_ocr_layer(pdf, text_layer) -> bool:
+    """The board's scan-with-ocr-layer kind: text present, and a page whose
+    image covers at least 0.8 of its area (drillgroup board_run.page_kind)."""
+    from . import ocr_router as _or
+    if text_layer is None:
+        # glyphscan's own probes do not record the text layer; the fonts
+        # pdffonts lists say it, as board_run's page_kind reads them
+        text_layer = bool(_or.font_names_for(pdf))
+    if not text_layer:
+        return False
+    try:
+        imgs, pw, ph = _or._images_and_page_size(pdf)
+    except Exception:                                        # noqa: BLE001
+        return False
+    if not (pw and ph):
+        return False
+    return any(float(i.get("w_pt") or 0) * float(i.get("h_pt") or 0)
+               >= 0.8 * pw * ph for i in imgs)
+
+
+def _write_overlay_reading(pdf: Path, sc, doc: dict, msg: str,
+                           secs: float) -> str:
+    """lines.json from `gd3-overlay read`, with what read it."""
+    from . import gd3 as _gd3
+    doc["gd3"] = {"version": _gd3.version(), "identity": _gd3.identity(),
+                  "mode": "overlay", "route": "gd3-overlay read",
+                  "dictionary": True, "self_taught": False,
+                  "seconds_read": round(secs, 2),
+                  "orchestrator": "pdfdrill.gd3"}
+    target = Path(_gr_lines_target(pdf))
+    pages = doc.get("pages") or []
+    n_lines = sum(len(p.get("lines") or []) for p in pages)
+    with_text = sum(1 for p in pages for l in (p.get("lines") or [])
+                    if (l.get("text") or "").strip())
+    from collections import Counter
+    by_source = Counter(l.get("source") for p in pages
+                        for l in (p.get("lines") or []))
+    out = []
+    if _is_mathpix_lines(target):
+        bak = target.with_suffix(".mathpix.bak.json")
+        if not bak.exists():
+            bak.write_bytes(target.read_bytes())
+        out.append(f"  the MathPix reading that was there is kept as "
+                   f"{bak.name}.")
+    target.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    sc.set_evidence("glyphscan_lines", n_lines)
+    sc.set_evidence("glyphscan_dictionary", True)
+    sc.save()
+    out.insert(0, f"Read {len(pages)} page(s) with gd3-overlay: the scan's "
+                  f"own OCR layer taught gd3. {n_lines} lines, {with_text} "
+                  f"with text ("
+                  + ", ".join(f"{n} {k}" for k, n in sorted(
+                      by_source.items(), key=lambda kv: str(kv[0])))
+                  + f") -> {target.name} ({secs / max(1, len(pages)):.1f} "
+                  f"s/page).")
+    if msg:
+        out.insert(1, f"  {msg}")
     out.append("Next: build the unified model from lines.json (pdfdrill model).")
     return "\n".join(out)
 

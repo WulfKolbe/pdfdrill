@@ -92,6 +92,60 @@ def learn_tool() -> "Path | None":
     return t if t.is_file() else None
 
 
+def overlay_tool() -> "Path | None":
+    """`tools/gd3-overlay` (T-0171, GLYPHDRILL3 8962f5b and later), or None."""
+    h = home()
+    if h is None:
+        return None
+    t = h / "tools" / "gd3-overlay"
+    return t if t.is_file() and os.access(t, os.X_OK) else None
+
+
+#: what a reading's lines say when gd3 read them with the layer's dictionary
+#: (contracts/evidence.md section 2); a line the layer filled says ocr-layer
+OVERLAY_SOURCE = "overlay-adapted"
+
+
+def overlay_read(pdf: Path, out_dir: Path) -> "tuple[str, dict | None, str]":
+    """`gd3-overlay read PDF -o OUT`: the scan's own OCR layer teaches gd3.
+
+    ('read', doc, message) | ('refused', None, why) on exit 3 |
+    ('missing', None, why) | ('failed', None, why). The tool keeps its
+    teacher and dictionary in OUT.work beside OUT, so OUT is in the sidecar
+    and nothing lands in GLYPHDRILL3's tree (T-0145) or beside the PDF.
+    Every line keeps the source the tool gave it; one with none is gd3's.
+    """
+    tool = overlay_tool()
+    if tool is None:
+        h = home()
+        return ("missing", None,
+                f"no gd3-overlay in {h / 'tools' if h else 'GLYPHDRILL3'} "
+                f"(GLYPHDRILL3 8962f5b or later has it)")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / (Path(pdf).stem + ".overlay.lines.json")
+    out.unlink(missing_ok=True)
+    try:
+        res = subprocess.run([str(tool), "read", str(pdf), "-o", str(out)],
+                             capture_output=True, text=True,
+                             timeout=TIMEOUT, env=_env())
+    except (OSError, subprocess.SubprocessError) as e:
+        return "failed", None, f"gd3-overlay: {e}"
+    said = ((res.stderr or "") + (res.stdout or "")).strip().splitlines()
+    last = said[-1] if said else ""
+    if res.returncode != 0:
+        state = "refused" if res.returncode == 3 else "failed"
+        return state, None, f"gd3-overlay exit {res.returncode}: {last}"
+    try:
+        doc = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
+    except (OSError, ValueError, IndexError) as e:
+        return "failed", None, f"gd3-overlay wrote no reading: {e}"
+    for pg in doc.get("pages") or []:
+        for ln in pg.get("lines") or []:
+            ln.setdefault("source", OVERLAY_SOURCE)
+    return "read", doc, last
+
+
 def version() -> str:
     """The tree's own commit, for the artefact and for `doctor`, or "" when the
     tree is not a git work tree of its own.
