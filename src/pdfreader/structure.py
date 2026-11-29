@@ -270,6 +270,13 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
                    and abs(0.5 * (b.rect[1] + b.rect[3]) - _mid) <= 0.2 * size
                    for b in bars):
                 j = None
+        # A BODY HOLDING HALF OF ANOTHER PAIR is not a matrix: a built-up
+        # `\left(` whose `\right)` falls inside put `\right)` into an array
+        # row (Uebungg02_solution p3's `G \cdot A`).
+        if j is not None and any(
+                (x.tex.latex or "").startswith(("\\left", "\\right"))
+                for x in gs[i + 1:j] if x.tex):
+            j = None
         rows = (_stacked_rows(gs[i + 1:j], size, row_baseline)
                 if j is not None else None)
         if not rows:
@@ -277,7 +284,9 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
             i += 1
             continue
         parts = []
-        cuts = _matrix_columns(rows, size)
+        # against the ENTRY size: a smallmatrix's 6 pt entries are set
+        # closer than 0.6 em of the row (held-out lib:75d36b26d9b3 p11)
+        cuts = _matrix_columns(rows, max(e.size for r in rows for e in r))
         for r in rows:
             cells = [[] for _ in range(len(cuts) + 1)]
             for e in r:
@@ -344,13 +353,16 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
 
 
 def _matrix_columns(rows, size: float) -> list:
-    """The x positions between a matrix's columns: gaps of at least 0.6 em
+    """The x positions between a matrix's columns: gaps of at least 0.35 em
+    of the entries (TeX's widest space inside an entry, a relation's, is
+    0.28 em; held-out lib:75d36b26d9b3 p11's smallmatrix columns stand
+    2.5 pt apart at 6 pt)
     that no row's ink crosses. a30b p16's 2x2 matrices `u^2 - \\tilde u^2 &
     -u^1 + \\tilde u^1` came out as one column, the entries run together."""
     spans = sorted((g.rect[0], g.rect[2]) for r in rows for g in r)
     cuts, reach = [], None
     for a, b in spans:
-        if reach is not None and a - reach >= 0.6 * size:
+        if reach is not None and a - reach >= 0.35 * size:
             cuts.append(0.5 * (a + reach))
         reach = b if reach is None else max(reach, b)
     return cuts

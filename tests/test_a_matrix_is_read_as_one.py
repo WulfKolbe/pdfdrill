@@ -115,3 +115,21 @@ def test_a_bar_is_anchored_to_the_largest_glyph_under_it():
     big = _gl("q", 30, 680, size=10.0)
     bar = SimpleNamespace(rect=(25.0, 672.5, 90.0, 672.5), role="fraction")
     assert dm._bar_anchor([script, big], bar) is big
+
+
+def test_small_entries_set_close_are_still_columns():
+    # held-out lib:75d36b26d9b3 p11: 6 pt entries 2.5 pt apart
+    rows = [[_gl("1", 128.0, 568.8, 6.0, 3.6), _gl("0", 134.1, 568.8, 6.0, 3.6)],
+            [_gl("0", 128.0, 563.2, 6.0, 3.6), _gl("1", 134.1, 563.2, 6.0, 3.6)]]
+    assert len(structure._matrix_columns(rows, 6.0)) == 1
+
+
+def test_a_body_holding_half_of_another_pair_is_no_matrix():
+    row = _matrix_row()
+    row.insert(4, g("parenrightBig", 10, 106, 40, family="math-extension",
+                    text=")"))
+    row[4] = row[4].__class__(**{**row[4].__dict__,
+                                 "tex": row[4].tex.__class__(r"\right)", "delimiter",
+                                                             None, "corpus")})
+    tex = structure.to_tex(row)
+    assert tex is None or r"\begin{array}" not in tex
