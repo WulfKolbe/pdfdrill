@@ -29,6 +29,30 @@ RENDER_PREAMBLE = r"""\documentclass[12pt,border=1pt,multi=patrow]{standalone}
 \usepackage{amsmath}
 \usepackage{newtxtext}
 \usepackage{newtxmath}
+% A letter maths has not is set from the text font. The OT1 maths fonts have
+% no accented letters, no \l or \o and no degree sign, and 14 of the 1,000
+% test rows used one; a T1 \mathrm would lose the upper-case Greek that
+% \mathrm{\Delta} needs, so the characters are mapped, not the alphabets.
+\newcommand{\pattext}[1]{\ifmmode\text{#1}\else#1\fi}
+\DeclareUnicodeCharacter{00E9}{\pattext{\'e}}
+\DeclareUnicodeCharacter{00E8}{\pattext{\`e}}
+\DeclareUnicodeCharacter{00E0}{\pattext{\`a}}
+\DeclareUnicodeCharacter{00E4}{\pattext{\"a}}
+\DeclareUnicodeCharacter{00F6}{\pattext{\"o}}
+\DeclareUnicodeCharacter{00FC}{\pattext{\"u}}
+\DeclareUnicodeCharacter{00F9}{\pattext{\`u}}
+\DeclareUnicodeCharacter{00B0}{\pattext{\textdegree}}
+\DeclareUnicodeCharacter{00B7}{\ifmmode\cdot\else\textperiodcentered\fi}
+\let\patl\l \DeclareRobustCommand{\l}{\pattext{\patl}}
+\let\pato\o \DeclareRobustCommand{\o}{\pattext{\pato}}
+\let\patAA\AA \DeclareRobustCommand{\AA}{\pattext{\patAA}}
+% newtxmath takes \dot \ddot \dddot \vec from its symbol font (slots A4..AE);
+% inside \mathrm or \mathbf amsmath would take the same slot from the text
+% font, which has nothing there. These four keep their own font.
+\expandafter\def\csname dot \endcsname{\mathaccent"02A4\relax}
+\expandafter\def\csname ddot \endcsname{\mathaccent"02A5\relax}
+\expandafter\def\csname dddot \endcsname{\mathaccent"02A8\relax}
+\expandafter\def\csname vec \endcsname{\mathaccent"02AE\relax}
 \newcommand{\patblank}{\phantom{X}}
 \begin{document}
 """
