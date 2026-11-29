@@ -653,7 +653,56 @@ def _formula_text(box_text, mathml):
     return t in "".join(c for c in m if c.isalnum()).lower()
 
 
-def labels_for(rows, label_boxes, exclude):
+def gd3_label_boxes(gd3, tif, work):
+    """[((x0, y0, x1, y1), read text)] of the TIFF's label and number regions,
+    by GLYPHDRILL3's gd3-bands with the k4 rule (T-0179, 46dccfa).
+
+    The page cspdrill's T-0176 runs read: the TIFF through img2pdf, gs at
+    400 dpi, gd3-adapter, gd3-bands --equations-jsonl --equation-boxes
+    0,0,W,H --despeckle --stack-merge --labels-keep. Of several equation
+    records the one with the most symbols is the formula; with
+    --labels-keep its label units are still counted (glyphdrill3-66: after
+    --labels the count misses them and image 165 picked the wrong record).
+    The raster box goes to TIFF pixels as cspdrill's export_regions does,
+    x1/y1 inclusive. Checked: on the 1,000 test images the boxes equal
+    results/t0176-k4-regions.tsv, all 230 regions."""
+    import struct
+    import img2pdf
+    pdf = os.path.join(work, "gd3-page.pdf")
+    with open(pdf, "wb") as fh:
+        fh.write(img2pdf.convert(tif, first_frame_only=True))
+    try:
+        pgm = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pgmraw", "-r400",
+                              "-dUseCropBox", "-sOutputFile=-", pdf], capture_output=True, check=True).stdout
+    finally:
+        os.remove(pdf)
+    ad = subprocess.run([os.path.join(gd3, "build", "gd3-adapter"), "--pgm", "1"], input=pgm,
+                        capture_output=True, check=True).stdout
+    W, H = struct.unpack_from("<II", ad, 8)
+    js = subprocess.run([os.path.join(gd3, "build", "gd3-bands"), "--equations-jsonl", "--equation-boxes",
+                         "0,0,%d,%d" % (W, H), "--despeckle", "--stack-merge", "--labels-keep"],
+                        input=ad, capture_output=True, check=True).stdout.decode("utf-8", "replace")
+    recs = [json.loads(l) for l in js.splitlines() if l.strip()]
+    if not recs:
+        return []
+    rec = max(recs, key=lambda r: len(r.get("symbols") or []))
+    with Image.open(tif) as im:
+        iw, ih = im.size
+    sx, sy = iw / W, ih / H
+    out = []
+    for g in rec.get("label_regions") or []:
+        x0, y0, x1, y1 = g["bbox"]
+        units = sorted((u for u in rec.get("symbols") or []
+                        if x0 <= u["bbox"][0] and u["bbox"][2] <= x1
+                        and y0 <= u["bbox"][1] and u["bbox"][3] <= y1),
+                       key=lambda u: (u["bbox"][0], u["bbox"][1]))
+        text = "".join(((u.get("cand") or [[""]])[0][0] or "") for u in units)
+        out.append(((int(x0 * sx), int(y0 * sy), min(iw - 1, int((x1 + 1) * sx) - 1),
+                     min(ih - 1, int((y1 + 1) * sy) - 1)), text))
+    return out
+
+
+def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
     """Per row: whether the MathML carries the label; if not, the pix2text
     reading without it and the image's label boxes."""
     for r in rows:
@@ -674,7 +723,12 @@ def labels_for(rows, label_boxes, exclude):
                 where = (list(zip(places, texts)) if len(texts) == len(places)
                          else [(pl, lab) for pl in places])
         path = os.path.join(PATENTME, r["image_link"])
-        given = [] if r["img_name"] in exclude else list(label_boxes.get(r["img_name"], []))
+        if r["img_name"] in exclude:
+            given = []
+        elif r["img_name"] in label_boxes or not gd3:
+            given = list(label_boxes.get(r["img_name"], []))
+        else:
+            given = gd3_label_boxes(gd3, path, work)
         # G1 (the owner's rule, applied to a box): a box whose own reading,
         # label words taken out, is text the MathML holds is the formula's,
         # not a label -- `T=m\times B Formula (1)` read as one label box,
@@ -792,7 +846,7 @@ def _status_from_rows(d):
     return st
 
 
-def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.0):
+def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.0, gd3=None):
     d = os.path.join(out, "batch-%04d" % k)
     if os.path.exists(os.path.join(d, "batch.done")):
         return _status_from_rows(d)          # finished by an earlier run: resumed
@@ -801,7 +855,7 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
                       % (shutil.disk_usage(out).free / 1e9, out, min_free_gb, k))
     os.makedirs(d, exist_ok=True)
     images(rows, os.path.join(d, "images.pdf"))
-    labels_for(rows, label_boxes or {}, set(exclude))
+    labels_for(rows, label_boxes or {}, set(exclude), gd3, d)
     images_clean(rows, d)
     for r in rows:
         r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
@@ -864,8 +918,8 @@ def read_rows(path, keys=None):
 
 
 def _one(args):
-    rows, out, k, boxes, exclude, lean, min_free = args
-    return batch(rows, out, k, boxes, exclude, lean, min_free)
+    rows, out, k, boxes, exclude, lean, min_free, gd3 = args
+    return batch(rows, out, k, boxes, exclude, lean, min_free, gd3)
 
 
 def read_label_boxes(path):
@@ -892,6 +946,8 @@ def main(argv=None):
     ap.add_argument("--labels", help="TSV of label boxes: img_name, tiff_x0, tiff_y0, tiff_x1, tiff_y1 "
                     "(inclusive, the TIFF's pixels), e.g. cspdrill results/t0176-kx-regions.tsv")
     ap.add_argument("--labels-exclude", help="img_name per line whose label boxes are not used")
+    ap.add_argument("--gd3", help="a built GLYPHDRILL3 tree (build/gd3-adapter, build/gd3-bands): the label "
+                    "boxes of every image --labels does not name, by gd3-bands --labels-keep (rule k4)")
     ap.add_argument("--lean", action="store_true",
                     help="the full run's layout: no images.pdf, no clean logs, a table.pdf for every 50th batch")
     ap.add_argument("--min-free-gb", type=float, default=0.0,
@@ -905,7 +961,10 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     boxes = read_label_boxes(a.labels)
     exclude = sorted(l.strip() for l in open(a.labels_exclude) if l.strip()) if a.labels_exclude else []
-    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb)
+    gd3 = os.path.abspath(os.path.expanduser(a.gd3)) if a.gd3 else None
+    if gd3 and not all(os.access(os.path.join(gd3, "build", b), os.X_OK) for b in ("gd3-adapter", "gd3-bands")):
+        raise SystemExit("--gd3 %s: build/gd3-adapter and build/gd3-bands not found; run make there" % gd3)
+    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb, gd3)
             for k in range(0, len(rows), a.batch)]
     tally = {src: {} for src in SOURCES}
     stopped = None
