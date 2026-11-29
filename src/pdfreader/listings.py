@@ -783,6 +783,18 @@ def frames(rules, span_pt: float = 10.0) -> list:
             lo, hi = b.rect[1], a.rect[3]
             if hi - lo < 1.5 * span_pt:
                 continue
+            # A RULE OF THE SAME WIDTH ACROSS ITS MIDDLE makes it a table, not
+            # a frame. lib:2023a78eb00d p262's table rules its rows 12 pt
+            # apart, under 1.5 em, so each rule paired with the one TWO rows
+            # down; every such "frame" held two rows of displays, and
+            # `_box_framed_displays` set them as one boxed `aligned` block
+            # (judge 0.0050 -> 0.0092 once the rows' subscripts read whole).
+            # A listing's frame has no rule through it.
+            if any(c is not a and c is not b
+                   and lo < c.rect[1] < hi
+                   and abs(c.rect[0] - a.rect[0]) <= 2.0
+                   and abs(c.rect[2] - a.rect[2]) <= 2.0 for c in horiz):
+                break
             x0, x1 = a.rect[0], a.rect[2]
             # A side counts when its stack covers the box to within one line:
             # `framesep` leaves a gap of about 4pt at each end.
