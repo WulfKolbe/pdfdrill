@@ -54,8 +54,9 @@ def columns(lines_path: Path, pdf: Path) -> tuple[str, "bytes | None", str]:
     """(state, new lines.json bytes or None, message).
 
     state: `moved` (bytes differ from the input), `same` (the filter returned
-    the input), `kept` (exit 3: the filter keeps the reader's order),
-    `absent` (no tool declared) or `failed`."""
+    the input), `kept` (exit 3 for a scan), `kept-unexpected` (exit 3 for any
+    other reason), `absent` (no tool declared) or `failed` (any other exit,
+    or no output)."""
     t = tool()
     if t is None:
         return ("absent", None, "glyphdrill4-order is not declared "
@@ -69,7 +70,13 @@ def columns(lines_path: Path, pdf: Path) -> tuple[str, "bytes | None", str]:
     why = (res.stderr or b"").decode("utf-8", "replace").strip().splitlines()
     why = why[-1] if why else ""
     if res.returncode == 3:
-        return "kept", None, f"glyphdrill4-order kept the reader's order: {why}"
+        # a scan's refusal is expected; any other refusal on a page the
+        # caller knows is born (a render or layout that failed: board state
+        # 141's relative TMPDIR) is a broken call, and is named so
+        if "scan" in why.lower():
+            return "kept", None, f"glyphdrill4-order kept the reader's order: {why}"
+        return ("kept-unexpected", None,
+                f"glyphdrill4-order refused a born page, reader's order kept: {why}")
     if res.returncode != 0 or not res.stdout:
         return "failed", None, f"glyphdrill4-order exit {res.returncode}: {why}"
     if res.stdout == lines_path.read_bytes():

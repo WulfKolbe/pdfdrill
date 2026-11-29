@@ -18337,8 +18337,12 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
         if _st == "moved":
             _mio._atomic_write(lines_path, _new.decode("utf-8"))
             data = json.loads(_new)
-        if _st in ("moved", "kept", "failed"):
+        if _st in ("moved", "kept", "kept-unexpected", "failed"):
             order_note = " " + _msg + "."
+        if _st in ("kept", "kept-unexpected", "failed"):
+            # one line on stderr, so a fallback is never silent (board
+            # state 141: a render that failed kept the reader's order unseen)
+            sys.stderr.write(("WARNING " if _st != "kept" else "") + _msg + "\n")
         sc.set_evidence("gd4_order", {"state": _st, "note": _msg})
     # A lines.json newer than the model is what makes `model` rebuild, so the
     # next command picks this reading up without anyone passing --force.
