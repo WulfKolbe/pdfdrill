@@ -84,10 +84,161 @@ RENDER_PREAMBLE = r"""\documentclass[12pt,border=1pt,multi=patrow]{standalone}
 """
 SOURCES = {
     "mathml": lambda r: (r["latex_cleaned"], r.get("latex_cleaned_error") or ""),
-    "p2t": lambda r: (r["p2t_latex"],
+    "p2t": lambda r: (r.get("p2t_body", r["p2t_latex"]),
                       "" if r.get("p2t_ok") == "1" else (r.get("p2t_error") or "p2t_ok=0")),
 }
 LABEL = {"mathml": "MathML", "p2t": "pix2text"}
+
+# ---- the formula label: "[Equation 1]", "Formula (2)", a trailing "(4)" ------
+# Owner, 2026-11-29: the formula-number text is removed from the formulas
+# wherever the MathML (and so latex_cleaned) lacks it -- from the pix2text
+# reading by a search on its visible characters, and from the image by the
+# label boxes of a blob OCR (--labels).
+
+# commands that only change the face or the spacing: invisible for the search
+_FACE = {"mathrm", "mathsf", "mathtt", "mathbf", "mathit", "boldsymbol", "bm", "text", "textrm",
+         "textbf", "textit", "textsf", "texttt", "rm", "bf", "it", "sf", "tt", "tiny", "small",
+         "scriptsize", "footnotesize", "large", "Large", "operatorname", "mathnormal", "displaystyle",
+         "textstyle", "scriptstyle", "lbrack", "rbrack", "left", "right", "big", "Big", "bigl", "bigr",
+         "Bigl", "Bigr"}
+_GAP = {"quad", "qquad", "hfill", "space", "enspace", "hspace", "break", "cdots", "ldots", "dots",
+        "cdot", "newline"}
+_STRUCT = re.compile(r"\\begin\{[^{}]*\}(?:\{[^{}]*\})?|\\end\{[^{}]*\}|\\\\|&")
+_CHARCMD = {"lbrack": "[", "rbrack": "]"}
+
+_LABEL_WORD = (r"(?:math(?:ematical)?(?:figure|formula|expression)?|relational(?:expression)?|"
+              r"general(?:formula)?|chemical(?:formula)?|numerical(?:formula)?|conditional(?:expression)?|"
+              r"equation|formula|formule|expression|relationship|relation|gleichung|formel|eqn|eq)")
+_NUMBER = r"(?:[a-z]?\d+(?:[.\-]\d+)*[a-z]?|[ivx]+)"
+# the label on the flat text (lower case, no spaces): "[mathfigure6]", "formula(1)", "eq.5", "(2)", "[6]"
+_LABEL_RE = re.compile(r"[\[(]?" + _LABEL_WORD + r"[.,:]?[\[(]?" + _NUMBER + r"[\])]{0,2}[.,:;]?"
+                   r"|[\[(]" + _LABEL_WORD + r"?[.,]?" + _NUMBER + r"[\])][.,:;]?", re.I)
+
+
+def _flatten(t):
+    """[(char, index in t)] of the visible characters, and the set of indices that are gap."""
+    out, gaps = [], []
+    i = 0
+    while i < len(t):
+        m = _STRUCT.match(t, i)
+        if m:
+            gaps.append((i, m.end(), "row")); i = m.end(); continue
+        c = t[i]
+        if c == "\\":
+            m = re.match(r"\\([A-Za-z]+)\*?|\\(.)", t[i:])
+            name = m.group(1) or m.group(2)
+            j = i + m.end()
+            if name in _CHARCMD:
+                out.append((_CHARCMD[name], i))
+            elif name in ("hspace",):
+                k = t.find("}", j)
+                gaps.append((i, k + 1 if k > 0 else j, "gap")); j = k + 1 if k > 0 else j
+            elif name in _GAP or name in (",", ";", ":", "!", " "):
+                gaps.append((i, j, "gap" if name not in (",", "!", ";", ":") else "thin"))
+            elif name in _FACE:
+                pass
+            else:
+                out.append(("\x00", i))          # any other command is formula content
+            i = j; continue
+        if c in "{}":
+            i += 1; continue
+        if c == "~":
+            gaps.append((i, i + 1, "thin")); i += 1; continue
+        if c.isspace():
+            i += 1; continue
+        out.append((c, i)); i += 1
+    return out, gaps
+
+
+def _gap_between(gaps, a, b):
+    """The kind of space between original positions a and b: 'row', 'gap', or None."""
+    kinds = [k for s, e, k in gaps if s >= a and e <= b]
+    if "row" in kinds:
+        return "row"
+    if "gap" in kinds or kinds.count("thin") >= 2:
+        return "gap"
+    return None
+
+
+def _cut(t, a, b):
+    """t without the characters in [a, b), except braces and \\left/\\right,
+    whose delimiter becomes the invisible `.` (the result stays balanced)."""
+    keep = []
+    seg = t[a:b]
+    i = 0
+    while i < len(seg):
+        m = re.match(r"\\(left|right)(?![A-Za-z])\s*(\\[A-Za-z]+|\\.|.)?", seg[i:])
+        if m:
+            keep.append("\\" + m.group(1) + "."); i += m.end(); continue
+        if seg[i] == "\\":
+            m = re.match(r"\\(?:[A-Za-z]+\*?|.)", seg[i:]); i += m.end(); continue
+        if seg[i] in "{}":
+            keep.append(seg[i])
+        i += 1
+    return t[:a] + "".join(keep) + t[b:]
+
+
+# the space a label leaves behind, as whole commands
+_TRAIL_GAP = re.compile(r"(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|\\break\b|"
+                        r"\\hspace\*?\{[^{}]*\}|\\[lc]?dots\b|\\cdot\b|(?<!\\left)(?<!\\right)(?:\.\s*){2,})+$")
+_LEAD_GAP = re.compile(r"^(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|"
+                       r"\\hspace\*?\{[^{}]*\}|[:.,])+")
+
+
+def strip_label(latex):
+    """(reading without its label, the label text) -- or (latex, None)."""
+    t = latex or ""
+    t = re.sub(r"\\tag\*?\s*\{[^{}]*\}", "", t)
+    tagged = t != (latex or "")
+    flat, gaps = _flatten(t)
+    s = "".join(c for c, _ in flat).lower()
+    found = []
+    cuts = []
+    # at the end
+    for m in _LABEL_RE.finditer(s):
+        if m.end() != len(s) and not re.fullmatch(r"[.,;]*", s[m.end():]):
+            continue
+        st = m.start()
+        j = st
+        while j > 0 and s[j - 1] in ".\u2026\u00b7":
+            j -= 1
+        if st - j >= 2:
+            st = j                          # a dot leader belongs to the label
+        a = flat[st][1]; b = flat[m.end() - 1][1] + 1
+        bare = not re.search(_LABEL_WORD, s[m.start():m.end()], re.I)
+        before = flat[st - 1][1] + 1 if st > 0 else 0
+        if st == 0:
+            break
+        if bare and not _gap_between(gaps, before, a):
+            break
+        found.append(t[a:b]); cuts.append((a, b)); break
+    # at the start
+    m = _LABEL_RE.match(s)
+    if m and m.end() < len(s):
+        a = flat[0][1]; b = flat[m.end() - 1][1] + 1
+        after = flat[m.end()][1]
+        bare = not re.search(_LABEL_WORD, s[m.start():m.end()], re.I)
+        if (not bare) or _gap_between(gaps, b, after):
+            if not cuts or cuts[0][0] >= b:
+                found.append(t[a:b]); cuts.append((a, b))
+    if not found and not tagged:
+        return latex, None
+    for a, b in sorted(cuts, reverse=True):
+        head = a == flat[0][1]
+        m = re.search(r"\\left\s*$", t[:a])
+        if m:
+            a = m.start()                   # the label's own \left goes with it
+        t = _cut(t, a, b)
+        if head:
+            t = t[:a] + _LEAD_GAP.sub("", t[a:])
+        else:
+            t = _TRAIL_GAP.sub("", t[:a]) + t[a:]
+    t = re.sub(r"\\(?:mathrm|text|textrm|mathbf|mathit|mathsf|mathtt|textbf|boldsymbol|bm)\s*\{[\s~]*\}", "", t)
+    t = t.strip()
+    while t.endswith("\\") and not t.endswith("\\\\"):
+        t = t[:-1].rstrip()                 # never end on a lone backslash
+    return t, " | ".join(found) if found else "\\tag"
+
 
 
 def pdflatex(tex_path):
@@ -293,6 +444,52 @@ def images(rows, path):
     subprocess.run(["img2pdf", "--first-frame-only", "-o", path] + srcs, check=True)
 
 
+def images_clean(rows, d):
+    """images-clean.pdf: page n is images.pdf's page n with the row's label
+    boxes covered white. Built over images.pdf; no TIFF is copied."""
+    lines = [r"""\documentclass[border=0pt,multi=patimg]{standalone}
+\usepackage{graphicx,xcolor}
+\begin{document}
+"""]
+    for n, r in enumerate(rows, 1):
+        dpi = r.get("dpi") or 300.0
+        u = 72.0 / dpi                      # bp per pixel
+        w, h = r.get("px") or (0, 0)
+        cover = "".join(
+            "\\put(%d,%d){\\color{white}\\rule{%.4fbp}{%.4fbp}}" %
+            (x0, h - 1 - y1, (x1 - x0 + 1) * u, (y1 - y0 + 1) * u)
+            for x0, y0, x1, y1 in r.get("label_boxes", []))
+        lines.append("\\begin{patimg}\\setlength{\\unitlength}{%.6fbp}%%\n"
+                     "\\begin{picture}(%d,%d)\\put(0,0){\\includegraphics[page=%d]{images.pdf}}%s"
+                     "\\end{picture}\\end{patimg}\n" % (u, w, h, n, cover))
+    lines.append("\\end{document}\n")
+    with open(os.path.join(d, "images-clean.tex"), "w") as fh:
+        fh.write("".join(lines))
+    rc, log = pdflatex(os.path.join(d, "images-clean.tex"))
+    if rc != 0 or errors(log):
+        raise RuntimeError("images-clean %s: %s" % (d, errors(log)))
+
+
+def labels_for(rows, label_boxes, exclude):
+    """Per row: whether the MathML carries the label; if not, the pix2text
+    reading without it and the image's label boxes."""
+    for r in rows:
+        r["mathml_label"] = strip_label(r["latex_cleaned"])[1]
+        r["p2t_label"] = None
+        r["label_boxes"] = []
+        with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
+            r["px"] = im.size
+            r["dpi"] = float((im.info.get("dpi") or (300, 300))[0]) or 300.0
+        if r["mathml_label"]:
+            continue                       # the label is the formula's own text
+        if r.get("p2t_ok") == "1" and r.get("p2t_latex"):
+            body, lab = strip_label(r["p2t_latex"])
+            if lab:
+                r["p2t_body"], r["p2t_label"] = body, lab
+        if r["img_name"] not in exclude:
+            r["label_boxes"] = label_boxes.get(r["img_name"], [])
+
+
 TABLE_PREAMBLE = r"""\documentclass[10pt]{article}
 \usepackage[a4paper,margin=1cm]{geometry}
 \usepackage[T1]{fontenc}
@@ -330,7 +527,16 @@ def table(rows, status, d, batch):
                      % (n, tex_escape(r["img_name"]),
                         r["display_type"] + ("\\quad Courier" if r.get("face") == "courier" else ""),
                         notes))
-        lines.append("\\small image & \\cell{images.pdf}{%d}\\\\*\n" % n)
+        removed = []
+        if r.get("label_boxes"):
+            removed.append("image: %d box%s" % (len(r["label_boxes"]), "es" if len(r["label_boxes"]) > 1 else ""))
+        if r.get("p2t_label"):
+            removed.append("pix2text: " + tex_escape(r["p2t_label"]))
+        if r.get("mathml_label"):
+            removed.append("kept, MathML has " + tex_escape(r["mathml_label"]))
+        if removed:
+            lines.append("\\multicolumn{2}{@{}p{18.5cm}}{\\scriptsize label: %s}\\\\*\n" % "; ".join(removed))
+        lines.append("\\small image & \\cell{images-clean.pdf}{%d}\\\\*\n" % n)
         for src in SOURCES:
             st, why = status[src][n - 1]
             if st in ("ok", "missing_glyph"):
@@ -347,22 +553,27 @@ def table(rows, status, d, batch):
         raise RuntimeError("table %s: %s" % (d, errors(log)))
 
 
-def batch(rows, out, k):
+def batch(rows, out, k, label_boxes=None, exclude=()):
     d = os.path.join(out, "batch-%04d" % k)
     os.makedirs(d, exist_ok=True)
     images(rows, os.path.join(d, "images.pdf"))
+    labels_for(rows, label_boxes or {}, set(exclude))
+    images_clean(rows, d)
     for r in rows:
         r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
     status = {src: render(rows, os.path.join(d, src), src) for src in SOURCES}
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
         fh.write("page\timg_name\timage_link\tdisplay_type\tmathml_status\tmathml_reason"
-                 "\tp2t_status\tp2t_reason\tface\n")
+                 "\tp2t_status\tp2t_reason\tface\tmathml_label\tp2t_label\timage_label_boxes\n")
         for n, r in enumerate(rows, 1):
             cols = [str(n), r["img_name"], r["image_link"], r["display_type"]]
             for src in SOURCES:
                 st, why = status[src][n - 1]
                 cols += [st, why.replace("\t", " ").replace("\n", " ")]
             cols.append(r["face"])
+            cols.append((r.get("mathml_label") or "").replace("\t", " ").replace("\n", " "))
+            cols.append((r.get("p2t_label") or "").replace("\t", " ").replace("\n", " "))
+            cols.append(";".join("%d,%d,%d,%d" % tuple(b) for b in r.get("label_boxes", [])))
             fh.write("\t".join(cols) + "\n")
     table(rows, status, d, "%04d" % k)
     return status
@@ -393,8 +604,21 @@ def read_rows(path, keys=None):
 
 
 def _one(args):
-    rows, out, k = args
-    return batch(rows, out, k)
+    rows, out, k, boxes, exclude = args
+    return batch(rows, out, k, boxes, exclude)
+
+
+def read_label_boxes(path):
+    """{img_name: [(x0, y0, x1, y1), ...]} from a TSV with img_name and
+    tiff_x0..tiff_y1 columns (inclusive pixels of the TIFF)."""
+    out = {}
+    if not path:
+        return out
+    with open(path, newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            out.setdefault(r["img_name"], []).append(
+                tuple(int(float(r[c])) for c in ("tiff_x0", "tiff_y0", "tiff_x1", "tiff_y1")))
+    return out
 
 
 def main(argv=None):
@@ -404,13 +628,18 @@ def main(argv=None):
     ap.add_argument("--csv", default=os.path.join(PATENTME, "PatentME-600k_data_latex_p2t.csv"))
     ap.add_argument("--batch", type=int, default=500)
     ap.add_argument("-j", type=int, default=1)
+    ap.add_argument("--labels", help="TSV of label boxes: img_name, tiff_x0, tiff_y0, tiff_x1, tiff_y1 "
+                    "(inclusive, the TIFF's pixels), e.g. cspdrill results/t0176-kx-regions.tsv")
+    ap.add_argument("--labels-exclude", help="img_name per line whose label boxes are not used")
     a = ap.parse_args(argv)
     keys = None
     if a.keys:
         keys = [l.strip() for l in open(a.keys) if l.strip()]
     t0 = time.time()
     rows = read_rows(a.csv, keys)
-    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1)
+    boxes = read_label_boxes(a.labels)
+    exclude = sorted(l.strip() for l in open(a.labels_exclude) if l.strip()) if a.labels_exclude else []
+    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude)
             for k in range(0, len(rows), a.batch)]
     tally = {src: {} for src in SOURCES}
     with ProcessPoolExecutor(max_workers=a.j) as ex:
