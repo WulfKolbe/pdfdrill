@@ -2128,6 +2128,39 @@ def _off_row_band(grp: list, rules: list, span_pt: float) -> bool:
     return True
 
 
+def _past_superscripts(k: int, idx: list, own: int, bands: set,
+                       at_stream: dict, span_pt: float) -> int:
+    r"""Step the stream back past a superscript run to the base it follows.
+
+    A SUBSCRIPT FOLLOWS ITS BASE'S SUPERSCRIPT. TeX ships
+    `d^{ij}_{l\lambda,l\lambda}` as `d i j l \lambda , l \lambda`, so the glyph
+    emitted before the subscript is `j`, on the band of superscripts, and 733
+    sent the subscripts there or nowhere: lib:bdac87f1694c p50's (3.59) left
+    `l\lambda,l\lambda` on a line of its own under three of its four rows.
+
+    `idx` is the pass's sorted (stream, row) list, `k` the entry just before
+    the script run of row `own`. While that entry is on another band of
+    scripts and the stream is unbroken, step back -- but only for a subscript
+    UNDER that superscript run: both begin at the base's right edge. A
+    fraction's 7 pt operand after some other script is not one (held-out
+    lib:cf848287cc59 p282's `\tfrac{1}{\sqrt2}` went onto `(1,0,0,1)` as its
+    scripts). Returns the index of the base, or `k` unchanged.
+    """
+    run0 = at_stream.get(idx[k + 1][0]) if 0 <= k < len(idx) - 1 else None
+    j, hops = k, 0
+    while (0 < j and hops < 8 and idx[j][1] != own and idx[j][1] in bands
+           and idx[j - 1][0] == idx[j][0] - 1):
+        j -= 1
+        hops += 1
+    if not hops:
+        return k
+    sup0 = at_stream.get(idx[j + 1][0])
+    if (run0 is None or sup0 is None
+            or abs(run0.rect[0] - sup0.rect[0]) > 0.3 * span_pt):
+        return k
+    return j
+
+
 def _base_in_own_row(g, own: dict) -> bool:
     r"""Is `g`'s base the larger glyph the stream set just before it, in its
     own row?
@@ -6821,6 +6854,17 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # silently gone, `\lambda^I_A` read as `\lambda_A`. A dropped symbol
         # is worse than a refusal because nothing marks it.
         _mode = os.environ.get("PDF2MMD_SCRIPTBAND", "perglyph")
+        # which rows are bands of scripts, as grouped BEFORE this pass: a
+        # band is emptied as its scripts move, and an empty row is no band
+        _bands: set = set()
+        if _idx and _mode != "off":
+            _bands = {j for j in {j for _, j in _idx}
+                      if groups[j] and _off_row_band(groups[j], rules, span_pt)}
+
+        _before = [list(grp) for grp in groups] if _bands else []
+        _at_stream = ({g.stream: g for grp in groups for g in grp
+                       if g.stream >= 0} if _bands else {})
+
         if _idx and _mode != "off":
             import bisect as _bisect
             _keys = [s for s, _ in _idx]
@@ -6846,6 +6890,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     k = _bisect.bisect_left(_keys, g.stream) - 1
                     while k >= 0 and _idx[k][1] == _i:
                         k -= 1
+                    k = _past_superscripts(k, _idx, _i, _bands, _at_stream,
+                                           span_pt)
                     if k < 0:
                         continue
                     dest = _idx[k][1]
@@ -6877,7 +6923,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # superscript is small BESIDE ITS BASE. 767's fraction
                     # clause still admits a full-size numerator, because there
                     # the page drew the evidence itself.
-                    if not _script_beside_its_base(g, groups[dest],
+                    # measured against the row AS IT WAS: the scripts this
+                    # pass has already moved in are not its size. bdac p50's
+                    # (3.59) second row had taken its limits, superscripts
+                    # and `\delta`'s subscripts, came out 7 pt by majority,
+                    # and refused `d`'s own 7 pt subscripts as "not small".
+                    if not _script_beside_its_base(g, _before[dest],
                                                    rules, span_pt):
                         continue
                     # a script sits beside its base, not a page away
