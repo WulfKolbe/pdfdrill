@@ -366,8 +366,19 @@ def _matrix_columns(rows, size: float) -> list:
     spans = sorted((g.rect[0], g.rect[2]) for r in rows for g in r)
     cuts, reach = [], None
     for a, b in spans:
-        if reach is not None and a - reach >= 0.35 * size:
-            cuts.append(0.5 * (a + reach))
+        if reach is not None:
+            gap = a - reach
+            mid = 0.5 * (a + reach)
+            # A TIGHT MATRIX: lib:92cd92d46beb p20's `\bigl[ l_1 \; 0 \\
+            # l_2 \; l_3 \bigr]` and `[g_1 g_2 / g_2 g_3]` stand 3.3 pt apart
+            # at 10 pt (0.33 em) and were read as one column. Between 0.30
+            # and 0.35 em -- still above a relation's 0.28 -- a gap is a
+            # column only where EVERY row has ink on both sides of it.
+            if gap >= 0.35 * size or (
+                    gap >= 0.30 * size and len(rows) >= 2
+                    and all(any(g.rect[2] <= mid for g in r)
+                            and any(g.rect[0] >= mid for g in r) for r in rows)):
+                cuts.append(mid)
         reach = b if reach is None else max(reach, b)
     return cuts
 
