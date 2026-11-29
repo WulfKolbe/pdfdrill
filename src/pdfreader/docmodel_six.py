@@ -774,6 +774,57 @@ def _text_punct_out_of_cm_maths(spans: list, line) -> list:
     return out
 
 
+def _rect_of(gs) -> tuple:
+    return (min(g.rect[0] for g in gs), min(g.rect[1] for g in gs),
+            max(g.rect[2] for g in gs), max(g.rect[3] for g in gs))
+
+
+def _number_tail(ordered) -> int:
+    """Where an equation number starts in x-ordered glyphs, or len(ordered).
+
+    The number is `(digits)` in upright text glyphs, last on the line, behind
+    a gap of two em or more from the formula."""
+    n = len(ordered)
+    i = n - 1
+    while i >= 0 and not (ordered[i].text or "").strip():
+        i -= 1
+    if i < 1 or (ordered[i].text or "").strip() != ")":
+        return n
+    j = i
+    while j >= 0 and (ordered[j].text or "").strip() != "(":
+        j -= 1
+    if j < 1:
+        return n
+    tail = ordered[j:i + 1]
+    text = "".join((g.text or "").strip() for g in tail)
+    import re
+    if (not re.fullmatch(r"\((?:\d+[.\-])*\d+[a-z]?\)", text)
+            or any(g.is_math for g in tail)):
+        return n
+    size = _dominant_size(ordered)
+    if ordered[j].rect[0] - max(g.rect[2] for g in ordered[:j]) < 2.0 * size:
+        return n
+    return j
+
+
+def _holds_a_matrix(glyphs) -> bool:
+    """A tall delimiter pair with entries on two baselines or more inside.
+
+    Entries are letters and digits at full size. A large operator is not an
+    entry: sigma26-090 p28's `\biggl( \sum_{x \in D_n} F(x) \biggr)` has
+    its `\sum` on a baseline of its own, and counted, the line was kept
+    whole and read flat."""
+    size = _dominant_size(glyphs)
+    for x0, x1, y0, y1 in _delimited_spans(glyphs, size):
+        inside = sorted(g.baseline for g in glyphs
+                        if x0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1
+                        and y0 <= g.baseline <= y1 and g.size >= 0.85 * size
+                        and (g.text or "").strip().isalnum())
+        if any(b - a > 0.5 * size for a, b in zip(inside, inside[1:])):
+            return True
+    return False
+
+
 def _spans_of(line: "LineNode") -> list[Span]:
     """Split a line into alternating text and maths runs, in x-order.
 
@@ -845,17 +896,35 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # the bar. A display like `(1,0) |-> 1/2 (1 (x) 1 + i (x) i)` came out as
     # the orphan `( 1 , 2` and a deferred remainder. When the line is mostly
     # mathematics, keep it whole and let the structure pass do the splitting.
-    if any(r.role == "fraction" for r in line.rules) and line.glyphs:
+    # ...AND A LINE CARRYING A MATRIX, for the same reason: its rows share
+    # columns, and its upright digits are text by font, so x-order cut
+    # Uebung_02 p1's `A := \Biggl( 1 0 \\ 2 1 \Biggr)` into
+    # `$A := \Biggl(1$ 02 $1\Biggr)` -- the array never formed and the
+    # `\left`/`\right` of its neighbour landed in different spans.
+    if line.glyphs and (any(r.role == "fraction" for r in line.rules)
+                        or _holds_a_matrix(line.glyphs)):
         mathy = sum(1 for g in line.glyphs if g.is_math)
         letters = sum(1 for g in line.glyphs
                       if not g.is_math and g.text.strip().isalpha())
         if (mathy >= 0.25 * len(line.glyphs) and letters <= 0.35 * len(line.glyphs)
                 and not _has_prose_word(line.glyphs)):
             whole = sorted(line.glyphs, key=lambda g: g.rect[0])
-            return [Span(id=f"{line.id}s0", kind="math", rect=line.rect,
-                         glyphs=whole, rules=list(line.rules),
-                         line_size=_dominant_size(whole),
-                         word_gap=_word_gap(whole))]
+            # ...BUT NOT ITS NUMBER. Kept in the maths span, gate page
+            # 5a5c p4's `(2)` lost its brackets to the text-face peel and read
+            # `$...$ ($2$)`, which no display test recognises: the numbered
+            # display came out inline. The number is the text span it was.
+            n = _number_tail(whole)
+            body, tail = whole[:n], whole[n:]
+            out = [Span(id=f"{line.id}s0", kind="math",
+                        rect=_rect_of(body) if tail else line.rect,
+                        glyphs=body, rules=list(line.rules),
+                        line_size=_dominant_size(body),
+                        word_gap=_word_gap(body))]
+            if tail:
+                out.append(Span(id=f"{line.id}s1", kind="text",
+                                rect=_rect_of(tail), glyphs=tail, rules=[],
+                                line_size=_dominant_size(tail)))
+            return out
 
     # A SCRIPT proves its base is mathematics. `(e_2 e_3)^2` sets the bases in
     # an italic TEXT font and the subscripts in a maths font, so splitting by

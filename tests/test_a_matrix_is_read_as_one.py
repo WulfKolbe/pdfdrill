@@ -35,7 +35,7 @@ def test_a_matrix_with_scripts_reads_with_its_columns():
     tex = structure.to_tex(_matrix_row())
     assert tex is not None
     flat = tex.replace(" ", "")
-    assert r"\begin{array}{cc}a^{b}&c\\d&e\end{array}" in flat, tex
+    assert r"\begin{matrix}a^{b}&c\\d&e\end{matrix}" in flat, tex
 
 
 def test_two_matrices_on_a_row_keep_the_row_baseline():
@@ -46,7 +46,7 @@ def test_two_matrices_on_a_row_keep_the_row_baseline():
             g("parenrightbigg", 10, 114, 104, family="math-extension",
               text=")")]
     tex = structure.to_tex(row + more)
-    assert tex is not None and tex.count(r"\begin{array}") == 2, tex
+    assert tex is not None and tex.count(r"\begin{matrix}") == 2, tex
 
 
 def test_a_block_matrix_whose_rows_do_not_overlap_is_still_a_matrix():
@@ -132,4 +132,42 @@ def test_a_body_holding_half_of_another_pair_is_no_matrix():
                                  "tex": row[4].tex.__class__(r"\right)", "delimiter",
                                                              None, "corpus")})
     tex = structure.to_tex(row)
-    assert tex is None or r"\begin{array}" not in tex
+    assert tex is None or r"\begin{matrix}" not in tex
+
+
+def test_a_line_holding_a_matrix_is_kept_whole():
+    # Uebung_02 p1: upright digits are text by font, and x-order cut the
+    # matrix line into `$A := \Biggl(1$ 02 $1\Biggr)`
+    host = [_gl("A", 0, 544), _gl("=", 8, 544),
+            _delim("parenleftbigg", 18, 558), _delim("parenrightbigg", 70, 558)]
+    rows = [_gl("1", 30, 550), _gl("0", 55, 550), _gl("2", 30, 538), _gl("1", 55, 538)]
+    assert dm._holds_a_matrix(host + rows)
+    assert not dm._holds_a_matrix(host + rows[:2])
+
+
+def test_a_whole_line_keeps_its_equation_number_out_of_the_maths():
+    # gate page 5a5c p4: kept in the maths span, `(2)` lost its brackets to
+    # the text-face peel and read `$...$ ($2$)`; the display came out inline
+    def t(text, x0, math=False):
+        sg = _gl(text, x0, 500)
+        sg.is_math = math
+        return sg
+    body = [t("x", 0, True), t("=", 8, True), t("1", 16)]
+    num = [t("(", 120), t("2", 126), t(")", 132)]
+    assert dm._number_tail(body + num) == 3
+    # no gap of two em: the bracket belongs to the formula
+    near = [t("(", 24), t("2", 30), t(")", 36)]
+    assert dm._number_tail(body + near) == 6
+    # a bracket in a maths font is the formula's own
+    assert dm._number_tail(body + [t("(", 120, True), t("2", 126), t(")", 132)]) == 6
+    # not a number
+    assert dm._number_tail(body + [t("(", 120), t("a", 126), t("b", 131), t(")", 137)]) == 7
+
+
+def test_a_large_operator_inside_a_pair_is_no_matrix_row():
+    # sigma26-090 p28: `\biggl( \sum_{x \in D_n} F(x) \biggr)` -- the sum
+    # sits on a baseline of its own, and it is no entry
+    host = [_gl("q", 0, 544),
+            _delim("parenleftbigg", 18, 558), _delim("parenrightbigg", 70, 558)]
+    inner = [_gl("∑", 26, 538), _gl("F", 40, 544), _gl("x", 50, 544)]
+    assert not dm._holds_a_matrix(host + inner)

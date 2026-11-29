@@ -148,12 +148,13 @@ def test_script_size_entries_choose_smallmatrix():
 
 
 def test_full_size_entries_keep_array():
-    assert S._matrix_env(9.96, 9.96) == "array"
+    # `matrix` since a30b p16: `array` pads its outer edges by \arraycolsep
+    assert S._matrix_env(9.96, 9.96) == "matrix"
 
 
 def test_the_boundary_belongs_to_array():
     """0.85 exactly is not script size — the same edge as `_is_text_style`."""
-    assert S._matrix_env(8.5, 10.0) == "array"
+    assert S._matrix_env(8.5, 10.0) == "matrix"
 
 
 def test_an_unknown_row_size_keeps_array():

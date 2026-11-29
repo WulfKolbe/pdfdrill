@@ -170,7 +170,11 @@ def _matrix_env(entry_size: float, row_size: float) -> str:
     """
     if row_size <= 0:
         return "array"
-    return "smallmatrix" if entry_size < _TFRAC_NUMERAL * row_size else "array"
+    # `matrix`, not `array`, at full size: `array` pads both outer edges
+    # with \arraycolsep, `matrix` (what `pmatrix` uses) does not, so every
+    # array was set 10 pt wider than the print's matrix (held-out
+    # lib:a30b60dd1ebb p16 0.0178 -> 0.0144 with this alone).
+    return "smallmatrix" if entry_size < _TFRAC_NUMERAL * row_size else "matrix"
 
 
 def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
