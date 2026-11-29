@@ -926,6 +926,7 @@ def _attach_scripts(glyphs: list[GlyphNode]):
              else sub).append(g)
         last_at = None                   # the list the previous script joined
         last_sz = None
+        near_at = near_g = None          # the last second-level script
         for j in range(i + 1, nxt):
             if j in stolen:
                 continue
@@ -1004,6 +1005,18 @@ def _attach_scripts(glyphs: list[GlyphNode]):
                 # belongs to that script, not to the row, and the recursion
                 # into `to_tex` places it correctly one level down.
                 last_at.append(g); last_sz = g.size
+                near_at, near_g = last_at, g
+            elif (near_at is not None
+                  and abs(g.size - near_g.size) <= 0.5
+                  and abs(g.baseline - near_g.baseline) < 0.05 * size):
+                # ...AND SO DOES THE REST OF IT. A second-level script's own
+                # run is interleaved by x with its sibling: lib:bdac87f1694c
+                # p50's `\delta_{N_i g_L g g_L^{-1}, N_i}` sets `-` and `L`
+                # at one x and the `1` after the `L`, so the `1` follows a
+                # glyph of its own size and was refused, and the display
+                # with it. It is on the level of the `-` and its size: the
+                # same script.
+                near_at.append(g); last_at, last_sz = near_at, g.size
             else:
                 return None              # same baseline but excluded: unclear
         # P10 — TWO SCRIPT LEVELS BESIDE ONE OPERATOR. A text-size \sum hangs
