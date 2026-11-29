@@ -192,14 +192,19 @@ def test_a_stale_ui_gets_a_visible_notice_not_silence(tmp_path):
 _WS_PROBE = r"""
 const mode = process.argv[2];
 const ws = new WebSocket("ws://127.0.0.1:" + process.argv[3] + "/ws");
-let warned = false;
-ws.onopen = () => { if (mode === "identify")
-  ws.send(JSON.stringify({ type: "client", uiVersion: "whatever", build: "x" })); };
+// The clock starts at connect, not at process start, and a warning ends the
+// wait at once: under a loaded machine the bridge's 2.5 s hello timer fires
+// late, and a fixed window from launch missed it.
+ws.onopen = () => {
+  if (mode === "identify")
+    ws.send(JSON.stringify({ type: "client", uiVersion: "whatever", build: "x" }));
+  setTimeout(() => { console.log("false"); process.exit(0); }, 8000);
+};
 ws.onmessage = (e) => {
   const m = JSON.parse(String(e.data));
-  if (m.type === "output" && String(m.data).includes("OLD drillui")) warned = true;
+  if (m.type === "output" && String(m.data).includes("OLD drillui")) {
+    console.log("true"); process.exit(0); }
 };
-setTimeout(() => { console.log(String(warned)); process.exit(0); }, 4200);
 """
 
 
@@ -214,7 +219,13 @@ def _tab_warned(tmp_path, mode: str, port: int) -> bool:
         [bun, "drillui_bridge.ts", "--port", str(port), "--no-open"],
         cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        time.sleep(1.5)
+        import socket
+        for _ in range(200):                 # wait for the bridge to listen
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
         r = subprocess.run([bun, "probe.ts", mode, str(port)], cwd=tmp_path,
                            capture_output=True, text=True, timeout=30)
         assert r.stdout.strip() in ("true", "false"), (
