@@ -108,11 +108,11 @@ _CHARCMD = {"lbrack": "[", "rbrack": "]"}
 
 _LABEL_WORD = (r"(?:math(?:ematical)?(?:figure|formula|expression)?|relational(?:expression)?|"
               r"general(?:formula)?|chemical(?:formula)?|numerical(?:formula)?|conditional(?:expression)?|"
-              r"equation|formula|formule|expression|relationship|relation|gleichung|formel|eqn|eq)")
-_NUMBER = r"(?:[a-z]?\d+(?:[.\-]\d+)*[a-z]?|[ivx]+)"
+              r"equation|formula|formule|fomula|expression|relationship|relation|gleichung|formel|eqn|eq)")
+_NUMBER = r"(?:[a-z]?-?\d+(?:[.\-]\d+)*[a-z]?|[ivx]+|[a-z])"
 # the label on the flat text (lower case, no spaces): "[mathfigure6]", "formula(1)", "eq.5", "(2)", "[6]"
-_LABEL_RE = re.compile(r"[\[(]?" + _LABEL_WORD + r"[.,:]?[\[(]?" + _NUMBER + r"[\])]{0,2}[.,:;]?"
-                   r"|[\[(]" + _LABEL_WORD + r"?[.,]?" + _NUMBER + r"[\])][.,:;]?", re.I)
+_LABEL_RE = re.compile(r"[\[(]?" + _LABEL_WORD + r"[.,:\-]?[\[(]?" + _NUMBER + r"[\])]{0,2}[.,:;]?"
+                   r"|[\[(]" + _LABEL_WORD + r"?[.,\-]?" + _NUMBER + r"[\])][.,:;]?", re.I)
 
 
 def _flatten(t):
@@ -234,7 +234,7 @@ def strip_label(latex):
         else:
             t = _TRAIL_GAP.sub("", t[:a]) + t[a:]
     t = re.sub(r"\\(?:mathrm|text|textrm|mathbf|mathit|mathsf|mathtt|textbf|boldsymbol|bm)\s*\{[\s~]*\}", "", t)
-    t = t.strip()
+    t = _TRAIL_GAP.sub("", t).strip()      # an emptied wrapper may have stood after the gap
     while t.endswith("\\") and not t.endswith("\\\\"):
         t = t[:-1].rstrip()                 # never end on a lone backslash
     return t, " | ".join(found) if found else "\\tag"
