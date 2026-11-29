@@ -2170,6 +2170,38 @@ def _past_superscripts(k: int, idx: list, own: int, bands: set,
     return j
 
 
+def _followed_row(k: int, idx: list, at_stream: dict, groups: list,
+                  dest: int, span_pt: float) -> int:
+    r"""The row a script run goes to when its stream predecessor has moved.
+
+    The glyph before the run may itself be a script that pass 733 has
+    already moved: lib:bdac87f1694c p50's (3.58) has
+    `d^{i'j'*}_{m\mu,m\mu}`, the `*` had gone to `d`'s row, its own row
+    was left empty, and the subscript stood as a line of its own. The run
+    follows it only when the predecessor is a superscript over the run
+    (raised 0.3 em, within 1.5 em in x) and the row it went to holds the
+    base: a glyph a script size larger, ending where the run begins. Two
+    legend lines of one size (held-out lib:5eaca668d00e p12) are not that.
+    Outside both sets, th-6236-91 p9's limit `\phi \in adm(M)` joins its
+    `\sum` this way. Returns `dest` unchanged otherwise.
+    """
+    p = at_stream.get(idx[k][0]) if at_stream and 0 <= k < len(idx) else None
+    r0 = (at_stream.get(idx[k + 1][0])
+          if at_stream and 0 <= k + 1 < len(idx) else None)
+    if (p is None or r0 is None
+            or p.baseline <= r0.baseline + 0.3 * span_pt
+            or abs(p.rect[0] - r0.rect[0]) > 1.5 * span_pt
+            or any(x is p for x in groups[dest])):
+        return dest
+    to = next((j for j, gg in enumerate(groups) for x in gg if x is p), None)
+    if to is not None and any(
+            x.size >= r0.size / 0.75
+            and abs(x.rect[2] - r0.rect[0]) <= 0.3 * span_pt
+            for x in groups[to]):
+        return to
+    return dest
+
+
 def _base_in_own_row(g, own: dict) -> bool:
     r"""Is `g`'s base the larger glyph the stream set just before it, in its
     own row?
@@ -4537,7 +4569,25 @@ def _split_local_columns(rows: list[list["GlyphNode"]],
         step = 2.0
         n = max(int(page_w / step) + 1, 1)
         hit = bytearray(n)
-        for g in gl:
+        # A NARROW ROW INSIDE THE BAND FILLS ITS GAPS TOO. Only wide rows
+        # make a band, but a display row's scripts often come as a row of
+        # their own that is not wide: lib:bdac87f1694c p50's
+        # `d^{ij}_{l\lambda,l\lambda}(h g_{m_i'})` has its base row empty
+        # for 14 pt under the subscripts, and the row was cut there into
+        # two lines, its rest's scripts stranded on a third. A panel gutter
+        # stays empty whatever else is in the band. Outside both sets, an
+        # exercise sheet's (Uebungg02_solution p3) matrix kept its
+        # parentheses this way instead of lending them to the heading.
+        b_lo = min(g.baseline for g in gl) - 1.0 * max(g.size for g in gl)
+        b_hi = max(g.baseline for g in gl) + 1.0 * max(g.size for g in gl)
+        in_band = {id(r) for r in band}
+        # ...a row that holds no word: prose from either side of a real
+        # gutter would close it (lib:025faeafae2f p153's side-by-side notes
+        # ran together).
+        fill = [g for r in rows if r and id(r) not in in_band
+                and not _has_word(r)
+                and all(b_lo <= x.baseline <= b_hi for x in r) for g in r]
+        for g in gl + fill:
             a = max(int((g.rect[0] - rect[0]) / step), 0)
             b = min(int((g.rect[2] - rect[0]) / step) + 1, n)
             for i in range(a, b):
@@ -6904,6 +6954,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     if k < 0:
                         continue
                     dest = _idx[k][1]
+                    # FOLLOW THE BASE WHERE IT WENT: see `_followed_row`.
+                    dest = _followed_row(k, _idx, _at_stream, groups, dest,
+                                         span_pt)
                     if dest == _i or not groups[dest]:
                         continue
                     # 781 — A SCRIPT IS SMALL AGAINST THE ROW IT WOULD JOIN,
