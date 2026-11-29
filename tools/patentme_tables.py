@@ -1,4 +1,4 @@
-"""T-0179: PatentME formula tables -- the patent's own image above the LaTeX of
+r"""T-0179: PatentME formula tables -- the patent's own image above the LaTeX of
 each reading, rendered (owner, 2026-11-29; contract: ~/drillgroup/contracts/
 patentme-ink.md, confirmed by inkdrill-11).
 
@@ -14,12 +14,23 @@ Per batch, OUTDIR/batch-NNNN/:
                       page n = row n, at the image's own size (300 dpi)
   mathml.{tex,pdf}    latex_cleaned rendered, one formula per page
   p2t.{tex,pdf}       p2t_latex rendered, one formula per page
-  rows.tsv            page, key, image, status and reason per source
+  rows.tsv            page, key, image, status and reason per source, face
   table.{tex,pdf}     per row: key, the image, the two renderings, at one scale
 The TIFFs are read in place; nothing is copied.
+
+THE FACE (owner, 2026-11-29: "use Courier for the images set in Courier").
+Each image is set in Times or in Courier, decided from the TIFF alone
+(`face_of`): Courier is monoline -- its vertical and horizontal strokes are
+equally thin -- and monospaced, so the centres of its full-size glyphs fall on
+one pitch. A Courier row is rendered with `\patcourier` (a maths version of its
+own: letters, digits and \mathrm/\mathbf/\mathit in Courier); every other row
+keeps the Times setting, byte for byte.
 """
-import argparse, csv, json, os, re, subprocess, sys, time
+import argparse, csv, json, math, os, re, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+from PIL import Image
 
 PATENTME = os.path.expanduser("~/PatentME-600k")
 
@@ -54,6 +65,21 @@ RENDER_PREAMBLE = r"""\documentclass[12pt,border=1pt,multi=patrow]{standalone}
 \expandafter\def\csname dddot \endcsname{\mathaccent"02A8\relax}
 \expandafter\def\csname vec \endcsname{\mathaccent"02AE\relax}
 \newcommand{\patblank}{\phantom{X}}
+% A row whose image is set in Courier: a maths version of its own, so the
+% Times rows are untouched. Letters, digits and plain punctuation come from
+% Courier; upper-case Greek keeps newtxmath's glyph (T1 Courier has none).
+\DeclareMathVersion{courier}
+\SetSymbolFont{operators}{courier}{T1}{pcr}{m}{n}
+\SetMathAlphabet{\mathbf}{courier}{T1}{pcr}{b}{n}
+\SetMathAlphabet{\mathit}{courier}{T1}{pcr}{m}{sl}
+\makeatletter
+\newcommand{\patcourier}{\fontfamily{pcr}\selectfont\mathversion{courier}%
+  \@tfor\c:=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789./()[],;:\do
+    {\mathcode\expandafter`\c=\numexpr"7000+\expandafter`\c\relax}%
+  \@tfor\g:=\Gamma\Delta\Theta\Lambda\Xi\Pi\Sigma\Upsilon\Phi\Psi\Omega\do
+    {\count@=\g\relax\ifnum\count@>"6FFF \advance\count@ by -"7000 \fi
+     \expandafter\mathchardef\g=\count@}}
+\makeatother
 \begin{document}
 """
 SOURCES = {
@@ -124,6 +150,8 @@ def render(rows, stem, src):
                     inner = "$\\displaystyle " + b + "$"
                 else:
                     inner = "$" + b + "$"
+                if r.get("face") == "courier":
+                    inner = "\\patcourier" + inner
                 fh.write("%% row %d %s\n\\message{PATROW %d}\\begin{patrow}%s\\end{patrow}\n"
                          % (n, r["img_name"], n, inner))
             fh.write("\\end{document}\n")
@@ -143,6 +171,120 @@ def render(rows, stem, src):
         if n is not None and status[n - 1][0] == "ok":
             status[n - 1] = ("missing_glyph", why)
     return status
+
+
+# ---- the face of an image: Times or Courier --------------------------------
+def _runs_1d(v):
+    """(start, end) of the True runs of a 1-d bool array."""
+    d = np.diff(np.concatenate(([0], v.view(np.int8), [0])))
+    s = np.flatnonzero(d == 1); e = np.flatnonzero(d == -1)
+    return s, e
+
+
+def _run_lengths(a):
+    """Per ink pixel, the length of the horizontal run it lies in."""
+    h, w = a.shape
+    p = np.zeros((h, w + 1), dtype=bool); p[:, :w] = a
+    f = p.ravel()
+    starts = f & ~np.concatenate(([False], f[:-1]))
+    rid = np.cumsum(starts)
+    cnt = np.bincount(rid[f])
+    out = np.zeros(f.size, dtype=np.int64); out[f] = cnt[rid[f]]
+    return out.reshape(h, w + 1)[:, :w]
+
+
+def stroke(a):
+    """(stems/bars, stem width, bar thickness): median width of vertical
+    strokes and median thickness of horizontal ones."""
+    hr = _run_lengths(a); vr = _run_lengths(a.T).T
+    ink = a
+    stems = hr[ink & (vr >= 2 * hr)]
+    bars = vr[ink & (hr >= 2 * vr)]
+    if stems.size < 20 or bars.size < 20:
+        return None
+    sm = int(np.sort(stems)[stems.size // 2]); bm = int(np.sort(bars)[bars.size // 2])
+    return round(sm / bm, 2), sm, bm
+
+
+def components(a):
+    """Bounding boxes (x0, x1, y0, y1, pixels) of 8-connected ink components,
+    labelled over row runs with a union-find."""
+    parent = []
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]; i = parent[i]
+        return i
+    runs = []                       # (y, s, e, id)
+    prev = []
+    for y in range(a.shape[0]):
+        s, e = _runs_1d(a[y]); cur = []
+        k = 0
+        for i, j in zip(s.tolist(), e.tolist()):
+            rid = len(parent); parent.append(rid)
+            while k < len(prev) and prev[k][1] < i - 1 + 1 and prev[k][1] <= i - 1:
+                k += 1
+            m = k
+            while m < len(prev) and prev[m][0] <= j:      # overlap incl. diagonal
+                if prev[m][1] >= i:
+                    ra, rb = find(rid), find(prev[m][2])
+                    if ra != rb: parent[ra] = rb
+                m += 1
+            cur.append((i, j, rid)); runs.append((y, i, j, rid))
+        prev = cur
+    box = {}
+    for y, i, j, rid in runs:
+        r = find(rid); b = box.get(r)
+        if b is None: box[r] = [i, j - 1, y, y, j - i]
+        else:
+            b[0] = min(b[0], i); b[1] = max(b[1], j - 1); b[2] = min(b[2], y); b[3] = max(b[3], y); b[4] += j - i
+    return [tuple(b) for b in box.values()]
+
+
+def pitch(a, lo=0.8):
+    comps = [c for c in components(a) if c[4] >= 6]
+    if len(comps) < 6:
+        return None
+    hs = sorted(c[3] - c[2] + 1 for c in comps)
+    hmed = hs[len(hs) // 2]
+    g = [c for c in comps if lo * hmed <= c[3] - c[2] + 1 <= 1.6 * hmed]
+    xs = np.array([0.5 * (c[0] + c[1]) for c in g])
+    if xs.size < 5:
+        return None
+    best = (0.0, 0.0)
+    for p in np.arange(20.0, 40.0001, 0.25):
+        t = 2 * math.pi * xs / p
+        r = math.hypot(np.cos(t).sum(), np.sin(t).sum()) / xs.size
+        if r > best[0] + 1e-12:
+            best = (r, float(p))
+    return round(best[0], 3), best[1], int(xs.size), hmed
+
+
+def ink(path):
+    return np.asarray(Image.open(path).convert("1")) == 0
+
+
+def face_of(path):
+    """`courier` when the image is set in Courier, else `times`.
+
+    Monoline and thin: the median width of vertical strokes equals the median
+    thickness of horizontal ones, at most 2 px (Times: stems 3-5 px over
+    1-3 px hairlines; Arial and Cambria: 4 px). And monospaced: the centres of
+    the full-size glyphs fall on one pitch of 26-33 px (12 pt Courier is 30 px
+    at 300 dpi) with a circular concentration R >= 0.6. Measured on the 1,000
+    T-0176 images against an eye check of 76: 34 of 42 Courier found, no
+    other face taken for Courier; the misses keep Times.
+    """
+    try:
+        a = ink(path)
+    except Exception:                                        # noqa: BLE001
+        return "times"
+    st = stroke(a)
+    if not (st and st[1] == st[2] and st[1] <= 2):
+        return "times"
+    pt = pitch(a)
+    if pt and 26 <= pt[1] <= 33 and pt[0] >= 0.6 and pt[2] >= 5:
+        return "courier"
+    return "times"
 
 
 def images(rows, path):
@@ -167,7 +309,7 @@ TABLE_PREAMBLE = r"""\documentclass[10pt]{article}
 \newcommand{\none}[1]{{\small\color{red}#1}}
 \begin{document}
 {\large PatentME formulas, batch @BATCH@: the patent's image (img2pdf, lossless)
-above the two readings rendered (Times 12\,pt). All at the same scale: a 300 dpi
+above the two readings rendered (Times 12\,pt, or Courier 12\,pt where the image is set in Courier). All at the same scale: a 300 dpi
 image is shown at its size in print.}\par\medskip
 \begin{longtable}{@{}l@{\quad}l@{}}
 """
@@ -185,7 +327,9 @@ def table(rows, status, d, batch):
         notes = "".join("\\quad\\none{%s: %s}" % (LABEL[src], tex_escape(status[src][n - 1][1]))
                         for src in SOURCES if status[src][n - 1][0] == "missing_glyph")
         lines.append("\\multicolumn{2}{@{}p{18.5cm}}{\\small\\texttt{%d\\quad %s}\\quad %s%s}\\\\*\n"
-                     % (n, tex_escape(r["img_name"]), r["display_type"], notes))
+                     % (n, tex_escape(r["img_name"]),
+                        r["display_type"] + ("\\quad Courier" if r.get("face") == "courier" else ""),
+                        notes))
         lines.append("\\small image & \\cell{images.pdf}{%d}\\\\*\n" % n)
         for src in SOURCES:
             st, why = status[src][n - 1]
@@ -207,15 +351,18 @@ def batch(rows, out, k):
     d = os.path.join(out, "batch-%04d" % k)
     os.makedirs(d, exist_ok=True)
     images(rows, os.path.join(d, "images.pdf"))
+    for r in rows:
+        r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
     status = {src: render(rows, os.path.join(d, src), src) for src in SOURCES}
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
         fh.write("page\timg_name\timage_link\tdisplay_type\tmathml_status\tmathml_reason"
-                 "\tp2t_status\tp2t_reason\n")
+                 "\tp2t_status\tp2t_reason\tface\n")
         for n, r in enumerate(rows, 1):
             cols = [str(n), r["img_name"], r["image_link"], r["display_type"]]
             for src in SOURCES:
                 st, why = status[src][n - 1]
                 cols += [st, why.replace("\t", " ").replace("\n", " ")]
+            cols.append(r["face"])
             fh.write("\t".join(cols) + "\n")
     table(rows, status, d, "%04d" % k)
     return status
