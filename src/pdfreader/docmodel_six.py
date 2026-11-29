@@ -2158,6 +2158,15 @@ def _past_superscripts(k: int, idx: list, own: int, bands: set,
     if (run0 is None or sup0 is None
             or abs(run0.rect[0] - sup0.rect[0]) > 0.3 * span_pt):
         return k
+    # AND THE RUN IS SMALLER THAN THE BASE: a superscript is. Two legend
+    # lines of one size are not base and script -- held-out lib:5eaca668d00e
+    # p12 stepped past a whole `GW with I = 10` line and hung its exponent on
+    # the `-Clifford` line above it.
+    base = at_stream.get(idx[j][0])
+    run = [at_stream.get(idx[m][0]) for m in range(j + 1, k + 1)]
+    if (base is None or any(g is None for g in run)
+            or max(g.size for g in run) >= 0.9 * base.size):
+        return k
     return j
 
 

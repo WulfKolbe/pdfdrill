@@ -18,17 +18,18 @@ import pytest
 dm = pytest.importorskip("pdfreader.docmodel_six")
 
 
-def _g(stream, x0, w=3.0):
-    return SimpleNamespace(stream=stream, rect=(x0, 0.0, x0 + w, 7.0))
+def _g(stream, x0, w=3.0, size=7.0):
+    return SimpleNamespace(stream=stream, rect=(x0, 0.0, x0 + w, size),
+                           size=size)
 
 
 # rows: 10 the display row, 9 the band of superscripts, 11 of subscripts
-_GLYPHS = {474: (_g(474, 210.0, 5.0), 10),        # d
+_GLYPHS = {474: (_g(474, 210.0, 5.0, 10.0), 10),  # d
            475: (_g(475, 215.4), 9),              # i
            476: (_g(476, 218.0), 9),              # j
            477: (_g(477, 215.3), 11),             # l
            478: (_g(478, 218.0), 11),             # \lambda
-           482: (_g(482, 232.0), 10)}             # (
+           482: (_g(482, 232.0, 3.0, 10.0), 10)}  # (
 
 
 def _setup(glyphs):
@@ -58,3 +59,13 @@ def test_a_base_on_a_row_is_not_stepped_past():
     k = [s for s, _ in idx].index(477) - 1
     # row 9 is not a band of scripts: `j` is the base
     assert dm._past_superscripts(k, idx, 11, {11}, at, 9.96) == k
+
+
+def test_a_run_the_size_of_its_base_is_no_superscript():
+    # held-out lib:5eaca668d00e p12: two legend lines of one size; the second
+    # is not the first one's superscript run
+    glyphs = dict(_GLYPHS)
+    glyphs[474] = (_g(474, 210.0, 5.0, 7.0), 10)
+    idx, at = _setup(glyphs)
+    k = [s for s, _ in idx].index(477) - 1
+    assert dm._past_superscripts(k, idx, 11, {9, 11}, at, 9.96) == k
