@@ -26,8 +26,12 @@ one pitch. A Courier row is rendered with `\patcourier` (a maths version of its
 own: letters, digits and \mathrm/\mathbf/\mathit in Courier); every other row
 keeps the Times setting, byte for byte.
 """
-import argparse, csv, json, math, os, re, subprocess, sys, time
-from concurrent.futures import ProcessPoolExecutor
+import argparse, csv, json, math, os, re, shutil, subprocess, sys, time
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+
+def wait_first(fs):
+    return wait(list(fs), return_when=FIRST_COMPLETED)[0]
 
 import numpy as np
 from PIL import Image
@@ -722,8 +726,27 @@ def table(rows, status, d, batch):
         raise RuntimeError("table %s: %s" % (d, errors(log)))
 
 
-def batch(rows, out, k, label_boxes=None, exclude=()):
+class DiskLow(RuntimeError):
+    """Less free space than --min-free-gb: no further batch is started."""
+
+
+def _status_from_rows(d):
+    """A finished batch's statuses, read back from its rows.tsv."""
+    st = {src: [] for src in SOURCES}
+    with open(os.path.join(d, "rows.tsv"), newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            for src in SOURCES:
+                st[src].append((r[src + "_status"], r[src + "_reason"]))
+    return st
+
+
+def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.0):
     d = os.path.join(out, "batch-%04d" % k)
+    if os.path.exists(os.path.join(d, "batch.done")):
+        return _status_from_rows(d)          # finished by an earlier run: resumed
+    if min_free_gb and shutil.disk_usage(out).free < min_free_gb * 1e9:
+        raise DiskLow("%.1f GB free under %s, below %.1f GB: batch %04d not started"
+                      % (shutil.disk_usage(out).free / 1e9, out, min_free_gb, k))
     os.makedirs(d, exist_ok=True)
     images(rows, os.path.join(d, "images.pdf"))
     labels_for(rows, label_boxes or {}, set(exclude))
@@ -747,7 +770,20 @@ def batch(rows, out, k, label_boxes=None, exclude=()):
             cols.append(r.get("label_source", ""))
             cols.append("%d,%d,%d,%d" % tuple(r["crop"]) if r.get("crop") else "")
             fh.write("\t".join(cols) + "\n")
-    table(rows, status, d, "%04d" % k)
+    if not lean or k % 50 == 1:
+        table(rows, status, d, "%04d" % k)
+    if lean:
+        # the full run's layout (coordinator, 2026-11-29): images-clean.pdf
+        # is what is compared and equals images.pdf wherever no label is cut;
+        # a clean compile's log and aux are noise. A batch whose log carries
+        # an error never gets here (render raises), so no evidence is lost.
+        for f in ("images.pdf",) + tuple(x + e for x in ("mathml", "p2t", "images-clean", "table")
+                                         for e in (".log", ".aux")):
+            try:
+                os.remove(os.path.join(d, f))
+            except FileNotFoundError:
+                pass
+    open(os.path.join(d, "batch.done"), "w").close()
     return status
 
 
@@ -776,8 +812,8 @@ def read_rows(path, keys=None):
 
 
 def _one(args):
-    rows, out, k, boxes, exclude = args
-    return batch(rows, out, k, boxes, exclude)
+    rows, out, k, boxes, exclude, lean, min_free = args
+    return batch(rows, out, k, boxes, exclude, lean, min_free)
 
 
 def read_label_boxes(path):
@@ -803,25 +839,54 @@ def main(argv=None):
     ap.add_argument("--labels", help="TSV of label boxes: img_name, tiff_x0, tiff_y0, tiff_x1, tiff_y1 "
                     "(inclusive, the TIFF's pixels), e.g. cspdrill results/t0176-kx-regions.tsv")
     ap.add_argument("--labels-exclude", help="img_name per line whose label boxes are not used")
+    ap.add_argument("--lean", action="store_true",
+                    help="the full run's layout: no images.pdf, no clean logs, a table.pdf for every 50th batch")
+    ap.add_argument("--min-free-gb", type=float, default=0.0,
+                    help="start no batch while less than this much disk is free; stop with exit 3")
     a = ap.parse_args(argv)
     keys = None
     if a.keys:
         keys = [l.strip() for l in open(a.keys) if l.strip()]
     t0 = time.time()
     rows = read_rows(a.csv, keys)
+    os.makedirs(a.out, exist_ok=True)
     boxes = read_label_boxes(a.labels)
     exclude = sorted(l.strip() for l in open(a.labels_exclude) if l.strip()) if a.labels_exclude else []
-    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude)
+    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb)
             for k in range(0, len(rows), a.batch)]
     tally = {src: {} for src in SOURCES}
+    stopped = None
+    done = 0
     with ProcessPoolExecutor(max_workers=a.j) as ex:
-        for st in ex.map(_one, jobs):
+        pending = {}
+        it = iter(jobs)
+        def feed():
+            for job in it:
+                pending[ex.submit(_one, job)] = job[2]
+                if len(pending) >= 2 * a.j:
+                    break
+        feed()
+        while pending:
+            fut = next(iter(wait_first(pending)))
+            k = pending.pop(fut)
+            try:
+                st = fut.result()
+            except DiskLow as e:
+                stopped = str(e)
+                it = iter(())                 # start nothing more; let the running ones finish
+                continue
+            done += 1
             for src in SOURCES:
                 for s, _ in st[src]:
                     tally[src][s] = tally[src].get(s, 0) + 1
-    print("%d rows in %d batches, %.1f s" % (len(rows), len(jobs), time.time() - t0))
+            if stopped is None:
+                feed()
+    print("%d rows, %d of %d batches done, %.1f s" % (len(rows), done, len(jobs), time.time() - t0))
     for src in SOURCES:
         print("  %-7s %s" % (src, "  ".join("%s %d" % kv for kv in sorted(tally[src].items()))))
+    if stopped:
+        print("STOPPED: " + stopped + "; rerun the same command to resume")
+        sys.exit(3)
 
 
 
