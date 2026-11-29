@@ -5730,6 +5730,16 @@ LAST_READ_ERROR: "tuple | None" = None
 LAST_READ_TRACEBACK: "str | None" = None
 
 
+def _bar_anchor(row, bar):
+    """The glyph a bar follows when later passes move rows about: the
+    largest one under it, not the row's first. sigma26-076 p45's bar went
+    with its row's first glyph, a script that pass 733 later sent to the
+    subscript of the `P` beside the fraction, and the fraction lost it."""
+    under = [g for g in row
+             if g.rect[2] > bar.rect[0] and g.rect[0] < bar.rect[2]]
+    return max(under or row, key=lambda g: g.size)
+
+
 def _row_holds_both_sides_of(row, bar) -> bool:
     """Does this row hold glyphs above AND below the bar, within its x-range?
 
@@ -5743,8 +5753,11 @@ def _row_holds_both_sides_of(row, bar) -> bool:
             and any(g.baseline < mid for g in inside))
 
 
-def _has_word(grp) -> bool:
-    """Three touching letters: a word, which a display fragment lacks."""
+def _has_word(grp, same_size: bool = False) -> bool:
+    """Three touching letters: a word, which a display fragment lacks.
+
+    `same_size`: and of one size, so that a letter and its scripts
+    (a30b p16's `u_A^{A'}` in a matrix row) are not a word."""
     run, prev = 0, None
     for g in sorted(grp, key=lambda g: g.rect[0]):
         t = (g.text or "").strip()
@@ -5752,7 +5765,8 @@ def _has_word(grp) -> bool:
         # the maths italic (lib:a9db7ec66ffd p2)
         if len(t) == 1 and t.isalpha():
             touch = (prev is not None
-                     and g.rect[0] - prev.rect[2] < 0.1 * max(g.size, 1.0))
+                     and g.rect[0] - prev.rect[2] < 0.1 * max(g.size, 1.0)
+                     and (not same_size or abs(g.size - prev.size) <= 0.5))
             run = run + 1 if touch else 1
             prev = g
             if run >= 3:
@@ -5760,6 +5774,110 @@ def _has_word(grp) -> bool:
         else:
             run, prev = 0, None
     return False
+
+
+def _delimited_spans(row, span_pt: float) -> list:
+    """(x0, x1, y0, y1) inside each tall delimiter pair of a row, by nesting."""
+    out, stack = [], []
+    for g in sorted(row, key=lambda g: g.rect[0]):
+        if not (g.tex and g.tex.kind == "delimiter"):
+            continue
+        name = g.glyphname or ""
+        ink = getattr(g, "ink", None)
+        if ink is None:
+            # not measured yet at this stage: a TeX sized delimiter hangs
+            # from its reference point, and its name says how far
+            # (cmex: big 1.2 em, Big 1.8, bigg 2.4, Bigg 3.0; lib:a30b60dd1ebb
+            # p16's `parenleftbigg` at 10 pt: ink 534.7-558.6 on 558.1)
+            em = next((h for suf, h in (("Bigg", 3.0), ("bigg", 2.4),
+                                        ("Big", 1.8), ("big", 1.2))
+                       if name.endswith(suf)), None)
+            if em is None:
+                continue
+            ink = (g.rect[0], g.baseline - em * g.size, g.rect[2],
+                   g.baseline + 0.05 * g.size)
+        if ink[3] - ink[1] < 1.8 * span_pt:
+            continue
+        if "left" in name:
+            stack.append((g, ink))
+        elif "right" in name and stack:
+            o, oink = stack.pop()
+            out.append((o.rect[2] - 1.0, g.rect[0] + 1.0,
+                        min(oink[1], ink[1]), max(oink[3], ink[3])))
+    return out
+
+
+def _absorb_delimited(groups: list, span_pt: float, rules=()) -> None:
+    r"""Join to a row every word-free row set inside its tall delimiters.
+
+    A MATRIX ARRIVES AS ROWS OF ITS OWN. Held-out lib:a30b60dd1ebb p16 sets
+    eight 2x2 matrices in `\biggl( .. \biggr)`; the grouper gave each
+    matrix row a line, and the display kept only its parentheses:
+    `\mathbf{u}_{A'} = \biggl(_{2} \biggr) = \biggl( \biggr)`. Every glyph of
+    such a row lies within the pair's ink height and between the pair, and
+    the row holds no word. `structure` reads the stacked rows between the
+    delimiters as the matrix they are.
+    """
+    for k, row in enumerate(groups):
+        if not row:
+            continue
+        spans = _delimited_spans(row, span_pt)
+        # A BAR BETWEEN THE PAIR MAKES IT A FRACTION, not a matrix:
+        # sigma26-076 p45's `\Biggl(\frac{q^{..} - ..}{q^{..} - ..}\Biggr)`
+        # was read as a one-column array, its bar left on a line of its own.
+        spans = [sp for sp in spans
+                 if not any(sp[0] <= r.rect[0] and r.rect[2] <= sp[1]
+                            and sp[2] <= 0.5 * (r.rect[1] + r.rect[3]) <= sp[3]
+                            for r in rules)]
+        if not spans:
+            continue
+        hx0 = min(g.rect[0] for g in row)
+        hx1 = max(g.rect[2] for g in row)
+        ylo = min(sp[2] for sp in spans)
+        yhi = max(sp[3] for sp in spans)
+
+        def _between(g):
+            return any(x0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1
+                       and y0 <= g.baseline <= y1
+                       for x0, x1, y0, y1 in spans)
+        take, refused = [], False
+        for i, grp in enumerate(groups):
+            if i == k or not grp:
+                continue
+            # mostly between a pair; the rest (a host's script set on the
+            # matrix's top row: a30b's `u^{A'}` beside `\biggl(`) within the
+            # pair's height and the host's own extent
+            inside = [g for g in grp if _between(g)]
+            if not (2 * len(inside) >= len(grp)
+                    and all(hx0 <= g.rect[0] and g.rect[2] <= hx1
+                            and ylo <= g.baseline <= yhi for g in grp)):
+                continue
+            # a row of entries holds a letter or a digit, and no word:
+            # arrows over `\vec{e}` inside `\biggl\langle` (0212041 p2) are
+            # accents, and `atan2(..)` entries are text
+            # ...and no piece of a built-up delimiter (U+F8E5-F8FE), which
+            # belongs to a pair of its own (lib:01d9c4a2ebf0 p8)
+            if (_has_word(grp, same_size=True)
+                    or not any((g.text or "").strip()[:1].isalnum()
+                               for g in grp)
+                    or any("\uf8e5" <= (g.text or " ")[:1] <= "\uf8fe"
+                           for g in grp)):
+                refused = True
+                continue
+            take.append(i)
+        # ALL OR NONE: taking a matrix's script rows while its entries stay
+        # out (3197517.3201354 p7's `atan2` entries) stripped the entries'
+        # scripts and left the matrix unread anyway.
+        if refused:
+            continue
+        # A MATRIX HAS TWO ROWS: one row alone between a brace pair is a
+        # `cases` line whose other line holds a word (qft2_Exercise2-9 p2),
+        # and taking it in refused the display.
+        if len(take) + (1 if any(_between(g) for g in row) else 0) < 2:
+            continue
+        for i in take:
+            groups[k] = groups[k] + groups[i]
+            groups[i] = []
 
 
 def _absorb_band(groups: list, k: int, rule, span_pt: float) -> None:
@@ -6367,7 +6485,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 k = up if up is not None else dn
                 if _row_holds_both_sides_of(groups[k], r):
                     rule_line[id(r)] = k
-                    rule_anchor[id(r)] = groups[k][0]
+                    rule_anchor[id(r)] = _bar_anchor(groups[k], r)
                 continue
             if up is None or dn is None or up == dn:
                 continue
@@ -6387,13 +6505,13 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 for k in (up, dn):
                     if _row_holds_both_sides_of(groups[k], r):
                         rule_line[id(r)] = k
-                        rule_anchor[id(r)] = groups[k][0]
+                        rule_anchor[id(r)] = _bar_anchor(groups[k], r)
                         break
                 continue
             groups[up] = groups[up] + groups[dn]
             groups[dn] = []
             rule_line[id(r)] = up
-            rule_anchor[id(r)] = groups[up][0]
+            rule_anchor[id(r)] = _bar_anchor(groups[up], r)
 
             # The fraction now has its two halves, but it still has to rejoin
             # the expression it sits INSIDE. The host row has no glyph under
@@ -6443,6 +6561,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                       if any(g is a for g in grp)), None)
             if k is not None:
                 _absorb_band(groups, k, r, span_pt)
+        _absorb_delimited(groups, span_pt, rules)
         # 730 — REJOIN A ROW SPLIT BY A RAISED ELEMENT.
         #
         # Measured on wzlxjtu-006, `L=\prod_{i=0}^3 e^{\phi^i K^i}`:
@@ -7165,13 +7284,25 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # a bar given to an emptied row was dropped by the remap below.
         # lib:7e9f02b4f39f p287 lost `\frac{\alpha}{2}` and
         # `\frac{1-\cos\alpha}{1+\cos\alpha}` this way.
-        if any(not groups[v] for v in rule_line.values() if v < len(groups)):
-            _where = {id(g): i for i, grp in enumerate(groups) for g in grp}
-            for k, v in list(rule_line.items()):
-                if v < len(groups) and not groups[v] and k in rule_anchor:
-                    w = _where.get(id(rule_anchor[k]))
-                    if w is not None:
-                        rule_line[k] = w
+        # AND WHEN THE ROW IS NOT EMPTIED: sigma26-076 p45's fraction moved
+        # on while three script glyphs stayed behind in its row, and the bar
+        # stayed with them -- the fraction then read as a one-column array.
+        # The anchor is the largest glyph under the bar (`_bar_anchor`).
+        # Moved only when the old row no longer holds the fraction (glyphs
+        # above and below the bar) and the new one does: an anchor glyph
+        # moves for other reasons too, and the bar must not follow it then.
+        _where = {id(g): i for i, grp in enumerate(groups) for g in grp}
+        _bar = {id(r): r for r in rules}
+        for k, v in list(rule_line.items()):
+            if k in rule_anchor and v < len(groups):
+                w = _where.get(id(rule_anchor[k]))
+                if w is None or w == v:
+                    continue
+                if not groups[v] or (
+                        k in _bar
+                        and not _row_holds_both_sides_of(groups[v], _bar[k])
+                        and _row_holds_both_sides_of(groups[w], _bar[k])):
+                    rule_line[k] = w
         keep = [i for i, g in enumerate(groups) if g]
         remap = {old: new for new, old in enumerate(keep)}
         groups = [groups[i] for i in keep]

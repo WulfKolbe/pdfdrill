@@ -203,7 +203,28 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
     size = _row_size(gs)
     #: The row's own baseline, by the vote `split_terms` uses: only the
     #: full-size glyphs, because a script cannot outvote its base.
-    _full = [x for x in gs if x.size >= 0.85 * size] or gs
+    #: AND NOTHING BETWEEN A SIZED PAIR: the rows of a matrix are not the
+    #: row. a30b p16's 2x2 `\biggl( .. \biggr)` put more glyphs on its
+    #: bottom row (567.1) than the display had on its own (573.3), and the
+    #: matrix was then refused for "sitting on the row's baseline".
+    _pairs, _open = [], []
+    for x in gs:
+        if not (x.tex and x.tex.kind == "delimiter"):
+            continue
+        lat = x.tex.latex or ""
+        if _unsized(lat, _SIZED_LEFT) is not None:
+            _open.append(x)
+        elif _unsized(lat, _SIZED_RIGHT) is not None and _open:
+            _pairs.append((_open.pop().rect[2], x.rect[0]))
+    # ...nor the pairs themselves, which are drawn raised (a30b's (89):
+    # four `\biggl(` at 153.3 against a row at 139.3)
+    _sized = {id(x) for x in gs if x.tex and x.tex.kind == "delimiter"
+              and (_unsized(x.tex.latex or "", _SIZED_LEFT) is not None
+                   or _unsized(x.tex.latex or "", _SIZED_RIGHT) is not None)}
+    _outer = [x for x in gs if id(x) not in _sized
+              and not any(a <= 0.5 * (x.rect[0] + x.rect[2]) <= b
+                          for a, b in _pairs)] or gs
+    _full = [x for x in _outer if x.size >= 0.85 * size] or _outer
     _votes: dict[float, int] = {}
     for x in _full:
         _votes[round(x.baseline, 1)] = _votes.get(round(x.baseline, 1), 0) + 1
@@ -256,12 +277,17 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
             i += 1
             continue
         parts = []
+        cuts = _matrix_columns(rows, size)
         for r in rows:
-            one = to_tex(list(r), [], depth + 1)
-            if one is None:
+            cells = [[] for _ in range(len(cuts) + 1)]
+            for e in r:
+                c = 0.5 * (e.rect[0] + e.rect[2])
+                cells[sum(1 for x in cuts if x < c)].append(e)
+            texs = [to_tex(cl, [], depth + 1) if cl else "" for cl in cells]
+            if any(t is None for t in texs):
                 parts = None
                 break
-            parts.append(one)
+            parts.append(" & ".join(texs))
         if not parts:
             out.append(g)
             i += 1
@@ -270,7 +296,7 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
         #: `array` needs must be dropped for it rather than carried over —
         #: passed on, it is typeset as the body's first characters.
         _env = _matrix_env(max(g.size for r in rows for g in r), size)
-        _spec = "{c}" if _env == "array" else ""
+        _spec = ("{%s}" % ("c" * (len(cuts) + 1))) if _env == "array" else ""
         # THE PAGE'S OWN SIZE. The delimiters were found as SIZED glyphs
         # (`bracketleftbig`), and `\left...\right` re-sized them to the
         # matrix: around lib:c57ac038ae5f p293's script-size column vectors
@@ -295,6 +321,10 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
             _votes[round(x.baseline, 1)] = _votes.get(round(x.baseline, 1), 0) + 1
         _base = (max(_votes.items(), key=lambda kv: kv[1])[0] if _votes
                  else g.baseline)
+        # the row's own vote, which leaves out EVERY pair's rows: with two
+        # matrices on a30b p16's (81) the second's rows outvoted the `=`
+        if row_baseline is not None and _pairs:
+            _base = row_baseline
         out.append(GlyphNode(
             id=g.id, page=g.page,
             rect=(g.rect[0], min(x.rect[1] for x in inner),
@@ -311,6 +341,19 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
         ))
         i = j + 1
     return out
+
+
+def _matrix_columns(rows, size: float) -> list:
+    """The x positions between a matrix's columns: gaps of at least 0.6 em
+    that no row's ink crosses. a30b p16's 2x2 matrices `u^2 - \\tilde u^2 &
+    -u^1 + \\tilde u^1` came out as one column, the entries run together."""
+    spans = sorted((g.rect[0], g.rect[2]) for r in rows for g in r)
+    cuts, reach = [], None
+    for a, b in spans:
+        if reach is not None and a - reach >= 0.6 * size:
+            cuts.append(0.5 * (a + reach))
+        reach = b if reach is None else max(reach, b)
+    return cuts
 
 
 def _stacked_rows(glyphs, size: float, row_baseline: float | None = None):
@@ -335,6 +378,25 @@ def _stacked_rows(glyphs, size: float, row_baseline: float | None = None):
     """
     if not glyphs or size <= 0:
         return None
+    #: A MATRIX ENTRY CARRIES SCRIPTS. Held-out lib:a30b60dd1ebb p16's
+    #: `\biggl(u^2 - \tilde u^2 ...\biggr)`: banded glyph by glyph, every
+    #: superscript was a row of its own, smaller than the next, and the whole
+    #: matrix was refused as "a script, not a row". The rows are the bands of
+    #: the FULL-SIZE glyphs; each smaller glyph joins the row whose baseline
+    #: is nearest, within 0.8 of the entry size.
+    big = max(g.size for g in glyphs)
+    full = [g for g in glyphs if g.size >= _ROW_SIZE_RATIO * big]
+    small = [g for g in glyphs if g.size < _ROW_SIZE_RATIO * big]
+    if small and len(full) >= 2:
+        rows = _stacked_rows(full, size, row_baseline)
+        if not rows:
+            return None
+        for g in small:
+            near = min(rows, key=lambda r: abs(r[0].baseline - g.baseline))
+            if abs(near[0].baseline - g.baseline) > 0.8 * big:
+                return None
+            near.append(g)
+        return [sorted(r, key=lambda g: g.rect[0]) for r in rows]
     bands: list[list[GlyphNode]] = []
     for g in sorted(glyphs, key=lambda g: -g.baseline):
         if bands and abs(bands[-1][0].baseline - g.baseline) <= _ROW_GAP_EM * size:
@@ -358,13 +420,21 @@ def _stacked_rows(glyphs, size: float, row_baseline: float | None = None):
     #: body ON the baseline, with scripts and fractions around it.
     if row_baseline is not None:
         for b in bands:
-            if abs(b[0].baseline - row_baseline) <= _ON_BASELINE_EM * size:
+            # a band of script-size entries is no body of the row: a
+            # 5-row column vector of 6 pt digits (held-out lib:75d36b26d9b3
+            # p11's K^0) has its middle entry on the row's baseline
+            if (abs(b[0].baseline - row_baseline) <= _ON_BASELINE_EM * size
+                    and max(g.size for g in b) >= _ROW_SIZE_RATIO * size):
                 return None
     for a, b in zip(bands, bands[1:]):
         ax0, ax1 = min(g.rect[0] for g in a), max(g.rect[2] for g in a)
         bx0, bx1 = min(g.rect[0] for g in b), max(g.rect[2] for g in b)
         over = min(ax1, bx1) - max(ax0, bx0)
-        if over < _ROW_OVERLAP * min(ax1 - ax0, bx1 - bx0):
+        # ...unless the rows are a full em apart: a script is not, and a
+        # block matrix's rows need not overlap (lib:f0ffab539f86 p3's
+        # `\biggl(pI_n ; I_n\biggr)`, diagonal blocks, empty corners)
+        apart = abs(a[0].baseline - b[0].baseline) >= 1.0 * size
+        if over < _ROW_OVERLAP * min(ax1 - ax0, bx1 - bx0) and not apart:
             return None                   # side by side: a script, not a row
         sa, sb = max(g.size for g in a), max(g.size for g in b)
         if min(sa, sb) < _ROW_SIZE_RATIO * max(sa, sb):
