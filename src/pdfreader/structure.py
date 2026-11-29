@@ -936,7 +936,13 @@ def _attach_scripts(glyphs: list[GlyphNode]):
             # a fraction whose numerator escaped its rule's x-range, a stacked
             # limit, a matrix row. Calling it a script produced `+^{( -}` from
             # `+\frac{(-1)^{s}}{2}`: confident, valid, wrong.
-            if g.size >= SCRIPT_SIZE_RATIO * size and j not in bigops:
+            if (g.size >= SCRIPT_SIZE_RATIO * size and j not in bigops
+                    and not (g.glyphname == "prime"
+                             and g.baseline > glyphs[i].baseline + 0.05 * size)):
+                # A RAISED PRIME is a superscript at any size: at TeX's
+                # smallest script size (5 pt) it cannot shrink below its
+                # base -- lib:bdac87f1694c p50's `N_{i'}` sets the `i` and its
+                # prime both at 5 pt.
                 return None
             # T-0159 — A BIG DELIMITER'S SCRIPT BELONGS TO THE ROW, NOT TO
             # THE DELIMITER, and that is the one place this reference is not
@@ -1017,6 +1023,17 @@ def _attach_scripts(glyphs: list[GlyphNode]):
                 # with it. It is on the level of the `-` and its size: the
                 # same script.
                 near_at.append(g); last_at, last_sz = near_at, g.size
+            elif (last_at is not None and last_sz
+                  and abs(g.size - last_sz) <= 0.5
+                  and abs(g.baseline - last_at[-1].baseline) >= 0.05 * size):
+                # A SCRIPT OF THE SCRIPT BEFORE IT, ONE LEVEL DOWN.
+                # lib:bdac87f1694c p50 sets `\delta_{N_{i'} ...}`: inside the
+                # subscript `N_{i'}` the prime is raised off its `i` back to
+                # the level of the `N`, and is the `i`'s size, not smaller.
+                # Level with the base and not smaller, it was refused. Off
+                # the baseline of the script it follows, it is that script's
+                # own script, and the recursion places it.
+                last_at.append(g)
             else:
                 return None              # same baseline but excluded: unclear
         # P10 — TWO SCRIPT LEVELS BESIDE ONE OPERATOR. A text-size \sum hangs
