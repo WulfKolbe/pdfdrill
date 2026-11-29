@@ -171,3 +171,24 @@ def test_a_large_operator_inside_a_pair_is_no_matrix_row():
             _delim("parenleftbigg", 18, 558), _delim("parenrightbigg", 70, 558)]
     inner = [_gl("∑", 26, 538), _gl("F", 40, 544), _gl("x", 50, 544)]
     assert not dm._holds_a_matrix(host + inner)
+
+
+def test_a_matrix_row_beside_a_numerator_is_no_text_line():
+    # Uebung12 p2: A^{-1} = \frac{1}{\det A} \biggl( d & -b \\ -c & a \biggr).
+    # The matrix's top row sits within 0.1 em of the numerator's baseline; it
+    # is the pair's content, not a line running across the bar.
+    bar = SimpleNamespace(rect=(146.4, 601.2, 169.4, 601.2), role="unknown")
+    num = [_gl("1", 155.5, 605.5)]
+    den = [_gl("d", 147.0, 591.9), _gl("A", 162.0, 591.9)]
+    pair = [_delim("parenleftbigg", 172.0, 610.0), _delim("parenrightbigg", 215.0, 610.0)]
+    pair[0].rect = (172.0, 585.0, 178.0, 622.0); pair[1].rect = (215.0, 585.0, 221.0, 622.0)
+    entries = [_gl("d", 182.0, 604.8), _gl("b", 200.0, 604.8),
+               _gl("c", 182.0, 592.8), _gl("a", 200.0, 592.8)]
+    glyphs = num + den + pair + entries
+    for g in glyphs:
+        delim = g.tex.kind == "delimiter"
+        g.family = "math-extension" if delim else "math-italic"
+        g.is_math = True
+        g.upright = True
+        g.fontname = "CMEX10" if delim else "CMMI10"
+    assert dm._rule_role(bar, glyphs, 10.0, [bar]) == "fraction"

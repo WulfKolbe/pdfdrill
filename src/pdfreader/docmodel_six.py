@@ -808,7 +808,7 @@ def _number_tail(ordered) -> int:
 
 
 def _holds_a_matrix(glyphs) -> bool:
-    """A tall delimiter pair with entries on two baselines or more inside.
+    r"""A tall delimiter pair with entries on two baselines or more inside.
 
     Entries are letters and digits at full size. A large operator is not an
     entry: sigma26-090 p28's `\biggl( \sum_{x \in D_n} F(x) \biggr)` has
@@ -2838,8 +2838,27 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                             or (g.tex is not None
                                 and g.tex.kind == "delimiter")):
                         continue
+                    # ...NOR A MATRIX ENTRY. Uebung12 p2 sets
+                    # `A^{-1} = \frac{1}{\det A}\biggl(\begin{matrix}d & -b
+                    # \\ -c & a\end{matrix}\biggr)`: the matrix's top row
+                    # sits at 604.8, within 0.1 em of the numerator's 605.5,
+                    # so `-d -b` counted as a line running across, both bars
+                    # became overlines, and the display split in two lines
+                    # (`1 (-dc -ab)` over `\overline{\det A}`). What stands
+                    # between a tall delimiter pair is the pair's content.
+                    if _in_a_pair(g, cx):
+                        continue
                     outside += 1
         return outside == 0
+
+    _pairs: list = []
+
+    def _in_a_pair(g, cx) -> bool:
+        if not _pairs:
+            local = [h for h in glyphs if abs(h.baseline - mid) <= 3.0 * size]
+            _pairs.append(_delimited_spans(local, size))
+        return any(sx0 <= cx <= sx1 and sy0 <= g.baseline <= sy1
+                   for sx0, sx1, sy0, sy1 in _pairs[0])
 
     def _sits_under(baselines: list[float]) -> bool:
         """Is there a glyph tucked directly under the bar, about as wide?
