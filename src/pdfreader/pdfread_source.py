@@ -11,12 +11,12 @@ them into exactly what `docmodel_six.build` takes from its own pass:
     bands   `_line_bands`
     crop    `_cropboxes`
 
-The layout is pdfminer's own: the records become LTChar / LTLine / LTRect /
-LTCurve / LTImage-in-LTFigure objects, added to an LTPage in drawing order,
-and `LTPage.analyze(LAParams())` groups them -- the same code the default
-path runs, so the text boxes, their order and the walk index the build sees
-are pdfminer's. Only the interpretation (content streams, fonts, programs)
-is replaced, and that is the reader's cost.
+The records become pdfminer's LTChar / LTLine / LTRect / LTCurve /
+LTImage-in-LTFigure objects, added to an LTPage in DRAWING ORDER and not
+grouped: `LTPage.analyze` is not run (2026-11-29). The build reads nothing of
+its text boxes, and its order only numbered the deferred glyphs; a glyph's id
+is now its record's drawing-order counter `n`. Only the interpretation
+(content streams, fonts, programs) is replaced, and that is the reader's cost.
 
 Selected by PDFDRILL_READER=pdfread; the binary is $PDFREAD or `pdfread` on
 PATH. pdfminer stays the default and the twin. Tested against pdf2mmd3
@@ -133,6 +133,7 @@ def _bbox(o, b):
 def _char(r):
     from pdfminer.layout import LTChar, glyphname_reliable
     c = LTChar.__new__(LTChar)
+    c.record_n = r.get("n")             # the drawing-order counter: the glyph's id
     c._text = r["text"]
     c.matrix = tuple(r["matrix"])
     c.fontname = r["font"]
@@ -206,7 +207,7 @@ def _page_box(rec):
 
 def read(path: str, pages, ink: bool):
     """{pairs, links, bands, crop} from pdfread, or ReaderUnavailable."""
-    from pdfminer.layout import LAParams, LTPage
+    from pdfminer.layout import LTPage
     from pdfreader.docmodel_six import LinkNode
 
     pairs, links, bands, crop = [], {}, {}, {}
@@ -276,7 +277,13 @@ def read(path: str, pages, ink: bool):
         elif t == "form_end":
             stack.pop()
         elif t == "end":
-            page.analyze(LAParams())
+            # NO analyze (coordinator, 2026-11-29): the build reads nothing of
+            # pdfminer's text-box grouping but the walk order it gives the
+            # glyphs, and that order only numbered the deferred glyphs' ids.
+            # Measured on the 24 extracts: without it every field of every
+            # line is identical except deferred_glyphs ids, and a glyph's id
+            # is now its record's own `n` (contracts/region.md). Measured on
+            # the 24 pages: mean 5.99 -> 5.22 s per page (median 5.08 -> 4.57).
             pairs.append((page, seen, recs) if ink else (page, seen))
     return {"pairs": pairs, "links": links, "bands": bands, "crop": crop}
 

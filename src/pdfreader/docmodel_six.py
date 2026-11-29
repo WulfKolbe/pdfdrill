@@ -6389,7 +6389,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     o.bbox, o.matrix[5], o.size)
                 glyphs.append(
                     GlyphNode(
-                        id=f"p{pno}g{n}", page=pno,
+                        id=f"p{pno}g{_rn if (_rn := getattr(o, 'record_n', None)) is not None else n}",
+                        page=pno,
                         rect=_rect, rect_estimated=_estimated,
                         text=_spell_glyph(o.get_text(), gname, o.cid,
                                           o.fontname),
