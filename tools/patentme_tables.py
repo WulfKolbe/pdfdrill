@@ -103,16 +103,18 @@ _FACE = {"mathrm", "mathsf", "mathtt", "mathbf", "mathit", "boldsymbol", "bm", "
          "Bigl", "Bigr"}
 _GAP = {"quad", "qquad", "hfill", "space", "enspace", "hspace", "break", "cdots", "ldots", "dots",
         "cdot", "newline"}
-_STRUCT = re.compile(r"\\begin\{[^{}]*\}(?:\{[^{}]*\})?|\\end\{[^{}]*\}|\\\\|&")
+_STRUCT = re.compile(r"\\begin\{(?:array|tabular)\}\s*\{[^{}]*\}|\\begin\{[^{}]*\}|\\end\{[^{}]*\}|\\\\|&")
 _CHARCMD = {"lbrack": "[", "rbrack": "]"}
 
 _LABEL_WORD = (r"(?:math(?:ematical)?(?:figure|formula|expression)?|relational(?:expression)?|"
               r"general(?:formula)?|chemical(?:formula)?|numerical(?:formula)?|conditional(?:expression)?|"
-              r"equation|formula|formule|fomula|expression|relationship|relation|gleichung|formel|eqn|eq)")
-_NUMBER = r"(?:[a-z]?-?\d+(?:[.\-]\d+)*[a-z]?|[ivx]+|[a-z])"
+              r"equation|formula|formule|fomula|expression|relationship|relation|gleichung|formel|eqn|eq)+")
+# `+`: a label name may run several words together, "[Relational Formula 1]",
+# "[Mathematical Equation 2]" -- the flat text has no spaces between them
+_NUMBER = r"(?:[a-z]?-?\d+(?:[.\-]\d+)*[a-z]?|[ivx]+|[a-z])(?![a-z0-9])"
 # the label on the flat text (lower case, no spaces): "[mathfigure6]", "formula(1)", "eq.5", "(2)", "[6]"
 _LABEL_RE = re.compile(r"[\[(]?" + _LABEL_WORD + r"[.,:\-]?[\[(]?" + _NUMBER + r"[\])]{0,2}[.,:;]?"
-                   r"|[\[(]" + _LABEL_WORD + r"?[.,\-]?" + _NUMBER + r"[\])][.,:;]?", re.I)
+                   r"|[\[(](?:" + _LABEL_WORD + r")?[.,\-]?" + _NUMBER + r"[\])][.,:;]?", re.I)
 
 
 def _flatten(t):
@@ -122,8 +124,18 @@ def _flatten(t):
     while i < len(t):
         m = _STRUCT.match(t, i)
         if m:
-            gaps.append((i, m.end(), "row")); i = m.end(); continue
+            gaps.append((i, m.end(), "row"))
+            if m.group(0) != "&":
+                out.append(("\x01", i))         # a row break: no label runs across it
+            i = m.end(); continue
         c = t[i]
+        m = re.match(r"\\(?:left|right)(?![A-Za-z])\s*(\\[A-Za-z]+|\\.|.)", t[i:])
+        if m:
+            d = m.group(1)                       # a sized delimiter: its bracket is ink, `.` is not
+            d = _CHARCMD.get(d[1:], d) if d.startswith("\\") else d
+            if d in "()[]|":
+                out.append((d, i + m.start(1)))
+            i += m.end(); continue
         if c == "\\":
             m = re.match(r"\\([A-Za-z]+)\*?|\\(.)", t[i:])
             name = m.group(1) or m.group(2)
@@ -140,7 +152,7 @@ def _flatten(t):
             else:
                 out.append(("\x00", i))          # any other command is formula content
             i = j; continue
-        if c in "{}":
+        if c in "{}_^":                 # braces and script marks are structure, not ink
             i += 1; continue
         if c == "~":
             gaps.append((i, i + 1, "thin")); i += 1; continue
@@ -170,13 +182,19 @@ def _cut(t, a, b):
         m = re.match(r"\\(left|right)(?![A-Za-z])\s*(\\[A-Za-z]+|\\.|.)?", seg[i:])
         if m:
             keep.append("\\" + m.group(1) + "."); i += m.end(); continue
+        if seg.startswith("\\\\", i):
+            keep.append("\\\\"); i += 2; continue      # a row break is structure: kept
         if seg[i] == "\\":
             m = re.match(r"\\(?:[A-Za-z]+\*?|.)", seg[i:]); i += m.end(); continue
-        if seg[i] in "{}":
+        if seg[i] in "{}&":
             keep.append(seg[i])
         i += 1
     return t[:a] + "".join(keep) + t[b:]
 
+
+_EMPTY_FIRST_ROW = re.compile(
+    r"(\\begin\{array\}\s*\{[^{}]*\}|\\begin\{(?:aligned|matrix|gathered)\})"
+    r"(?:\s|[{}_^~&]|\\(?:mathrm|mathbf|mathsf|text|bf|rm|boldsymbol)(?![A-Za-z])|\\[,;:! ])*\\\\")
 
 # the space a label leaves behind, as whole commands
 _TRAIL_GAP = re.compile(r"(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|\\break\b|"
@@ -187,6 +205,13 @@ _LEAD_GAP = re.compile(r"^(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\
 
 def strip_label(latex):
     """(reading without its label, the label text) -- or (latex, None)."""
+    body, label, _places = strip_label_where(latex)
+    return body, label
+
+
+def strip_label_where(latex):
+    """strip_label, plus where each label stood: "tail", "head" (before the
+    formula on its line) or "head_row" (on a row of its own above it)."""
     t = latex or ""
     t = re.sub(r"\\tag\*?\s*\{[^{}]*\}", "", t)
     tagged = t != (latex or "")
@@ -194,37 +219,44 @@ def strip_label(latex):
     s = "".join(c for c, _ in flat).lower()
     found = []
     cuts = []
-    # at the end
-    for m in _LABEL_RE.finditer(s):
-        if m.end() != len(s) and not re.fullmatch(r"[.,;]*", s[m.end():]):
+    places = []
+    f0 = 0
+    while f0 < len(s) and s[f0] == "\x01":
+        f0 += 1                              # rows that open the reading
+    # at the end (rows that close the reading may follow)
+    for m in _LABEL_RE.finditer(s, f0):
+        if not re.fullmatch(r"[.,;\x01]*", s[m.end():]):
             continue
         st = m.start()
         j = st
-        while j > 0 and s[j - 1] in ".\u2026\u00b7":
+        while j > f0 and s[j - 1] in ".\u2026\u00b7":
             j -= 1
-        if st - j >= 2:
+        led = st - j >= 2
+        if led:
             st = j                          # a dot leader belongs to the label
+        if st <= f0:
+            break                           # the label is all there is
         a = flat[st][1]; b = flat[m.end() - 1][1] + 1
         bare = not re.search(_LABEL_WORD, s[m.start():m.end()], re.I)
-        before = flat[st - 1][1] + 1 if st > 0 else 0
-        if st == 0:
+        own_row = s[st - 1] == "\x01"      # the label stands on a row of its own
+        before = flat[st - 1][1] + 1
+        if bare and not led and not own_row and not _gap_between(gaps, before, a):
             break
-        if bare and not _gap_between(gaps, before, a):
-            break
-        found.append(t[a:b]); cuts.append((a, b)); break
+        found.append(t[a:b]); cuts.append((a, b)); places.append("tail"); break
     # at the start
-    m = _LABEL_RE.match(s)
-    if m and m.end() < len(s):
-        a = flat[0][1]; b = flat[m.end() - 1][1] + 1
-        after = flat[m.end()][1]
+    m = _LABEL_RE.match(s, f0)
+    if m and re.search(r"[^\x01.,;]", s[m.end():]):
+        a = flat[f0][1]; b = flat[m.end() - 1][1] + 1
+        own_row = s[m.end()] == "\x01"
         bare = not re.search(_LABEL_WORD, s[m.start():m.end()], re.I)
-        if (not bare) or _gap_between(gaps, b, after):
+        if (not bare) or own_row or _gap_between(gaps, b, flat[m.end()][1]):
             if not cuts or cuts[0][0] >= b:
                 found.append(t[a:b]); cuts.append((a, b))
+                places.append("head_row" if own_row else "head")
     if not found and not tagged:
-        return latex, None
+        return latex, None, []
     for a, b in sorted(cuts, reverse=True):
-        head = a == flat[0][1]
+        head = a == flat[f0][1]
         m = re.search(r"\\left\s*$", t[:a])
         if m:
             a = m.start()                   # the label's own \left goes with it
@@ -234,10 +266,12 @@ def strip_label(latex):
         else:
             t = _TRAIL_GAP.sub("", t[:a]) + t[a:]
     t = re.sub(r"\\(?:mathrm|text|textrm|mathbf|mathit|mathsf|mathtt|textbf|boldsymbol|bm)\s*\{[\s~]*\}", "", t)
+    # a first row the label leaves empty goes, or it would set a blank line
+    t = _EMPTY_FIRST_ROW.sub(lambda m: m.group(1), t)
     t = _TRAIL_GAP.sub("", t).strip()      # an emptied wrapper may have stood after the gap
     while t.endswith("\\") and not t.endswith("\\\\"):
         t = t[:-1].rstrip()                 # never end on a lone backslash
-    return t, " | ".join(found) if found else "\\tag"
+    return t, (" | ".join(found) if found else "\\tag"), places
 
 
 
@@ -444,6 +478,110 @@ def images(rows, path):
     subprocess.run(["img2pdf", "--first-frame-only", "-o", path] + srcs, check=True)
 
 
+def _label_glyphs(text):
+    """How many glyphs a label's text prints: letters, digits, brackets."""
+    t = re.sub(r"\\[A-Za-z]+\*?", " ", text or "")
+    return sum(1 for c in t if c.isalnum() or c in "()[]")
+
+
+def geometry_label_boxes(path, where):
+    """The label's box(es) in the image, found by its geometry where the
+    reading says a label stood (strip_label_where), as TIFF pixel boxes
+    (x0, y0, x1, y1, inclusive). `where`: [(place, label text), ...].
+
+    head_row: the first band of ink rows above a blank gap at least half its
+      own height, when ink lies below it.
+    tail / head: of the gaps between components on that side that are 1.5 x
+      the median component height or wider, the one that leaves about as many
+      components beyond it as the label prints glyphs (half to double). A
+      Courier line has wide word spaces, so the widest gap is not the label's.
+      Dot-sized components go with the label when they lie inside it or form
+      a leader of two or more in the gap; a lone comma stays with the formula.
+    None of this is a reading of the image: it places what the reading already
+    found, until gd3 delivers label boxes (contracts/ocr-blob-json.md)."""
+    try:
+        a = ink(path)
+    except Exception:                                        # noqa: BLE001
+        return []
+    if not a.any():
+        return []
+    out = []
+    h, w = a.shape
+    places = [p for p, _ in where]
+    if "head_row" in places:
+        rows = a.any(axis=1)
+        ys = np.flatnonzero(rows)
+        top = int(ys[0]); y = top
+        while y < h and rows[y]:
+            y += 1
+        band_end = y - 1
+        gap0 = y
+        while y < h and not rows[y]:
+            y += 1
+        if y < h and (y - gap0) >= 0.5 * (band_end - top + 1):
+            xs = np.flatnonzero(a[top:band_end + 1].any(axis=0))
+            out.append((int(xs[0]), top, int(xs[-1]), band_end))
+    side = [(p, t) for p, t in where if p in ("tail", "head")]
+    if not side:
+        return out
+    comps = [c for c in components(a) if c[4] >= 3]
+    if not comps:
+        return out
+    hs = sorted(c[3] - c[2] + 1 for c in comps)
+    # the median height of the glyph-sized components: on a line with a long
+    # dot leader the dots are the majority, and their height is no glyph's
+    tall = [x for x in hs if x > 0.35 * hs[int(0.9 * (len(hs) - 1))]]
+    hmed = tall[len(tall) // 2] if tall else hs[len(hs) // 2]
+    dot = lambda c: (c[1] - c[0] + 1) <= 0.35 * hmed and (c[3] - c[2] + 1) <= 0.35 * hmed
+    big = sorted((c for c in comps if not dot(c)), key=lambda c: c[0])
+    if len(big) < 2:
+        return out
+    dots = [c for c in comps if dot(c)]
+    x_lo = min(c[0] for c in comps); x_hi = max(c[1] for c in comps)
+    mid = 0.5 * (x_lo + x_hi)
+    gaps = []                                    # (width, left end, right start)
+    run = big[0][1]
+    for c in big[1:]:
+        if c[0] - run > 0:
+            gaps.append((c[0] - run, run, c[0]))
+        run = max(run, c[1])
+    need = 1.5 * hmed
+    for place, text in side:
+        n = max(1, _label_glyphs(text))
+        best = None
+        for g in gaps:
+            if g[0] < need:
+                continue
+            if place == "tail" and g[1] < mid or place == "head" and g[2] > mid:
+                continue
+            part = [c for c in big if (c[0] > g[1] if place == "tail" else c[1] < g[2])]
+            k = len(part)
+            if not (0.5 * n <= k <= 2 * n):
+                continue
+            score = abs(k - n)
+            if best is None or score < best[0]:
+                best = (score, g, part)
+        if best is None:
+            continue
+        _, g, part = best
+        lx0 = min(c[0] for c in part); lx1 = max(c[1] for c in part)
+        inside = [c for c in dots if lx0 <= c[0] and c[1] <= lx1]
+        # a leader: three dots or more on one line in the gap. A dot that
+        # touches the formula (within 0.6 x the glyph height) is its own
+        # punctuation -- the comma after `Attention(...)` -- and stays.
+        if place == "tail":
+            in_gap = [c for c in dots if c[0] - g[1] >= 0.6 * hmed and c[1] < g[2]]
+        else:
+            in_gap = [c for c in dots if c[0] > g[1] and g[2] - c[1] >= 0.6 * hmed]
+        ys = sorted(0.5 * (c[2] + c[3]) for c in in_gap)
+        if len(in_gap) >= 3 and ys[-1] - ys[0] <= 0.4 * hmed:
+            inside += in_gap                     # a leader goes with its number
+        allc = part + inside
+        out.append((min(c[0] for c in allc), min(c[2] for c in allc),
+                    max(c[1] for c in allc), max(c[3] for c in allc)))
+    return out
+
+
 def images_clean(rows, d):
     """images-clean.pdf: page n is images.pdf's page n with the row's label
     boxes covered white. Built over images.pdf; no TIFF is copied."""
@@ -455,13 +593,19 @@ def images_clean(rows, d):
         dpi = r.get("dpi") or 300.0
         u = 72.0 / dpi                      # bp per pixel
         w, h = r.get("px") or (0, 0)
+        cx0, cy0, cx1, cy1 = r.get("crop") or (0, 0, w - 1, h - 1)
+        trim = ""
+        if r.get("crop"):
+            trim = ",trim=%.4fbp %.4fbp %.4fbp %.4fbp,clip" % (
+                cx0 * u, (h - 1 - cy1) * u, (w - 1 - cx1) * u, cy0 * u)
         cover = "".join(
             "\\put(%d,%d){\\color{white}\\rule{%.4fbp}{%.4fbp}}" %
-            (x0, h - 1 - y1, (x1 - x0 + 1) * u, (y1 - y0 + 1) * u)
+            (x0 - cx0, cy1 - y1, (x1 - x0 + 1) * u, (y1 - y0 + 1) * u)
             for x0, y0, x1, y1 in r.get("label_boxes", []))
         lines.append("\\begin{patimg}\\setlength{\\unitlength}{%.6fbp}%%\n"
-                     "\\begin{picture}(%d,%d)\\put(0,0){\\includegraphics[page=%d]{images.pdf}}%s"
-                     "\\end{picture}\\end{patimg}\n" % (u, w, h, n, cover))
+                     "\\begin{picture}(%d,%d)\\put(0,0){\\includegraphics[page=%d%s]{images.pdf}}%s"
+                     "\\end{picture}\\end{patimg}\n"
+                     % (u, cx1 - cx0 + 1, cy1 - cy0 + 1, n, trim, cover))
     lines.append("\\end{document}\n")
     with open(os.path.join(d, "images-clean.tex"), "w") as fh:
         fh.write("".join(lines))
@@ -482,12 +626,37 @@ def labels_for(rows, label_boxes, exclude):
             r["dpi"] = float((im.info.get("dpi") or (300, 300))[0]) or 300.0
         if r["mathml_label"]:
             continue                       # the label is the formula's own text
+        where = []
         if r.get("p2t_ok") == "1" and r.get("p2t_latex"):
-            body, lab = strip_label(r["p2t_latex"])
+            body, lab, places = strip_label_where(r["p2t_latex"])
             if lab:
                 r["p2t_body"], r["p2t_label"] = body, lab
-        if r["img_name"] not in exclude:
-            r["label_boxes"] = label_boxes.get(r["img_name"], [])
+                texts = lab.split(" | ")
+                where = (list(zip(places, texts)) if len(texts) == len(places)
+                         else [(pl, lab) for pl in places])
+        path = os.path.join(PATENTME, r["image_link"])
+        given = [] if r["img_name"] in exclude else list(label_boxes.get(r["img_name"], []))
+        geo = geometry_label_boxes(path, where) if where else []
+        if given:
+            # a geometry box that overlaps a given one widens it: the dot
+            # leader or the label word the given box left out
+            more = [g for g in geo if any(g[0] <= k[2] and k[0] <= g[2] and g[1] <= k[3] and k[1] <= g[3]
+                                          for k in given)]
+            r["label_boxes"] = given + more
+            r["label_source"] = "given+geometry" if more else "given"
+        elif geo:
+            r["label_boxes"] = geo
+            r["label_source"] = "geometry"
+        if r["label_boxes"]:
+            # the clip: the page is cut to the ink that is left
+            a = ink(path).copy()
+            for x0, y0, x1, y1 in r["label_boxes"]:
+                a[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = False
+            if a.any():
+                ys = np.flatnonzero(a.any(axis=1)); xs = np.flatnonzero(a.any(axis=0))
+                w, h = r["px"]
+                r["crop"] = (max(0, int(xs[0]) - 2), max(0, int(ys[0]) - 2),
+                             min(w - 1, int(xs[-1]) + 2), min(h - 1, int(ys[-1]) + 2))
 
 
 TABLE_PREAMBLE = r"""\documentclass[10pt]{article}
@@ -564,7 +733,8 @@ def batch(rows, out, k, label_boxes=None, exclude=()):
     status = {src: render(rows, os.path.join(d, src), src) for src in SOURCES}
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
         fh.write("page\timg_name\timage_link\tdisplay_type\tmathml_status\tmathml_reason"
-                 "\tp2t_status\tp2t_reason\tface\tmathml_label\tp2t_label\timage_label_boxes\n")
+                 "\tp2t_status\tp2t_reason\tface\tmathml_label\tp2t_label\timage_label_boxes"
+                 "\timage_label_source\timage_crop\n")
         for n, r in enumerate(rows, 1):
             cols = [str(n), r["img_name"], r["image_link"], r["display_type"]]
             for src in SOURCES:
@@ -574,6 +744,8 @@ def batch(rows, out, k, label_boxes=None, exclude=()):
             cols.append((r.get("mathml_label") or "").replace("\t", " ").replace("\n", " "))
             cols.append((r.get("p2t_label") or "").replace("\t", " ").replace("\n", " "))
             cols.append(";".join("%d,%d,%d,%d" % tuple(b) for b in r.get("label_boxes", [])))
+            cols.append(r.get("label_source", ""))
+            cols.append("%d,%d,%d,%d" % tuple(r["crop"]) if r.get("crop") else "")
             fh.write("\t".join(cols) + "\n")
     table(rows, status, d, "%04d" % k)
     return status
