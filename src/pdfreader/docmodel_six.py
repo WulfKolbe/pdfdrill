@@ -2528,9 +2528,17 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
             gs = [g for g in glyphs
                   if x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1
                   and 0 < side * (g.baseline - mid) < window]
-            return bool(gs) and all(
-                all(c.isdigit() for c in (g.text or "").strip())
-                for g in gs)
+            # ...not at script-script size. A `\tfrac{(m+1)(m+2)}{2}` sets
+            # its 2 at script size, 0.7 of the body (lib:a9647f8e368f p267);
+            # a fraction INSIDE an exponent sets its digit at 0.5-0.6:
+            # held-out sigma26-090 p28's (6.2) `q^{-\frac{3L+Tr(M)}{4}}`, 6 pt
+            # on 10.9, made a fraction there, and the whole display read
+            # flat, `q-3L+Tr(M)4`. That bar stays the separator it was until
+            # the reading can set a fraction inside a script.
+            return (bool(gs)
+                    and all(all(c.isdigit() for c in (g.text or "").strip())
+                            for g in gs)
+                    and max(g.size for g in gs) >= 0.65 * size)
 
         up = _above_math or (_short and _operand(1))
         dn = _below_math or (_short and _operand(-1))
@@ -5644,11 +5652,13 @@ def _row_holds_both_sides_of(row, bar) -> bool:
 
 
 def _has_word(grp) -> bool:
-    """Three touching text letters: a word, which a display fragment lacks."""
+    """Three touching letters: a word, which a display fragment lacks."""
     run, prev = 0, None
     for g in sorted(grp, key=lambda g: g.rect[0]):
         t = (g.text or "").strip()
-        if len(t) == 1 and t.isalpha() and not g.is_math:
+        # maths letters count too: a brace's label `vectors` is set in
+        # the maths italic (lib:a9db7ec66ffd p2)
+        if len(t) == 1 and t.isalpha():
             touch = (prev is not None
                      and g.rect[0] - prev.rect[2] < 0.1 * max(g.size, 1.0))
             run = run + 1 if touch else 1
@@ -5682,14 +5692,49 @@ def _absorb_band(groups: list, k: int, rule, span_pt: float) -> None:
     #: away and is all full size: lib:1a36bfe66b9c p154 page 3's
     #: `G_1(\tau) = -G_1(\tau).`, no word in it, 1.43 em below two bars of
     #: the line above, was swept into that line.
+    #:
+    #: THE BAND IS THE BAR'S OWN SIZE, AND A FRAGMENT STAYS INSIDE ITS ROW.
+    #: Held-out, cee37955: lib:cf848287cc59 p282's `\tfrac{1}{\sqrt2}` has
+    #: 7 pt operands, and the display row above it, 1.03 em of the body
+    #: size away, came in whole; lib:a9db7ec66ffd p2's rows
+    #: `1, \{e_1, e_2, e_3\}, ...` and `R = r + re - ...` reached 26 pt and
+    #: more past the row they joined. So the em is the largest glyph of row
+    #: k within the bar's x-range, and a fragment lies within row k's own
+    #: x-extent or the bar's, give or take that em.
     mid = 0.5 * (rule.rect[1] + rule.rect[3])
-    band = 1.5 * span_pt
-    near = 1.1 * span_pt
+    row = groups[k]
+    ops = [g.size for g in row
+           if g.rect[2] > rule.rect[0] and g.rect[0] < rule.rect[2]]
+    em = min(span_pt, max(ops)) if ops else span_pt
+    #: THE HOST HOLDS THE FRACTION: glyphs above the bar and below it. A row
+    #: wholly on one side is an operand, not the display row: sigma26-090
+    #: p27's (the held-out p28 extract's first page) 6 pt denominators
+    #: `(2r+1)(st-2)..` were the row two
+    #: bars were anchored to, and the band took the numerators into them,
+    #: letter between letter.
+    if not _row_holds_both_sides_of(row, rule):
+        return
+    #: AND IT IS SET AT THE BODY SIZE. A row of script-size glyphs only is
+    #: an exponent's own line, not the display: sigma26-090 p27's
+    #: `e^{i\pi(\frac{B(..)}{(2r+1)(st-2)(rst+1)}+1)}` exponent row
+    #: took its numerators in and read flat, letter between letter.
+    if not any(g.size >= 0.9 * span_pt for g in row):
+        return
+    band = 1.5 * em
+    near = 1.1 * em
+    # the bar's own extent counts as the row's: p265's `\frac{\psi(..)..}`
+    # begins the display, and its fragment `\psi(..` starts at the bar's
+    # left end, 11 pt left of every glyph already in the row
+    rx0 = min(min(g.rect[0] for g in row), rule.rect[0]) - em
+    rx1 = max(max(g.rect[2] for g in row), rule.rect[2]) + em
     for i, grp in enumerate(groups):
         if i == k or not grp:
             continue
+        if (min(g.rect[0] for g in grp) < rx0
+                or max(g.rect[2] for g in grp) > rx1):
+            continue
         if not all(abs(g.baseline - mid)
-                   < (near if g.size >= 0.9 * span_pt else band)
+                   < (near if g.size >= 0.9 * em else band)
                    for g in grp):
             continue
         if not any(g.rect[2] > rule.rect[0] and g.rect[0] < rule.rect[2]

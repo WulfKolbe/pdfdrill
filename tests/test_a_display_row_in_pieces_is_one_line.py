@@ -30,14 +30,15 @@ BAR = SimpleNamespace(rect=(260.7, 629.0, 377.0, 629.0))
 
 def test_fragments_of_a_display_row_join_the_bar_row():
     # p265's first display row, as the grouper handed it over (baselines)
-    row = [_n("v", 262, 267, 633.3), _n("p", 262, 267, 618.7)]
+    row = [_n("v", 262, 267, 633.3), _n("p", 262, 267, 618.7),
+           _n("v", 370, 375, 633.3)]
     hats = [_n("1", 268, 272, 630.6), _n("2", 280, 284, 630.6)]
     sups = [_n("1", 270, 274, 621.6), _n("+", 274, 280, 621.6),
             _n("e", 280, 284, 621.6, math=True)]
     groups = [row, hats, sups]
     dm._absorb_band(groups, 0, BAR, 9.96)
     assert groups[1] == [] and groups[2] == []
-    assert len(groups[0]) == 7
+    assert len(groups[0]) == 8
 
 
 def test_a_prose_line_near_the_bar_is_not_absorbed():
@@ -75,6 +76,76 @@ def test_a_full_size_row_a_line_away_is_not_absorbed():
     assert groups[1] == line
 
 
+def test_a_small_fractions_band_is_its_own_size():
+    # lib:cf848287cc59 p282: `\tfrac{1}{\sqrt2}`, 7 pt operands; the display
+    # row above sits 1.03 em of the BODY size away and is not its fragment
+    bar = SimpleNamespace(rect=(383.8, 527.3, 394.4, 527.3))
+    row = [_n("1", 386, 390, 530.0, size=7.0), _n("2", 386, 390, 522.0, size=7.0),
+           _n("|", 300, 303, 524.0), _n("ψ", 303, 309, 524.0)]
+    above = [_n(c, 380 + 6 * i, 386 + 6 * i, 538.5) for i, c in enumerate("(U1)")]
+    groups = [row, above]
+    dm._absorb_band(groups, 0, bar, 10.9)
+    assert groups[1] == above
+
+
+def test_a_row_reaching_past_its_host_is_not_a_fragment():
+    # lib:a9db7ec66ffd p2: a whole row 26 pt wider than the row it joined
+    bar = SimpleNamespace(rect=(337.5, 352.4, 350.3, 353.4))
+    row = [_n("1", 333, 337, 356.8, size=7.6), _n("v", 340, 344, 343.4),
+           _n("x", 520, 524, 343.4)]
+    wide = [_n("1", 307, 311, 358.3), _n("e", 340, 344, 358.3),
+            _n("I", 525, 529, 358.3)]
+    groups = [row, wide]
+    dm._absorb_band(groups, 0, bar, 10.0)
+    assert groups[1] == wide
+
+
+def test_maths_letters_make_a_word_too():
+    label = [_n(c, 100 + 4 * i, 104 + 4 * i, 300.0, math=True)
+             for i, c in enumerate("vectors")]
+    assert dm._has_word(label)
+
+
+def test_a_fragment_may_start_where_the_bar_does():
+    # p265's `\frac{\psi(..)-..}{..}` opens its display: the fragment
+    # `\psi(..` starts at the bar's left end, 11 pt left of the row
+    bar = SimpleNamespace(rect=(153.8, 443.8, 234.9, 443.8))
+    row = [_n("1", 165, 169, 446.0, size=7.0), _n("p", 170, 175, 433.5),
+           _n("t", 450, 459, 434.0)]
+    psi = [_n("ψ", 154, 160, 448.0), _n("(", 160, 164, 448.0),
+           _n("v", 170, 175, 448.0)]
+    groups = [row, psi]
+    dm._absorb_band(groups, 0, bar, 9.96)
+    assert groups[1] == []
+
+
+def test_an_operand_row_is_no_host():
+    # sigma26-090 p27: the exponent's 6 pt denominators `(2r+1)(st-2)..`
+    # were the bar's row; nothing of theirs lies on the other side
+    bar = SimpleNamespace(rect=(230.2, 649.3, 299.1, 649.3))
+    den = [_n(c, 231 + 4 * i, 235 + 4 * i, 644.2, size=6.0)
+           for i, c in enumerate("(2r+1)(st")]
+    num = [_n(c, 246 + 4 * i, 250 + 4 * i, 653.0, size=6.0)
+           for i, c in enumerate("B(I+a,c)")]
+    groups = [den, num]
+    dm._absorb_band(groups, 0, bar, 10.9)
+    assert groups[1] == num
+
+
+def test_a_row_of_script_size_only_is_no_host():
+    # the same exponent once its numerator and denominator were one row
+    bar = SimpleNamespace(rect=(230.2, 649.3, 299.1, 649.3))
+    row = ([_n(c, 231 + 4 * i, 235 + 4 * i, 644.2, size=6.0)
+            for i, c in enumerate("(2r+1)")]
+           + [_n(c, 246 + 4 * i, 250 + 4 * i, 653.0, size=6.0)
+              for i, c in enumerate("B(I")])
+    frag = [_n("^", 262, 266, 651.0, size=6.0), _n("2", 266, 269, 647.0,
+                                                   size=6.0)]
+    groups = [row, frag]
+    dm._absorb_band(groups, 0, bar, 10.9)
+    assert groups[1] == frag
+
+
 # --- a number over maths ----------------------------------------------------
 _K = [0]
 
@@ -97,6 +168,21 @@ def test_a_lone_digit_over_maths_is_a_fraction():
            for i, c in enumerate("1x1x")]
     assert dm._rule_role(bar, one + den, 10.0, [bar],
                          page_width=430.0) == "fraction"
+
+
+def test_a_digit_in_an_exponent_does_not_make_a_fraction():
+    # sigma26-090 p28's (6.2): `q^{-\frac{3L+Tr(M)}{4}}`, the 4 at 6 pt on a
+    # 10.9 pt body -- set as a fraction there, the display read flat. A
+    # `\tfrac`'s digit, at script size 0.7 (lib:a9647f8e368f p267), stays one.
+    def role(digit_size):
+        bar = dm.RuleNode(id="r", page=1, rect=(361.2, 332.4, 431.4, 332.4))
+        one = [_g("1", 393.0, 337.0, "X+CMR10", "text", size=digit_size)]
+        den = [_g("1", 362.0 + 7 * i, 323.0, "X+CMR10", "text") if c == "1"
+               else _g(c, 362.0 + 7 * i, 323.0, "X+CMMI10", "math-italic", c)
+               for i, c in enumerate("1x1x")]
+        return dm._rule_role(bar, one + den, 10.0, [bar], page_width=430.0)
+    assert role(7.0) == "fraction"
+    assert role(5.5) != "fraction"
 
 
 # --- the bar beside the hat -------------------------------------------------
