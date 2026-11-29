@@ -150,7 +150,10 @@ def _flatten(t):
                 k = t.find("}", j)
                 gaps.append((i, k + 1 if k > 0 else j, "gap")); j = k + 1 if k > 0 else j
             elif name in _GAP or name in (",", ";", ":", "!", " "):
-                gaps.append((i, j, "gap" if name not in (",", "!", ";", ":") else "thin"))
+                # a control space `\ ` is a third of an em: narrower than half
+                # a character's height (glyphdrill3-66's rule (a)), so one is
+                # thin -- `W L \ (P13)` is the formula's own -- and two are a gap
+                gaps.append((i, j, "gap" if name not in (",", "!", ";", ":", " ") else "thin"))
             elif name in _FACE:
                 pass
             else:
