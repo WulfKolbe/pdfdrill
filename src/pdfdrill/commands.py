@@ -18326,6 +18326,20 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
             exit_code=1)
     from . import model_io as _mio
     _mio._atomic_write(lines_path, json.dumps(data))
+    # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
+    # --columns keeps the reader's order and moves only what a column gutter
+    # puts above, left, right or below (contract gd4-order.md). An OCR layer
+    # is not a born page: its order is the OCR's, and the filter is not run.
+    order_note = ""
+    if not any(getattr(ln, "ocr", False) for p in pages for ln in getattr(p, "lines", [])):
+        from . import gd4order as _g4
+        _st, _new, _msg = _g4.columns(lines_path, pdf)
+        if _st == "moved":
+            _mio._atomic_write(lines_path, _new.decode("utf-8"))
+            data = json.loads(_new)
+        if _st in ("moved", "kept", "failed"):
+            order_note = " " + _msg + "."
+        sc.set_evidence("gd4_order", {"state": _st, "note": _msg})
     # A lines.json newer than the model is what makes `model` rebuild, so the
     # next command picks this reading up without anyone passing --force.
     counts: dict[str, int] = {}
@@ -18345,7 +18359,7 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
             if mathpix_backup else "")
     return (f"glyphlines: read {pdf.name} with the glyph reader — {len(data['pages'])} "
             f"page(s), {n_lines} typed line(s) ({shape}). Wrote "
-            f"{lines_path.name}{proj}.{kept} Next: `pdfdrill model {pdf.name}` "
+            f"{lines_path.name}{proj}.{kept}{order_note} Next: `pdfdrill model {pdf.name}` "
             f"builds the docmodel from it; every projection follows.")
 
 
