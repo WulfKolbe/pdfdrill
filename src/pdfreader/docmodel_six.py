@@ -24,6 +24,7 @@ WHAT THIS DOES NOT DO
 """
 from __future__ import annotations
 
+import bisect
 import os
 import json
 import unicodedata
@@ -2415,9 +2416,33 @@ UNDER_DEPTH = 0.4
 OVER_REACH = 0.9
 
 
+class _GlyphIndex:
+    """SPEED (EXACT): what `_rule_role` asks of a page's glyphs for every rule,
+    computed once per page. Built by the caller over the very list it passes;
+    each lookup returns the glyphs the original loop would test, in the list's
+    own order, so ties and first matches are unchanged."""
+
+    def __init__(self, glyphs):
+        self.glyphs = glyphs
+        self.radicals = [g for g in glyphs if (g.glyphname or "").startswith("radical")]
+        order = sorted(range(len(glyphs)),
+                       key=lambda i: 0.5 * (glyphs[i].rect[0] + glyphs[i].rect[2]))
+        self.cx = [0.5 * (glyphs[i].rect[0] + glyphs[i].rect[2]) for i in order]
+        self.order = order
+        self.maxw = max((g.rect[2] - g.rect[0] for g in glyphs), default=0.0)
+
+    def centred(self, lo, hi):
+        """The glyphs whose centre lies in [lo, hi] (a hair wider; the caller
+        keeps its own test), in list order."""
+        a = bisect.bisect_left(self.cx, lo - 1e-6)
+        b = bisect.bisect_right(self.cx, hi + 1e-6)
+        return [self.glyphs[i] for i in sorted(self.order[a:b])]
+
+
 def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                size: float = 10.0, others: "list[RuleNode]" = (),
-               page_width: "float | None" = None) -> str:
+               page_width: "float | None" = None,
+               index: "_GlyphIndex | None" = None) -> str:
     """Classify a rule by what sits above and below it.
 
     A fraction bar has glyphs on both sides; an overline or a radical vinculum
@@ -2514,7 +2539,7 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
     # a radicand can be taller -- wzlxjtu-014's `\sqrt{S_0^2 + S_3^2}` sets its
     # bar 14.8pt above the row, so nothing was found beneath it, the rule came
     # back "unknown", and an unaccounted rule defers the whole span.
-    for g in glyphs:
+    for g in (index.radicals if index is not None else glyphs):
         if not (g.glyphname or "").startswith("radical"):
             continue
         if abs(x0 - g.rect[2]) > 0.6 * max(g.size, 1.0):
@@ -2530,7 +2555,9 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
     # It is told from a fraction bar by HEIGHT: a bar sits on the maths axis,
     # about a quarter em above the baseline, while an underscore sits on or
     # just below the baseline itself.
-    near = [g for g in glyphs
+    _pool = (index.centred(x0 - 2.0 * size - index.maxw, x1 + 2.0 * size + index.maxw)
+             if index is not None else glyphs)
+    near = [g for g in _pool
             if g.rect[0] < x1 + 2.0 * size and g.rect[2] > x0 - 2.0 * size]
     if near and (x1 - x0) <= 1.2 * size:
         base = min(near, key=lambda g: abs(g.rect[0] - x1)).baseline
@@ -2543,7 +2570,7 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
     window = 1.2 * size
     above_b: list[float] = []
     below_b: list[float] = []
-    for g in glyphs:
+    for g in (index.centred(x0 - 1, x1 + 1) if index is not None else glyphs):
         gx0, gy0, gx1, gy1 = g.rect
         # Centre-in-range, not full containment: the bar of an overline is
         # often a shade NARROWER than the letter under it.
@@ -2618,10 +2645,11 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
     # none beneath. The set's one genuine wide display fraction keeps its
     # role: lib:3fe71b4ef018 p328, 15.1 em, nine maths glyphs above, five
     # below.
-    _above_math = any(g.is_math for g in glyphs
+    _over = index.centred(x0 - 1, x1 + 1) if index is not None else glyphs
+    _above_math = any(g.is_math for g in _over
                       if (x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1)
                       and 0 < g.baseline - mid < window)
-    _below_math = any(g.is_math for g in glyphs
+    _below_math = any(g.is_math for g in _over
                       if (x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1)
                       and -window < g.baseline - mid < 0)
     if ((x1 - x0) / max(size, 1.0) > _PLAIN_OPERAND_EM
@@ -3585,12 +3613,21 @@ def _diagram_regions(glyphs: list["GlyphNode"],
             lost inside the picture.
             """
             tol = 0.3 * max(g.size, 1.0)
-            for o in glyphs:
-                if abs(o.baseline - g.baseline) > tol:
-                    continue
-                if o.rect[0] < box[0] - m or o.rect[2] > box[2] + m:
+            gb = g.baseline
+            # SPEED (EXACT): only the glyphs that cross the box can answer
+            # yes, and they do not depend on g; they are found once per box,
+            # sorted by baseline, and searched in a window around g's. The
+            # window is a hair wider than tol and every candidate is tested
+            # with the original comparison, so rounding cannot change it.
+            lo = bisect.bisect_left(_cross_b, gb - tol - 1e-6)
+            hi = bisect.bisect_right(_cross_b, gb + tol + 1e-6)
+            for ob in _cross_b[lo:hi]:
+                if abs(ob - gb) <= tol:
                     return True
             return False
+
+        _cross_b = sorted(o.baseline for o in glyphs
+                          if o.rect[0] < box[0] - m or o.rect[2] > box[2] + m)
 
         for g in glyphs:
             cx = 0.5 * (g.rect[0] + g.rect[2])
@@ -6427,10 +6464,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 _base = _g.matrix[5]
                 _g.size = page_size
                 _g.rect = (_g.rect[0], _base, _g.rect[2], _base + page_size)
+        _gidx = _GlyphIndex(glyphs) if rules else None
         for r in rules:
             r.role = _rule_role(r, glyphs, page_size, rules,
                                 page_width=(layout.bbox[2] - layout.bbox[0]
-                                            if layout.bbox is not None else None))
+                                            if layout.bbox is not None else None),
+                                index=_gidx)
 
         # Sideways text must be separated BEFORE grouping. A rotated glyph's
         # text-space origin runs along the page's y axis, so its `baseline`
