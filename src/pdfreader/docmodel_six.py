@@ -5533,6 +5533,23 @@ def _split_at_columns(rows: list[list["GlyphNode"]],
             row[i + 1].rect[0] - row[i].rect[2] for i in range(len(row) - 1))
             if x > 0.2 and j + 1 != _skip)
         typical = inner[len(inner) // 2] if inner else 0.0
+        # ...AND A ROW WHOSE ONLY GAP IS THE CANDIDATE HAS NO WORD SPACES TO
+        # MEASURE. DH2017-abstracts p433 separates its words with tab glyphs
+        # that touch their neighbours, so `Cunningham ... Un-` + `present our
+        # results` (two columns on one baseline) had one gap above 0.2 pt,
+        # the 14.4 pt gutter itself, which could never be 1.6x itself. With
+        # no other gap the absolute test alone decides; a table row has other
+        # gaps (its cells) and is not affected.
+        # Only on PROSE whose spaces are glyphs: at least three whitespace
+        # glyphs in the row and eight glyphs or more on each side. Without
+        # that, a display's single gap (`\biggl(1 + \frac1{n^2-1}` |
+        # `\biggr)^{n-1}`), a table's cells and a figure's labels were cut.
+        if (sum(1 for g in row if (g.text or "").isspace()) >= 3
+                and best_i >= 8 and len(row) - best_i >= 8
+                and not any(x > 0.2 for j, x in enumerate(
+                    row[i + 1].rect[0] - row[i].rect[2] for i in range(len(row) - 1))
+                    if j + 1 != best_i)):
+            typical = 0.0
         size = _dominant_size(row) or 10.0
         if best_gap >= 0.45 * size and (typical <= 0.0
                                         or best_gap >= 1.6 * typical):
