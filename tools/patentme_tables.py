@@ -491,7 +491,7 @@ def _label_glyphs(text):
     return sum(1 for c in t if c.isalnum() or c in "()[]")
 
 
-def geometry_label_boxes(path, where):
+def geometry_label_boxes(path, where, edges=None):
     """The label's box(es) in the image, found by its geometry where the
     reading says a label stood (strip_label_where), as TIFF pixel boxes
     (x0, y0, x1, y1, inclusive). `where`: [(place, label text), ...].
@@ -586,6 +586,15 @@ def geometry_label_boxes(path, where):
         allc = part + inside
         out.append((min(c[0] for c in allc), min(c[2] for c in allc),
                     max(c[1] for c in allc), max(c[3] for c in allc)))
+        # where the formula's own ink ends (tail) or starts (head), its
+        # touching punctuation included: a given box must not cross it
+        if edges is not None:
+            if place == "tail":
+                own = [c[1] for c in comps if c[1] <= g[1] or (dot(c) and c[0] - g[1] < 0.6 * hmed)]
+                edges.append(("tail", max(own)))
+            else:
+                own = [c[0] for c in comps if c[0] >= g[2] or (dot(c) and g[2] - c[1] < 0.6 * hmed)]
+                edges.append(("head", min(own)))
     return out
 
 
@@ -621,6 +630,29 @@ def images_clean(rows, d):
         raise RuntimeError("images-clean %s: %s" % (d, errors(log)))
 
 
+_KNOWN_CMD = re.compile(r"\\(?:" + "|".join(sorted((
+    "times cdot cdots ldots dots prime div pm mp leq geq neq le ge ne approx sim equiv infty "
+    "partial nabla sum prod int oint sqrt frac left right langle rangle lbrace rbrace "
+    "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu "
+    "xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma "
+    "Upsilon Phi Psi Omega to rightarrow leftarrow circ bullet star ast mathrm mathbf mathit "
+    "text operatorname int iint").split(), key=len, reverse=True)) + r")")
+
+
+def _formula_text(box_text, mathml):
+    """Does the box's reading, its label words and LaTeX commands taken out,
+    hold three letters or digits or more that the MathML also holds?"""
+    # an OCR reading writes `\timesB`: a command is taken off by its known
+    # name, not by "backslash and every letter after it"
+    t = _KNOWN_CMD.sub("", box_text or "").replace("\\", "")
+    t = re.sub(_LABEL_WORD, "", t, flags=re.I)
+    t = "".join(c for c in t if c.isalnum()).lower()
+    if len(t) < 3:
+        return False
+    m = re.sub(r"\\[A-Za-z]+\*?", "", mathml or "")
+    return t in "".join(c for c in m if c.isalnum()).lower()
+
+
 def labels_for(rows, label_boxes, exclude):
     """Per row: whether the MathML carries the label; if not, the pix2text
     reading without it and the image's label boxes."""
@@ -643,7 +675,18 @@ def labels_for(rows, label_boxes, exclude):
                          else [(pl, lab) for pl in places])
         path = os.path.join(PATENTME, r["image_link"])
         given = [] if r["img_name"] in exclude else list(label_boxes.get(r["img_name"], []))
-        geo = geometry_label_boxes(path, where) if where else []
+        # G1 (the owner's rule, applied to a box): a box whose own reading,
+        # label words taken out, is text the MathML holds is the formula's,
+        # not a label -- `T=m\times B Formula (1)` read as one label box,
+        # `(Normalized displacement)` the left-hand side
+        given = [b for b, txt in given if not _formula_text(txt, r["latex_cleaned"])]
+        edges = []
+        geo = geometry_label_boxes(path, where, edges) if where else []
+        # G2: a given box stops at the formula's edge that geometry found
+        for side, xe in edges:
+            given = [((max(b[0], xe + 1), b[1], b[2], b[3]) if side == "tail" and b[0] <= xe < b[2]
+                      else (b[0], b[1], min(b[2], xe - 1), b[3]) if side == "head" and b[0] < xe <= b[2]
+                      else b) for b in given]
         if given:
             # a geometry box that overlaps a given one widens it: the dot
             # leader or the label word the given box left out
@@ -656,10 +699,16 @@ def labels_for(rows, label_boxes, exclude):
             r["label_source"] = "geometry"
         if r["label_boxes"]:
             # the clip: the page is cut to the ink that is left
-            a = ink(path).copy()
+            a0 = ink(path)
+            a = a0.copy()
             for x0, y0, x1, y1 in r["label_boxes"]:
                 a[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = False
-            if a.any():
+            # G3: a cut that takes nearly all of the image takes the formula; a
+            # label row over a short formula can be most of the ink and is cut
+            if a.sum() < 0.15 * a0.sum():
+                r["label_boxes"], r["label_source"] = [], "refused: cut would remove %d%% of the ink" % (
+                    round(100 * (1 - a.sum() / max(1, a0.sum()))))
+            elif a.any():
                 ys = np.flatnonzero(a.any(axis=1)); xs = np.flatnonzero(a.any(axis=0))
                 w, h = r["px"]
                 r["crop"] = (max(0, int(xs[0]) - 2), max(0, int(ys[0]) - 2),
@@ -828,7 +877,8 @@ def read_label_boxes(path):
     with open(path, newline="") as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             out.setdefault(r["img_name"], []).append(
-                tuple(int(float(r[c])) for c in ("tiff_x0", "tiff_y0", "tiff_x1", "tiff_y1")))
+                (tuple(int(float(r[c])) for c in ("tiff_x0", "tiff_y0", "tiff_x1", "tiff_y1")),
+                 r.get("read_text") or ""))
     return out
 
 
