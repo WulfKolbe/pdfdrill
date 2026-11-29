@@ -6046,6 +6046,27 @@ def _crop_in_layout_frame(crop, media, rotate=0) -> tuple:
     return (c[0] - mx, c[1] - my, c[2] - mx, c[3] - my)
 
 
+def _visible_box(crop, page_bbox):
+    """The CropBox when it is in the glyphs' frame, else None.
+
+    A rotated page keeps its box as stated (`_crop_in_layout_frame`), which
+    is not the layout's frame; such a box is not inside the layout's bbox
+    and is not used to drop glyphs."""
+    if not crop or page_bbox is None:
+        return None
+    x0, y0, x1, y1 = crop
+    a0, b0, a1, b1 = page_bbox
+    if x0 < a0 - 1 or y0 < b0 - 1 or x1 > a1 + 1 or y1 > b1 + 1:
+        return None
+    return crop
+
+
+def _wholly_outside(rect, box) -> bool:
+    """No part of rect lies inside box."""
+    return (rect[2] < box[0] or rect[0] > box[2]
+            or rect[3] < box[1] or rect[1] > box[3])
+
+
 def _cropboxes(path: str) -> dict:
     r"""Every page's CropBox, by page number, 1-based.
 
@@ -6203,7 +6224,17 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         strokes: list[Rect] = []
         fills: list[FillNode] = []
         invisible = 0
+        _seen_box = _visible_box(_crop.get(pno), layout.bbox)
         for n, o in enumerate(items):
+            if isinstance(o, LTChar) and _seen_box is not None and _wholly_outside(
+                    o.bbox, _seen_box):
+                # T-0178 -- A GLYPH OUTSIDE THE CROP BOX IS NOT ON THE PAGE.
+                # A publisher's slug line above the page, or held-out
+                # lib:4333fb33b38b p51's formula at x -281..-143: drawn, and
+                # never shown by anything that renders the page. WHOLLY
+                # outside: a letter the page edge cuts in half is printed
+                # (lib:7eb727c88efe p17's `Claud`, box centre 0.35 pt out).
+                continue
             if isinstance(o, LTChar):
                 fam = family_of(o.fontname)
                 if o.invisible:
