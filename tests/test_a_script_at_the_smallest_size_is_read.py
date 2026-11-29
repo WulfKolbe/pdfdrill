@@ -38,3 +38,13 @@ def test_a_same_size_raised_glyph_at_body_size_is_still_refused():
     assert st.SCRIPTSCRIPT_PT < 10.0
     tex = st.to_tex(rows, [])
     assert tex is None or "M^{" not in tex.replace(" ", "")
+
+
+def test_a_raised_digit_at_six_points_is_a_script():
+    # lib:b5bb54d3f554 p163's `\tfrac{1}{k^2}`: a 5.98 pt `2` 1.73 pt
+    # (0.29 em) over a 5.98 pt `k`. A raised LETTER that low is the held
+    # bdac case and stays refused (test_a_second_level_script_keeps_its_run).
+    k = _g(10, "k", 112.2, 115.0, 120.70, "k", size=5.98)
+    two = _g(11, "2", 115.2, 118.2, 122.43, "2", "text", 5.98)
+    tex = st.to_tex([k, two], [])
+    assert tex is not None and "k^{2}" in tex.replace(" ", "")

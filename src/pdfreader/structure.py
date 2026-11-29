@@ -1041,12 +1041,16 @@ def _attach_scripts(glyphs: list[GlyphNode]):
             if (g.size >= SCRIPT_SIZE_RATIO * size and j not in bigops
                     and not (g.glyphname == "prime"
                              and g.baseline > glyphs[i].baseline + 0.05 * size)
-                    # ...and so is ANY glyph raised a quarter em over a base
-                    # at that size: sigma26-090 p28's (6.2) sets the
-                    # exponent's numerator `b^T M^{-1} b` at 6 pt, `T` and
-                    # `-1` at 6 pt too, 2.5 pt up
+                    # ...and so is a glyph raised over a base at that size:
+                    # a DIGIT OR SIGN by 0.25 em (lib:b5bb54d3f554 p163's
+                    # `\tfrac{1}{k^2}`, a 6 pt `2` 0.29 em over a 6 pt `k`),
+                    # a LETTER by 0.35 em (sigma26-090 p28's (6.2), `b^T`'s
+                    # `T` at 6 pt, 0.42 em up). A letter 0.29 em over a
+                    # letter stays refused: the held bdac rule,
+                    # test_a_full_size_raised_letter_is_still_refused
                     and not (glyphs[i].size <= SCRIPTSCRIPT_PT
-                             and g.baseline >= glyphs[i].baseline + 0.25 * size)):
+                             and g.baseline >= glyphs[i].baseline
+                             + (0.35 if (g.text or "").strip().isalpha() else 0.25) * size)):
                 # A RAISED PRIME is a superscript at any size: at TeX's
                 # smallest script size (5 pt) it cannot shrink below its
                 # base -- lib:bdac87f1694c p50's `N_{i'}` sets the `i` and its
