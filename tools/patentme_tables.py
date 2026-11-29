@@ -946,6 +946,8 @@ def main(argv=None):
     ap.add_argument("--labels", help="TSV of label boxes: img_name, tiff_x0, tiff_y0, tiff_x1, tiff_y1 "
                     "(inclusive, the TIFF's pixels), e.g. cspdrill results/t0176-kx-regions.tsv")
     ap.add_argument("--labels-exclude", help="img_name per line whose label boxes are not used")
+    ap.add_argument("--batches", help="A-B: only batches A to B (1-based, inclusive) of the whole run, "
+                    "numbered as the whole run numbers them, so ranges on several hosts partition the rows")
     ap.add_argument("--gd3", help="a built GLYPHDRILL3 tree (build/gd3-adapter, build/gd3-bands): the label "
                     "boxes of every image --labels does not name, by gd3-bands --labels-keep (rule k4)")
     ap.add_argument("--lean", action="store_true",
@@ -966,6 +968,16 @@ def main(argv=None):
         raise SystemExit("--gd3 %s: build/gd3-adapter and build/gd3-bands not found; run make there" % gd3)
     jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb, gd3)
             for k in range(0, len(rows), a.batch)]
+    if a.batches:
+        try:
+            lo, hi = (int(x) for x in a.batches.split("-"))
+        except ValueError:
+            raise SystemExit("--batches wants A-B, e.g. 1-335")
+        n_all = len(jobs)
+        if not 1 <= lo <= hi:
+            raise SystemExit("--batches %s: want 1 <= A <= B" % a.batches)
+        jobs = [j for j in jobs if lo <= j[2] <= hi]
+        print("batches %d-%d of %d (%d rows)" % (lo, min(hi, n_all), n_all, sum(len(j[0]) for j in jobs)))
     tally = {src: {} for src in SOURCES}
     stopped = None
     done = 0
@@ -993,7 +1005,8 @@ def main(argv=None):
                     tally[src][s] = tally[src].get(s, 0) + 1
             if stopped is None:
                 feed()
-    print("%d rows, %d of %d batches done, %.1f s" % (len(rows), done, len(jobs), time.time() - t0))
+    print("%d rows, %d of %d batches done, %.1f s" % (sum(len(j[0]) for j in jobs), done, len(jobs),
+                                                      time.time() - t0))
     for src in SOURCES:
         print("  %-7s %s" % (src, "  ".join("%s %d" % kv for kv in sorted(tally[src].items()))))
     if stopped:
