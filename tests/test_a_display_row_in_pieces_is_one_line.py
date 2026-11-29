@@ -170,10 +170,12 @@ def test_a_lone_digit_over_maths_is_a_fraction():
                          page_width=430.0) == "fraction"
 
 
-def test_a_digit_in_an_exponent_does_not_make_a_fraction():
-    # sigma26-090 p28's (6.2): `q^{-\frac{3L+Tr(M)}{4}}`, the 4 at 6 pt on a
-    # 10.9 pt body -- set as a fraction there, the display read flat. A
-    # `\tfrac`'s digit, at script size 0.7 (lib:a9647f8e368f p267), stays one.
+def test_a_digit_in_an_exponent_makes_a_fraction():
+    # sigma26-090 p28's (6.2): `q^{-\frac{3L+Tr(M)+..}{4}}`, the 4 at 6 pt on
+    # a 10.9 pt body (0.55). It was held a separator while the numerator
+    # could not be read; it is read now. A `\tfrac`'s digit, at script size
+    # 0.7 (lib:a9647f8e368f p267), stays one; a digit under half the body
+    # does not make one.
     def role(digit_size):
         bar = dm.RuleNode(id="r", page=1, rect=(361.2, 332.4, 431.4, 332.4))
         one = [_g("1", 393.0, 337.0, "X+CMR10", "text", size=digit_size)]
@@ -182,7 +184,8 @@ def test_a_digit_in_an_exponent_does_not_make_a_fraction():
                for i, c in enumerate("1x1x")]
         return dm._rule_role(bar, one + den, 10.0, [bar], page_width=430.0)
     assert role(7.0) == "fraction"
-    assert role(5.5) != "fraction"
+    assert role(5.5) == "fraction"
+    assert role(4.0) != "fraction"
 
 
 # --- the bar beside the hat -------------------------------------------------

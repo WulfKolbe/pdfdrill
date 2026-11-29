@@ -137,6 +137,11 @@ _SIZED_LEFT = (r"\Biggl", r"\biggl", r"\Bigl", r"\bigl")
 _SIZED_RIGHT = (r"\Biggr", r"\biggr", r"\Bigr", r"\bigr")
 
 
+#: TeX's smallest script size: 5 pt under a 10 pt body, 6 pt under 10.95 and
+#: 12 pt. A script cannot shrink below it, so at it a script is its base's size.
+SCRIPTSCRIPT_PT = 6.5
+
+
 def _unsized(latex: str, sides) -> "str | None":
     r"""`\bigl[` -> `[`, or None when it is not a sized delimiter of that side.
 
@@ -1035,7 +1040,13 @@ def _attach_scripts(glyphs: list[GlyphNode]):
             # `+\frac{(-1)^{s}}{2}`: confident, valid, wrong.
             if (g.size >= SCRIPT_SIZE_RATIO * size and j not in bigops
                     and not (g.glyphname == "prime"
-                             and g.baseline > glyphs[i].baseline + 0.05 * size)):
+                             and g.baseline > glyphs[i].baseline + 0.05 * size)
+                    # ...and so is ANY glyph raised a quarter em over a base
+                    # at that size: sigma26-090 p28's (6.2) sets the
+                    # exponent's numerator `b^T M^{-1} b` at 6 pt, `T` and
+                    # `-1` at 6 pt too, 2.5 pt up
+                    and not (glyphs[i].size <= SCRIPTSCRIPT_PT
+                             and g.baseline >= glyphs[i].baseline + 0.25 * size)):
                 # A RAISED PRIME is a superscript at any size: at TeX's
                 # smallest script size (5 pt) it cannot shrink below its
                 # base -- lib:bdac87f1694c p50's `N_{i'}` sets the `i` and its

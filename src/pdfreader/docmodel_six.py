@@ -2702,14 +2702,16 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
             # ...not at script-script size. A `\tfrac{(m+1)(m+2)}{2}` sets
             # its 2 at script size, 0.7 of the body (lib:a9647f8e368f p267);
             # a fraction INSIDE an exponent sets its digit at 0.5-0.6:
-            # held-out sigma26-090 p28's (6.2) `q^{-\frac{3L+Tr(M)}{4}}`, 6 pt
-            # on 10.9, made a fraction there, and the whole display read
-            # flat, `q-3L+Tr(M)4`. That bar stays the separator it was until
-            # the reading can set a fraction inside a script.
+            # held-out sigma26-090 p28's (6.2) `q^{-\frac{3L+Tr(M)+..}{4}}`,
+            # 6 pt on 10.9. This was 0.65, holding that bar a separator, while
+            # the numerator lost `(M)+b` to a line of its own and its
+            # same-size scripts `b^T M^{-1}` were refused; both are read now
+            # (the script-run chain below, structure.SCRIPTSCRIPT_PT), and
+            # (6.2) reads whole.
             return (bool(gs)
                     and all(all(c.isdigit() for c in (g.text or "").strip())
                             for g in gs)
-                    and max(g.size for g in gs) >= 0.65 * size)
+                    and max(g.size for g in gs) >= 0.5 * size)
 
         up = _above_math or (_short and _operand(1))
         dn = _below_math or (_short and _operand(-1))
@@ -7237,6 +7239,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # names a base for EACH script, so each one is placed on its
                 # own evidence and a band can be split between rows.
                 moved = []
+                _far = []
                 _own = {g.stream: g for g in grp}
                 for g in grp:
                     if _base_in_own_row(g, _own):
@@ -7298,6 +7301,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                                  if x.stream == _idx[k][0]), None)
                     if base is not None and not _stream_base_beside(
                             g, base, rules, span_pt):
+                        _far.append((dest, g))
                         continue
                     # AND NOT ACROSS A FIGURE PANEL'S GUTTER (T-0156).
                     #
@@ -7355,6 +7359,39 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                             and _stacked_twin(g, groups[dest])):
                         continue
                     moved.append((dest, g))
+                # A RUN IS BESIDE ITS BASE WHEN ITS HEAD IS. sigma26-090 p28's
+                # exponent `-\frac{3L+Tr(M)+b^T M^{-1}b}{4}` is one run of
+                # 6 pt glyphs after the `-`; `3L+Tr` lies within 2 em of it
+                # and moved, `(M)+b` lies past 2 em and stayed, a line of its
+                # own, and the display read flat. A glyph the stream emits
+                # right after a glyph that moved to the same row, touching it,
+                # follows it. A run whose head did not move (0864 p4's caption
+                # small capitals) still stays.
+                _went = {id(x): d for d, x in moved}
+                for d, g in sorted(_far, key=lambda t: t[1].stream):
+                    prev = _own.get(g.stream - 1)
+                    # SCRIPT-SIZED against the row it joins: a footnote's or
+                    # an affiliation's text (0.8-0.9 of the body) after its
+                    # moved marker is not a script run (1904.01451 p5)
+                    _rs = [x.size for x in _before[d]]
+                    if not _rs or g.size > 0.75 * max(set(_rs), key=_rs.count):
+                        continue
+                    # ...and within an em of that row's baseline: Paper_20702
+                    # p8's matrix entry `cbest` sits 1.55 em under the line
+                    # its stray head `c` was given, and chained, the whole
+                    # entry left the matrix (the exponent of (6.2): 0.78 em)
+                    _bs = [round(x.baseline, 1) for x in _before[d]]
+                    _rb = max(set(_bs), key=_bs.count)
+                    if abs(g.baseline - _rb) > 1.0 * max(set(_rs), key=_rs.count):
+                        continue
+                    if (prev is not None and _went.get(id(prev)) == d
+                            and -0.1 * g.size <= g.rect[0] - prev.rect[2]
+                            <= 0.3 * g.size
+                            # a script of a glyph that followed follows it
+                            # too (sigma26-087 p8's `\cup X_v`)
+                            and g.size <= 1.05 * prev.size):
+                        moved.append((d, g))
+                        _went[id(g)] = d
                 if not moved:
                     continue
                 # UNANIMOUS: fire only where the stream is not ambiguous --
