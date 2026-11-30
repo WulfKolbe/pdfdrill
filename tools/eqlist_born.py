@@ -91,8 +91,24 @@ def lines_text(S, page, box):
         # stacked as the page stacks it, not set side by side as one long row
         # (born-0009: two rows of an aligned display read 0.96 side by side)
         if _own_rows(took):
-            return ("\\begin{gathered}" + " \\\\ ".join(S.strip_outer(ln["text"]) for ln in took)
-                    + "\\end{gathered}"), note + "; stacked"
+            # STACKED AS THE PAGE SETS THEM: left-aligned, each row indented by
+            # its measured offset in em (the line's own font size), so the
+            # offsets scale with the type; a row that is only a horizontal
+            # brace (and its label) tight under the row above. Centred rows
+            # with a full gap put born-0247's \\underbrace's a line below and
+            # beside their terms, and penalised a right reading (coordinator).
+            em = max(float(ln.get("font_size") or 0) for ln in took) or 1.0
+            x0 = min(ln["region"]["top_left_x"] for ln in took)
+            out = ""
+            for n, ln in enumerate(took):
+                t = S.strip_outer(ln["text"])
+                ind = (ln["region"]["top_left_x"] - x0) / em
+                row = "&" + ("\\hspace{%.2fem}" % ind if ind > 0.05 else "") + t
+                if n:
+                    tight = t.lstrip().startswith(("\\underbrace", "\\overbrace"))
+                    out += " \\\\[-1em] " if tight else " \\\\ "
+                out += row
+            return "\\begin{aligned}" + out + "\\end{aligned}", note + "; stacked"
         return text, note
     parts = []
     for ln in took:
@@ -150,12 +166,28 @@ def main(argv=None):
     ap.add_argument("--pdfread", default="", metavar="BIN")
     ap.add_argument("--born-csv", action="append", default=[], metavar="NAME=CSV")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--c-route", default="", metavar="BIN",
+                    help="pdf2mmd3 binary for ours (PDFDRILL_C_ROUTE: displays split across fences)")
+    ap.add_argument("--blob2tex", default="", metavar="BIN", help="GLYPHDRILL3 build/blob2tex (PDFDRILL_BLOB2TEX)")
     ap.add_argument("--pad-pt", type=float, default=0.0,
                     help="grow the box by this many points on every side (the set's boxes can touch the ink)")
     a = ap.parse_args(argv)
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
     S = load_strata(a.maths_strata)
+    if a.c_route and a.blob2tex:
+        # maths_strata.ours_page builds the reader's environment from scratch;
+        # the C route's two variables are added to every pdfdrill call it makes
+        import types
+        real = S.subprocess.run
+
+        def run(argv, *k, **kw):
+            if argv and argv[0] == "pdfdrill" and isinstance(kw.get("env"), dict):
+                kw["env"] = dict(kw["env"], PDFDRILL_C_ROUTE=os.path.abspath(a.c_route),
+                                 PDFDRILL_BLOB2TEX=os.path.abspath(a.blob2tex))
+            return real(argv, *k, **kw)
+        S.subprocess = types.SimpleNamespace(run=run, PIPE=subprocess.PIPE,
+                                             TimeoutExpired=subprocess.TimeoutExpired)
     a.work = a.out                                  # maths_strata.ours_page caches under --work
     extra = {}
     for spec in a.born_csv:
