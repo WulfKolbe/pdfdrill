@@ -8354,6 +8354,7 @@ def to_lines_json(pages: list[PageNode],
         ]
     }
     _add_column_containers(out, pages, k)
+    _add_diagram_containers(out, pages, k)
     _add_table_containers(out, pages, k)
     _split_runin_headings(out, pages, k)
     _split_equation_numbers(out, pages, k)
@@ -8944,6 +8945,81 @@ def _add_column_containers(out: dict, pages: list["PageNode"], k: float) -> None
         # Containers FIRST, as MathPix orders them: a reader building a tree in
         # one pass meets the parent before the children it names.
         page_rec["lines"] = containers + recs
+
+
+
+
+def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> None:
+    """Text drawn in a figure is the figure's, typed `diagram_info` under a
+    `diagram` line, as MathPix types it (coordinator, glyphdrill4-72: board
+    2312.11532 p7, Figure 3's six charts read as 43 body lines -- axis names,
+    `k=5`, tick numbers -- in ours' CER).
+
+    The figure's region is `page.diagrams`, the extent of its strokes; its
+    labels stand just outside it (axis names, ticks). A leaf line belongs to
+    a figure when its centre lies within the region grown by 3 em and it is
+    short (12 characters or fewer) or rotated. Never a caption
+    (`figure_label`) or a sub-caption `(a) ...`, which are text. The line
+    stays in lines.json, linked by parent_id; board_run leaves diagram_info
+    out of every column's CER (drillgroup 327aef5)."""
+    for page_rec, p in zip(out["pages"], pages):
+        if not getattr(p, "diagrams", None):
+            continue
+        sizes = sorted(g.size for ln in p.lines for g in ln.glyphs if g.size)
+        em = sizes[len(sizes) // 2] if sizes else 10.0
+        grown = [(x0 - 3 * em, y0 - 3 * em, x1 + 3 * em, y1 + 3 * em) for x0, y0, x1, y1 in p.diagrams]
+        recs = page_rec["lines"]
+        kids: dict = {}
+        for rec in recs:
+            if rec.get("children_ids") or rec.get("type") not in ("text", "rotated_text", "list_item"):
+                continue
+            i = rec.get("_i")
+            if i is None or not (0 <= i < len(p.lines)) or not p.lines[i].glyphs:
+                continue
+            ln = p.lines[i]
+            words = _re.sub(r"\$[^$]*\$", "x", rec.get("text") or "").strip()
+            if _re.match(r"^\(?[a-z]\)\s", words):
+                continue
+            if not (rec.get("type") == "rotated_text" or len(words) <= 12):
+                continue
+            # a paragraph's last word, wrapped beside a figure (lib:
+            # 24ebb7777b90 p263 `bottom-left.`), ends a sentence; a label
+            # does not
+            if _re.search(r"[A-Za-z]{3,}[.,;]$", words):
+                continue
+            cx = 0.5 * (ln.rect[0] + ln.rect[2]); cy = 0.5 * (ln.rect[1] + ln.rect[3])
+            for n, (a, b, c, d) in enumerate(grown):
+                if a <= cx <= c and b <= cy <= d:
+                    kids.setdefault(n, []).append((rec, ln))
+                    break
+        if not kids:
+            continue
+        containers, moved = [], set()
+        for n in sorted(kids):
+            x0, y0, x1, y1 = p.diagrams[n]
+            for _, ln in kids[n]:
+                x0 = min(x0, ln.rect[0]); y0 = min(y0, ln.rect[1])
+                x1 = max(x1, ln.rect[2]); y1 = max(y1, ln.rect[3])
+            did = f"{page_rec.get('image_id') or p.page}-dia{n}"
+            for rec, _ in kids[n]:
+                rec["type"] = "diagram_info"
+                rec["parent_id"] = did
+                moved.add(rec["id"])
+            containers.append({
+                "id": did, "type": "diagram", "line": 0, "font_size": 0,
+                "is_printed": True, "is_handwritten": False, "conversion_output": False,
+                "confidence": 1.0, "confidence_rate": 1.0,
+                "cnt": _contour((x0, y0, x1, y1), p, k),
+                "region": {"top_left_x": round(x0 * k), "top_left_y": round((p.rect[3] - y1) * k),
+                           "width": max(1, round((x1 - x0) * k)), "height": max(1, round((y1 - y0) * k))},
+                "text": "", "text_display": "",
+                "children_ids": [rec["id"] for rec, _ in kids[n]],
+            })
+        for rec in recs:
+            if rec.get("type") == "column" and rec.get("children_ids"):
+                rec["children_ids"] = [c for c in rec["children_ids"] if c not in moved]
+        page_rec["lines"] = [r for r in recs if r.get("type") == "column"] + containers + \
+            [r for r in recs if r.get("type") != "column"]
 
 
 # ----------------------------------------------------------------------- U7
