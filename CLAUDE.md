@@ -92,6 +92,13 @@ an oracle only for a function the loop still needs.
 
 - Small commits on main when the project's tests are green. Push after every commit. Work that is not on
   GitHub does not exist for the auditors.
+- **No holding back** (owner, 2026-11-30). A commit is not kept local to wait for a better result.
+  - `make test` (the project's test command) green is enough to push to main. Slower checks (test-asan, the
+    board, long measurements) run on the pushed commit. A red result there is fixed at once (rule 4).
+  - Work that is not green yet goes to GitHub as `wip/<session>` with
+    `~/drillgroup/scripts/wip-push.sh <repo> <session> "<one line: what is unfinished>"`. It runs at least
+    every two hours of work and before every report. It changes nothing in the checkout.
+  - Audits read main and the `wip/*` refs.
 - A fresh clone builds and tests with the project's two commands, with no file from outside git. Model
   and data files under 20 MB are committed; larger ones come from a fetch script with a checksum.
 - Reporting stays honest: real commands, real numbers, NOT RUN where something did not run, never "done".
