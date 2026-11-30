@@ -7368,6 +7368,16 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # follows it. A run whose head did not move (0864 p4's caption
                 # small capitals) still stays.
                 _went = {id(x): d for d, x in moved}
+                # A TEXT BAND CHAINS ONLY THROUGH TOUCHING GLYPHS. arxiv.
+                # 2310.03024 p1's affiliation `York, NY, 10010, USA`, a band
+                # of 8 pt text under a 10.9 pt title, was chained across its
+                # word spaces (0.25 em) into the title row, and the marker `2`
+                # after it followed. Neither test alone separates the cases:
+                # lib:cc2aa3c823e1 p24's script `|^{V}|` stands 0.24 em from
+                # its `V` (gap), lib:8df01972845d p4's `^{(Thomson)}` is text
+                # inside an exponent (font). A band holding a maths glyph
+                # keeps 0.3 em; a band of text stops at a word space.
+                _reach = 0.3 if any(x.is_math for x in grp) else 0.15
                 for d, g in sorted(_far, key=lambda t: t[1].stream):
                     prev = _own.get(g.stream - 1)
                     # SCRIPT-SIZED against the row it joins: a footnote's or
@@ -7386,7 +7396,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         continue
                     if (prev is not None and _went.get(id(prev)) == d
                             and -0.1 * g.size <= g.rect[0] - prev.rect[2]
-                            <= 0.3 * g.size
+                            <= _reach * g.size
                             # a script of a glyph that followed follows it
                             # too (sigma26-087 p8's `\cup X_v`)
                             and g.size <= 1.05 * prev.size):
