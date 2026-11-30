@@ -24,7 +24,7 @@ The line selection and the reading of ours are drillgroup's maths_strata.py
 (--maths-strata, loaded read only), so the readings are the board's.
 Library files are read only; nothing is written beside them.
 """
-import argparse, csv, importlib.util, os, re, subprocess, sys
+import argparse, csv, importlib.util, json, os, re, subprocess, sys
 
 from PIL import Image
 
@@ -169,6 +169,8 @@ def main(argv=None):
     ap.add_argument("--c-route", default="", metavar="BIN",
                     help="pdf2mmd3 binary for ours (PDFDRILL_C_ROUTE: displays split across fences)")
     ap.add_argument("--blob2tex", default="", metavar="BIN", help="GLYPHDRILL3 build/blob2tex (PDFDRILL_BLOB2TEX)")
+    ap.add_argument("--c-reading", default="", metavar="NAME=PDF2MMD3,BLOB2TEX,METRICS",
+                    help="add the C route as its own reading NAME: its lines in the box")
     ap.add_argument("--pad-pt", type=float, default=0.0,
                     help="grow the box by this many points on every side (the set's boxes can touch the ink)")
     a = ap.parse_args(argv)
@@ -194,7 +196,11 @@ def main(argv=None):
         name, _, path = spec.partition("=")
         with open(path, encoding="utf-8", newline="") as fh:
             extra[name] = {r["id"]: r.get("latex") or "" for r in csv.DictReader(fh)}
-    sources = ["author", "mathpix", "ours"] + list(extra)
+    cname = None
+    if a.c_reading:
+        cname, _, bins = a.c_reading.partition("=")
+        c_bin, c_b2t, c_met = bins.split(",")
+    sources = ["author", "mathpix", "ours"] + list(extra) + ([cname] if cname else [])
     with open(a.set_file, encoding="utf-8", newline="") as fh:
         items = list(csv.DictReader(fh, delimiter="\t"))
     if a.limit:
@@ -237,6 +243,22 @@ def main(argv=None):
                 else:
                     t, note = lines_text(S, pg, box)
                     read["ours"] = (t or "", "" if t else note)
+            if cname:
+                cache = os.path.join(a.out, "c-" + cname, "%s-p%04d.json" % (doc, page))
+                if not os.path.exists(cache):
+                    os.makedirs(os.path.dirname(cache), exist_ok=True)
+                    r = subprocess.run([c_bin, "lines", lib[0], "--pages", str(page), "--blob2tex", c_b2t,
+                                        "--metrics", c_met], capture_output=True, timeout=600)
+                    open(cache, "wb").write(r.stdout if r.returncode == 0 else b"{}")
+                try:
+                    cpg = (json.load(open(cache)).get("pages") or [None])[0]
+                except ValueError:
+                    cpg = None
+                if not cpg:
+                    read[cname] = ("", "no C reading of the page")
+                else:
+                    t, note = lines_text(S, cpg, box)
+                    read[cname] = (t or "", "" if t else note)
             for name, by in extra.items():
                 t = by.get(iid)
                 read[name] = ("", "no row for %s in the %s CSV" % (iid, name)) if t is None else \
