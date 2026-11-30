@@ -9266,7 +9266,47 @@ def _maths_char(ch: str) -> str:
 _MATHS_MORE = {"♮": r"\natural", "♯": r"\sharp", "♭": r"\flat",
                "△": r"\triangle", "▽": r"\triangledown", "⊤": r"\top",
                "⋄": r"\diamond", "∡": r"\measuredangle", "‡": r"\ddagger",
-               "̸": r"\not"}
+               "̸": r"\not", "\u2126": r"\Omega", "⊠": r"\boxtimes",
+               "■": r"\blacksquare", "⋊": r"\rtimes", "⋉": r"\ltimes",
+               "⟲": r"\circlearrowleft", "⁄": "/"}
+#: The characters src/streamreader/mathtex.py's UNICODE names and this module
+#: did not (97, copied 2026-11-30 for T-0181). A copy, not an import: the
+#: reader boundary (tests/test_the_reader_boundary_holds_both_ways.py, the
+#: owner 2026-10-27) forbids pdfreader to call into streamreader.
+_MATHS_UNICODE = {
+    "\u2111": r"\Im", "\u211c": r"\Re", "\u2195": r"\updownarrow",
+    "\u2196": r"\nwarrow", "\u2197": r"\nearrow", "\u2198": r"\searrow",
+    "\u2199": r"\swarrow", "\u21a6": r"\mapsto", "\u21a9": r"\hookleftarrow",
+    "\u21aa": r"\hookrightarrow", "\u21bc": r"\leftharpoonup",
+    "\u21bd": r"\leftharpoondown", "\u21c0": r"\rightharpoonup",
+    "\u21c1": r"\rightharpoondown", "\u21d1": r"\Uparrow",
+    "\u21d3": r"\Downarrow", "\u21d5": r"\Updownarrow", "\u220b": r"\ni",
+    "\u220e": "", "\u2210": r"\coprod", "\u2216": r"\backslash",
+    "\u2223": r"\mid", "\u2224": r"\nmid", "\u2225": r"\|",
+    "\u222c": r"\iint", "\u222e": r"\oint", "\u2236": ":", "\u2240": r"\wr",
+    "\u2243": r"\simeq", "\u2245": r"\cong", "\u224d": r"\asymp",
+    "\u2254": ":=", "\u226a": r"\ll", "\u226b": r"\gg", "\u227b": r"\succ",
+    "\u228a": r"\subsetneq", "\u228e": r"\uplus", "\u2291": r"\sqsubseteq",
+    "\u2292": r"\sqsupseteq", "\u2293": r"\sqcap", "\u2294": r"\sqcup",
+    "\u2296": r"\ominus", "\u2298": r"\oslash", "\u2299": r"\odot",
+    "\u22a3": r"\dashv", "\u22ba": r"\intercal", "\u22c0": r"\bigwedge",
+    "\u22c1": r"\bigvee", "\u22c2": r"\bigcap", "\u22c3": r"\bigcup",
+    "\u22c6": r"\star", "\u2308": r"\lceil", "\u2309": r"\rceil",
+    "\u230a": r"\lfloor", "\u230b": r"\rfloor", "\u2322": r"\frown",
+    "\u2323": r"\smile", "\u239b": "(", "\u239c": "", "\u239d": "",
+    "\u239e": ")", "\u239f": "", "\u23a0": "", "\u23a1": "[", "\u23a2": "",
+    "\u23a3": "", "\u23a4": "]", "\u23a5": "", "\u23a6": "", "\u23a7": r"\{",
+    "\u23a8": "", "\u23a9": "", "\u23aa": "", "\u23ab": r"\}", "\u23ac": "",
+    "\u23ad": "", "\u25a1": r"\square", "\u25b7": r"\triangleright",
+    "\u25c1": r"\triangleleft", "\u25ef": r"\bigcirc", "\u27e8": r"\langle",
+    "\u27e9": r"\rangle", "\u27f5": r"\longleftarrow",
+    "\u27f6": r"\longrightarrow", "\u27f8": r"\Longleftarrow",
+    "\u27f9": r"\Longrightarrow", "\u27fa": r"\Longleftrightarrow",
+    "\u27fc": r"\longmapsto", "\u2a00": r"\bigodot", "\u2a01": r"\bigoplus",
+    "\u2a02": r"\bigotimes", "\u2a04": r"\biguplus", "\u2a06": r"\bigsqcup",
+    "\u2a7d": r"\leqslant", "\u2a7e": r"\geqslant", "\u2aaf": r"\preceq",
+    "\u2ab0": r"\succeq",
+}
 #: Symbol's private-use pieces of a tall delimiter (Adobe's Symbol encoding,
 #: U+F8E5..U+F8FE). The top piece stands for the delimiter; the extension and
 #: bottom pieces are the same delimiter again, so they are dropped by rule.
@@ -9292,6 +9332,17 @@ def _maths_char_more(ch: str, unicodedata) -> str:
         return _MATHS_MORE[ch]
     if ord(ch) in _SYMBOL_PIECES:
         return _SYMBOL_PIECES[ord(ch)]
+    # T-0181, the binary-generated displays: 346 of 2,548 of ours did not
+    # compile, 215 of them on a variation selector (U+FE01..FE04, a variant
+    # request after a relation, no ink of its own) and most of the rest on a
+    # symbol with no mapping here: ⌊ ⟨ ⊔ ↪ ≃, the pieces of a tall delimiter.
+    # _MATHS_UNICODE names them.
+    cp = ord(ch)
+    if 0xFE00 <= cp <= 0xFE0F or (0x20D0 <= cp <= 0x20FF and cp != 0x20D7) \
+            or cp in (0x23DE, 0x23DF, 0x23B4, 0x23B5):
+        return ""             # a selector, an overlay mark, a brace piece
+    if ch in _MATHS_UNICODE:
+        return _MATHS_UNICODE[ch]
     d = unicodedata.normalize("NFD", ch)
     if len(d) == 2 and d[0].isascii() and d[0].isalpha() and ord(d[1]) in _COMBINING_ACCENT:
         return "%s{%s}" % (_COMBINING_ACCENT[ord(d[1])], d[0])

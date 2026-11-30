@@ -46,3 +46,14 @@ def test_the_unread_mark_stays_for_the_verdict():
 def test_an_accent_over_a_command_keeps_it_as_its_argument():
     # 1811.00252 p16 (born-0119): `\mu\vec\mid` compiled; `\vec{}` changed it
     assert D._sound_maths(r"\mu\vec\mid i") == r"\mu\vec\mid i"
+
+
+@pytest.mark.parametrize("ch, tex", [
+    ("︁", ""), ("⃓", ""), ("⏞", ""),                # no ink of their own
+    ("⌊", r"\lfloor"), ("⟨", r"\langle"), ("⊔", r"\sqcup"),
+    ("↪", r"\hookrightarrow"), ("≃", r"\simeq"), ("⎛", "("),
+    ("⎝", ""), ("Ω", r"\Omega"), ("⊠", r"\boxtimes"),
+])
+def test_the_binary_generated_displays_characters(ch, tex):
+    # T-0181: 346 of 2,548 displays of ours did not compile, 215 on U+FE01..4
+    assert D._maths_char(ch) == tex
