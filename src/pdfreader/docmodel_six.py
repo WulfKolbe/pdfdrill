@@ -3126,7 +3126,10 @@ def _horizontal_braces(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
             # lost there; the row keeps its reading.
             if any(g.is_math and id(g) not in {id(t) for t in four}
                    and min(g.rect[2], x1) - max(g.rect[0], x0) > 0
-                   and (g.rect[1] >= top if names == _HBRACE_UNDER else g.rect[3] <= bot)
+                   # by its centre: a subscript of the content reaches into
+                   # the brace's own box (lib:b39444fa8fce p4's `i S_i^a`)
+                   and ((g.rect[1] + g.rect[3]) / 2 >= top if names == _HBRACE_UNDER
+                        else (g.rect[1] + g.rect[3]) / 2 <= bot)
                    for g in glyphs):
                 gone.update(id(g) for g in four)
                 i += 4

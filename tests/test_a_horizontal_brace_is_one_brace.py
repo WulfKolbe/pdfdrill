@@ -31,3 +31,16 @@ def test_an_overbrace_is_an_overbrace():
 def test_a_lone_tip_is_never_a_fence():
     out, _ = dm.merge_fragments([_tip("bracehtipupleft", 10, 14)])
     assert all(g.tex.latex is None or r"\left" not in g.tex.latex for g in out)
+
+
+def test_a_brace_under_maths_whose_script_reaches_into_it_is_left_out():
+    # lib:b39444fa8fce p4: `i S_i^a` over an underbrace, its subscript
+    # reaching into the brace's box; set into the row, the row flattened
+    tips = [_tip(n, x, x + 4) for n, x in zip(dm._HBRACE_UNDER, (10, 25, 29, 46))]
+    s = dm.GlyphNode(id="s", page=1, rect=(20.0, 101.5, 30.0, 112.0), text="S", cid=0,
+                     glyphname="S", fontname="X+CMMI10", family="math-italic", size=10.0,
+                     tex=dm.TexToken("S", "atom", None, "corpus"),
+                     matrix=(10, 0, 0, 10, 20.0, 104.0))
+    out, _ = dm._horizontal_braces(tips + [s])
+    assert all(r"\underbrace" not in (g.tex.latex or "") for g in out)
+    assert any(g is s for g in out)
