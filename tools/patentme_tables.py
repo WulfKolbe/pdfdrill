@@ -419,7 +419,29 @@ def render(rows, stem, src):
     for n, why in missing(log).items():
         if n is not None and status[n - 1][0] == "ok":
             status[n - 1] = ("missing_glyph", why)
+    # A RENDERING WITH NO INK IS NOT A RENDERING (coordinator, T-0179: 340
+    # rows were ok with an empty page). Batch 1301 row 64's p2t reading,
+    # `{}_{N^{slot}_{symb}} \! \! \! ...` (40 negative thin spaces), moves its
+    # formula out of the cropped page.
+    inks = page_inks(stem + ".pdf")
+    if inks is not None and len(inks) == len(rows):
+        for n, has in enumerate(inks, 1):
+            if not has and status[n - 1][0] in ("ok", "missing_glyph"):
+                status[n - 1] = ("empty_rendering", "no ink on its page")
     return status
+
+
+def page_inks(pdf):
+    """[True when the page carries ink] per page, by ghostscript's bbox
+    device (an empty page reports 0 0 0 0); None when gs fails."""
+    try:
+        r = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=bbox", pdf],
+                           capture_output=True, text=True, timeout=300)
+    except Exception:                                        # noqa: BLE001
+        return None
+    bbs = re.findall(r"%%BoundingBox: (-?\d+) (-?\d+) (-?\d+) (-?\d+)", r.stderr + r.stdout)
+    return [not (x0 == x1 or y0 == y1) for x0, y0, x1, y1 in ((int(a), int(b), int(c), int(d))
+                                                            for a, b, c, d in bbs)]
 
 
 def _write_tex(rows, stem, bodies):
@@ -454,8 +476,9 @@ def _render_rows(rows, stem, status, bodies, why):
             _write_tex(rows, one, keep)
             rc, log = pdflatex(one + ".tex", timeout=10)
             err = errors(log)
-            if rc != 0 or err:
-                status[n - 1] = ("not_compiled", (list(err.values()) or ["no output"])[0])
+            if rc != 0 or err or log_pages(log) != len(bodies):
+                status[n - 1] = ("not_compiled", (list(err.values()) or
+                                 ["%d pages for %d rows" % (log_pages(log), len(bodies))])[0])
                 bodies[n - 1] = None
         except CompileTimeout:
             status[n - 1] = ("not_compiled", "timeout 10 s alone")
@@ -469,9 +492,40 @@ def _render_rows(rows, stem, status, bodies, why):
         os.remove(stem + ".pdf")
     _write_tex(rows, stem, bodies)
     rc, log = pdflatex(stem + ".tex", timeout=120)
-    if rc != 0:
-        raise RuntimeError("%s: the batch fails even with the rows that compile alone (after: %s)" % (stem, why))
+    if rc != 0 or log_pages(log) != len(rows):
+        raise RuntimeError("%s: the batch fails even with the rows that compile alone, %d pages for %d rows "
+                           "(after: %s)" % (stem, log_pages(log), len(rows), why))
     return log
+
+
+def pdf_pages(path):
+    """Pages of a PDF, read from the file (pdfinfo); 0 when unreadable."""
+    try:
+        out = subprocess.run(["pdfinfo", path], capture_output=True, text=True, timeout=60).stdout
+        m = re.search(r"^Pages:\s+(\d+)", out, re.M)
+        return int(m.group(1)) if m else 0
+    except Exception:                                        # noqa: BLE001
+        return 0
+
+
+def log_pages(log):
+    """The page count pdfTeX states in its log (0 when it wrote none)."""
+    m = re.search(r"Output written on .*?\((\d+) pages?", log or "", re.S)
+    return int(m.group(1)) if m else 0
+
+
+def swallowed(log, n_rows):
+    """{row: reason} for each row that SWALLOWED the rows after it: TeX never
+    reached their PATROW mark and wrote no error. T-0179 batch 0140 row 274
+    ends in `\\linebreak[ 2 4 )`: the optional argument reads on, looking for
+    `]`, through rows 275-310, and 36 pages are gone without an error. The
+    row before each missing run is the culprit."""
+    seen = {int(x) for x in re.findall(r"PATROW (\d+)", log or "")}
+    out = {}
+    for n in range(2, n_rows + 1):
+        if n not in seen and (n - 1) in seen:
+            out[n - 1] = "swallowed the rows after it (no error from TeX)"
+    return out
 
 
 def _render_batch(rows, stem, status, bodies):
@@ -481,7 +535,11 @@ def _render_batch(rows, stem, status, bodies):
         _write_tex(rows, stem, bodies)
         rc, log = pdflatex(stem + ".tex", timeout=60)
         errs = errors(log)
+        for n, why in swallowed(log, len(rows)).items():
+            errs.setdefault(n, why)
         if rc == 0 and not errs:
+            if log_pages(log) != len(rows):
+                raise RuntimeError("%s: %d pages for %d rows" % (stem, log_pages(log), len(rows)))
             return log
         bad = [n for n in errs if n is not None and bodies[n - 1] is not None]
         if not bad:
@@ -1136,6 +1194,13 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
             cols.append("%d,%d,%d,%d" % tuple(r["crop"]) if r.get("crop") else "")
             cols.append((r.get("image_note") or "").replace("\t", " ").replace("\n", " "))
             fh.write("\t".join(cols) + "\n")
+    # ONE PAGE PER ROW in every PDF a reader pairs by page, or the batch
+    # fails loudly and gets no batch.done (T-0179: 11 batches wrote a p2t.pdf
+    # short of pages, and inkcmp-formula stopped on them)
+    for f in ("images.pdf", "images-clean.pdf") + tuple(src + ".pdf" for src in SOURCES):
+        got = pdf_pages(os.path.join(d, f))
+        if got != len(rows):
+            raise RuntimeError("batch %04d: %s has %d pages for %d rows" % (k, f, got, len(rows)))
     if not lean or k % 50 == 1:
         table(rows, status, d, "%04d" % k)
     if lean:
@@ -1240,6 +1305,7 @@ def main(argv=None):
         print("batches %d-%d of %d (%d rows)" % (lo, min(hi, n_all), n_all, sum(len(j[0]) for j in jobs)))
     tally = {src: {} for src in SOURCES}
     stopped = None
+    failed = []
     done = 0
     with ProcessPoolExecutor(max_workers=a.j) as ex:
         pending = {}
@@ -1259,6 +1325,15 @@ def main(argv=None):
                 stopped = str(e)
                 it = iter(())                 # start nothing more; let the running ones finish
                 continue
+            except Exception as e:                           # noqa: BLE001
+                # A BATCH THAT FAILS IS NAMED AND THE RUN GOES ON: no
+                # batch.done is written, so a rerun of the same command
+                # repeats exactly the failed ones
+                failed.append((k, str(e)[:300]))
+                print("BATCH FAILED %04d: %s" % (k, str(e)[:300]), flush=True)
+                if stopped is None:
+                    feed()
+                continue
             done += 1
             for src in SOURCES:
                 for s, _ in st[src]:
@@ -1269,9 +1344,14 @@ def main(argv=None):
                                                       time.time() - t0))
     for src in SOURCES:
         print("  %-7s %s" % (src, "  ".join("%s %d" % kv for kv in sorted(tally[src].items()))))
+    if failed:
+        print("FAILED BATCHES: %d (%s); rerun the same command to retry them"
+              % (len(failed), ", ".join("%04d" % k for k, _ in failed)))
     if stopped:
         print("STOPPED: " + stopped + "; rerun the same command to resume")
         sys.exit(3)
+    if failed:
+        sys.exit(4)
 
 
 
