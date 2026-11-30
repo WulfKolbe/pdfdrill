@@ -266,6 +266,17 @@ _MONO_NAME = re.compile(
 _MEASURED_MONO: set[str] = set()
 
 
+#: Symbol and dingbat fonts, and the common PROPORTIONAL families, by name:
+#: their advances can come out uniform when the font is not embedded, but no
+#: glyph of theirs is typewriter text. Surveyed over the 461 list and the 24
+#: board extracts: every font measured monospace was a typewriter face
+#: (CMTT, Inconsolata, Courier, DejaVuSansMono, LMMono, SFTT, ...) except
+#: ArialMT (020066_1_online p4) -- and the owner's Symbol.
+_NEVER_MONO = re.compile(r"^(?:Symbol(?:MT)?|ZapfDingbats|Dingbats|Wingdings[\w-]*|Webdings"
+                         r"|Arial|Helvetica|Times|TimesNewRoman|Calibri|Cambria|Georgia"
+                         r"|Verdana|Tahoma|Segoe)", re.I)
+
+
 def measure_monospace(samples) -> set[str]:
     """Which fonts are monospace, from their ADVANCE WIDTHS.
 
@@ -298,6 +309,12 @@ def measure_monospace(samples) -> set[str]:
         chars.setdefault(key, set()).add(text)
     out: set[str] = set()
     for key, vals in ratios.items():
+        # A SYMBOL OR MATHS FONT IS NEVER A TYPEWRITER FACE, however even its
+        # advances (coordinator): the owner's lawrence05a.pdf has Symbol not
+        # embedded, its advances came out uniform, it measured monospace, and
+        # 194 Symbol letters were set \texttt{...} -- a Symbol letter is maths.
+        if _NEVER_MONO.match(key) or family_of(key) != "text":
+            continue
         # CASED letters only: a CJK ideograph is `isalpha()` and every one
         # advances by the same em by design, so arxiv.2209.02970's CJK
         # subfonts (gbsnu4e ...) measured "monospace" and their runs came
