@@ -3084,6 +3084,67 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
 
 
 # ----------------------------------------------------------------------- U4
+#: The tips of a horizontal brace, by the name the fonts give them: an
+#: \underbrace curls its ENDS up (`bracehtipupleft` .. `bracehtipupright`)
+#: and its middle down; an \overbrace the other way round.
+_HBRACE_UNDER = ("bracehtipupleft", "bracehtipdownright",
+                 "bracehtipdownleft", "bracehtipupright")
+_HBRACE_OVER = ("bracehtipdownleft", "bracehtipupright",
+                "bracehtipupleft", "bracehtipdownright")
+
+
+def _horizontal_braces(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
+    r"""Four tips of one horizontal brace on one baseline become ONE glyph:
+    `\underbrace{\hspace{W pt}}` (or \overbrace) of the brace's measured
+    width, so the reading draws the brace the page draws, where it draws it.
+
+    Held-out lib:a9db7ec66ffd p2 sets four \underbrace's under `1`,
+    `{e_1, e_2, e_3}` .. with MathTime's tips; `merge_fragments` read each tip
+    as "brace" + "left"/"right" and wrote tall `\left\{ \right\}` pairs the
+    page does not draw. What lies above (the content) and below (the label)
+    are lines of their own; joining them into one \underbrace{..}_{..} is a
+    multi-row structure this pass does not attempt. Returns (glyphs, number
+    of glyphs merged away)."""
+    tips = sorted((g for g in glyphs if (g.glyphname or "").startswith("bracehtip")),
+                  key=lambda g: (round(g.baseline, 1), g.rect[0]))
+    if len(tips) < 4:
+        return glyphs, 0
+    gone: set = set()
+    made: list[GlyphNode] = []
+    i = 0
+    while i + 3 < len(tips):
+        four = tips[i:i + 4]
+        names = tuple((g.glyphname or "").split(".")[0] for g in four)
+        level = max(abs(g.baseline - four[0].baseline) for g in four) <= 0.3 * max(four[0].size, 1.0)
+        if level and names in (_HBRACE_UNDER, _HBRACE_OVER):
+            x0, x1 = four[0].rect[0], four[3].rect[2]
+            top, bot = max(g.rect[3] for g in four), min(g.rect[1] for g in four)
+            # A BRACE UNDER (OVER) MATHS IN ITS OWN ROW is left out of the row:
+            # set into it, the row's structure refused and flattened
+            # (lib:daabfbd3281b p32's `\sum_{i_1,..,i_n=1}^n .. D(..)` read
+            # `= i1,i2,\sum\cdot\cdot n..` with the brace under D). Its ink is
+            # lost there; the row keeps its reading.
+            if any(g.is_math and id(g) not in {id(t) for t in four}
+                   and min(g.rect[2], x1) - max(g.rect[0], x0) > 0
+                   and (g.rect[1] >= top if names == _HBRACE_UNDER else g.rect[3] <= bot)
+                   for g in glyphs):
+                gone.update(id(g) for g in four)
+                i += 4
+                continue
+            cmd = r"\underbrace" if names == _HBRACE_UNDER else r"\overbrace"
+            rect = (x0, min(g.rect[1] for g in four), x1, max(g.rect[3] for g in four))
+            made.append(replace(four[0], rect=rect, text="",
+                                tex=TexToken(r"%s{\hspace{%.1fpt}}" % (cmd, x1 - x0),
+                                             "symbol", None, "corpus")))
+            gone.update(id(g) for g in four)
+            i += 4
+        else:
+            i += 1
+    if not gone:
+        return glyphs, 0
+    return [g for g in glyphs if id(g) not in gone] + made, len(gone) - len(made)
+
+
 def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
     """Collapse extensible-delimiter pieces into one delimiter glyph.
 
@@ -3091,9 +3152,10 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
     merged node keeps the union rect and takes `\\left`/`\\right`, whose size
     is set by the content rather than by a size command.
     """
+    glyphs, n_braces = _horizontal_braces(glyphs)
     frags = [g for g in glyphs if g.tex.kind == "fragment"]
     if not frags:
-        return glyphs, 0
+        return glyphs, n_braces
     rest = [g for g in glyphs if g.tex.kind != "fragment"]
     used: set[int] = set()
     merged: list[GlyphNode] = []
@@ -3114,6 +3176,14 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
                  max(r[2] for r in rects), max(r[3] for r in rects))
         name = group[0].glyphname or ""
         side = "left" if "left" in name else ("right" if "right" in name else "")
+        # A HORIZONTAL BRACE'S PIECES ARE NOT A FENCE. MathTime's
+        # `bracehtipupleft` .. `bracehtipupright` (CMEX's `bracehtip*`,
+        # mathabx's `braceld` .. `bracexu`) are the tips of an \underbrace or
+        # \overbrace; read as "brace" + "left", each pair became a tall
+        # `\left\{ \right\}` the page does not draw (held-out lib:a9db7ec66ffd
+        # p2's four underbraces, T-0181 born-0059). They stay fragments.
+        if name.startswith("bracehtip") or _re_mod.match(r"brace[lrxm][du]$", name):
+            side = ""
         shape = ""
         for s, tex in (("bracket", "["), ("brace", r"\{"), ("paren", "("),
                        ("angbracket", r"\langle")):
@@ -3160,7 +3230,7 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
             merged[i] = replace(m, text="‖" if glyph != "|" else "|", tex=TexToken(
                 rf"\{side}{glyph}", "delimiter", None, m.tex.confidence))
     out = sorted(rest + merged, key=lambda g: (g.rect[0], g.rect[1]))
-    return out, len(frags) - len(merged)
+    return out, len(frags) - len(merged) + n_braces
 
 
 #: The extension pieces of a tall vertical bar, single and double.
@@ -4785,7 +4855,7 @@ _EXTENDERS = {
     "arrowvertex": "|", "arrowvertexdbl": r"\|",
     "bracketleftex": "[", "bracketrightex": "]",
     "parenleftex": "(", "parenrightex": ")",
-    "braceex": r"\{", "bracehtipdownleft": r"\{",
+    "braceex": r"\{",
 }
 
 

@@ -57,3 +57,4 @@ def test_an_accent_over_a_command_keeps_it_as_its_argument():
 def test_the_binary_generated_displays_characters(ch, tex):
     # T-0181: 346 of 2,548 displays of ours did not compile, 215 on U+FE01..4
     assert D._maths_char(ch) == tex
+
