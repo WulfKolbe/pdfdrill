@@ -1254,6 +1254,10 @@ def table(rows, status, d, batch):
     if EQLIST["on"]:
         pre = pre.replace("PatentME formulas", "Eqlist formulas").replace(
             "the patent's image", "the page crop").replace("the two readings", "every reading")
+        pins = sorted({r.get("pins") for r in rows if r.get("pins")})
+        if pins:
+            pre = pre.replace("\\begin{longtable}", "{\\small Pins: %s}\\par\\medskip\n\\begin{longtable}"
+                              % tex_escape("; ".join(pins)), 1)
         if EQLIST["preamble"] == "cm":
             pre = pre.replace("(Times 12\\,pt, or Courier 12\\,pt where the image is set in Courier)",
                               "(Computer Modern 12\\,pt)")
@@ -1364,12 +1368,13 @@ def _clean(s):
 def _eqlist_rows_tsv(rows, status, d):
     srcs = list(SOURCES)
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
-        fh.write("\t".join(["page", "img_name", "image_link", "display_type", "sources"]
+        fh.write("\t".join(["page", "img_name", "image_link", "display_type", "sources", "pins"]
                            + [s + x for s in srcs for x in ("_status", "_reason")]
                            + ["face"] + [s + "_label" for s in srcs]
                            + ["image_label_boxes", "image_label_source", "image_crop", "image_note"]) + "\n")
         for n, r in enumerate(rows, 1):
-            cols = [str(n), r["img_name"], r["image_link"], r["display_type"], ",".join(srcs)]
+            cols = [str(n), r["img_name"], r["image_link"], r["display_type"], ",".join(srcs),
+                    _clean(r.get("pins"))]
             for src in srcs:
                 st, why = status[src][n - 1]
                 cols += [st, _clean(why)]
