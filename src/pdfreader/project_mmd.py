@@ -2652,6 +2652,44 @@ def _running_lines(pages: list[PageNode]) -> set:
     for where, key in band_lines:
         if key is None or len(seen.get(key, ())) >= need:
             out.add(where)
+    # A BAND LINE ON THE ROW OF A RUNNING LINE IS ONE TOO. Board 1805.01788
+    # p3 (glyphdrill4-72): the right head `SIGIR '18, July 8-12, 2018, Ann
+    # Arbor, MI, USA` repeats and is typed; the left head, the paper's title,
+    # stands on the same baseline across the gutter, appears on fewer pages
+    # of a three-page extract than the repeat test needs, and was typed text
+    # -- 55 of the page's 95 letter errors. Same baseline (within 0.2 em),
+    # side by side (no x overlap), both in the band.
+    by_page: dict = {}
+    for (pg, i), _ in band_lines:
+        by_page.setdefault(pg, []).append(i)
+    lines_of = {p.page: p.lines for p in pages}
+    # ...AND THE OUTERMOST ROW OF ITS BAND: nothing stands between it and the
+    # page edge. lib:44e3840fd17e p378 is an index page; its last entry
+    # `Generalized Likelihood Ratio Test, 107` shares a row with the left
+    # column's `33`, which the bare-number test calls a folio, while the
+    # real folio `355` stands below both.
+    pages_of = {p.page: p for p in pages}
+    for pg, idx in by_page.items():
+        ls = lines_of.get(pg) or []
+        p = pages_of[pg]
+        mid = 0.5 * (p.rect[1] + p.rect[3])
+        known = [ls[i] for i in idx if (pg, i) in out]
+        for i in idx:
+            if (pg, i) in out:
+                continue
+            ln = ls[i]
+            base = ln.glyphs[0].baseline
+            size = max((g.size for g in ln.glyphs), default=10.0)
+            top = base > mid
+            outer = any(o.glyphs and (o.glyphs[0].baseline > base + 0.2 * size if top
+                                      else o.glyphs[0].baseline < base - 0.2 * size)
+                        for o in ls if o is not ln)
+            if outer:
+                continue
+            if any(abs(k.glyphs[0].baseline - base) <= 0.2 * size
+                   and (k.rect[2] < ln.rect[0] or ln.rect[2] < k.rect[0])
+                   for k in known):
+                out.add((pg, i))
     return out
 
 
