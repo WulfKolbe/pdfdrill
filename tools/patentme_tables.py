@@ -18,6 +18,11 @@ Per batch, OUTDIR/batch-NNNN/:
   table.{tex,pdf}     per row: key, the image, the two renderings, at one scale
 The TIFFs are read in place; nothing is copied.
 
+T-0181: --eqlist FILE takes the rows from an eqlist TSV (tools/eqlist_born.py
+writes one) instead of the CSV: any number of sources, named by the columns
+<src>_latex/<src>_error, one <src>.pdf each, and a `sources` column in
+rows.tsv. --preamble cm sets the readings in Computer Modern.
+
 THE FACE (owner, 2026-11-29: "use Courier for the images set in Courier").
 Each image is set in Times or in Courier, decided from the TIFF alone
 (`face_of`): Courier is monoline -- its vertical and horizontal strokes are
@@ -92,6 +97,99 @@ SOURCES = {
                       "" if r.get("p2t_ok") == "1" else (r.get("p2t_error") or "p2t_ok=0")),
 }
 LABEL = {"mathml": "MathML", "p2t": "pix2text"}
+
+# THE EQLIST MODE (T-0181, owner 2026-11-30: "a comparable format for our own
+# eqlists corpus"). The rows come from an eqlist TSV instead of the PatentME
+# CSV: id, image (a crop PNG carrying its dpi), display_type, face, and per
+# source <src>_latex and <src>_error, the sources in the header's order. No
+# label is searched or cut (an author display has no number in its LaTeX, and
+# the crop is the reader's box), so images-clean.pdf is images.pdf. rows.tsv
+# gets a `sources` column naming them (inkdrill-11, 2026-11-30).
+EQLIST = {"on": False, "preamble": "times"}
+
+CM_PREAMBLE = r"""\documentclass[12pt,border=1pt,multi=patrow]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\newcommand{\patblank}{\phantom{X}}
+\begin{document}
+"""
+
+
+def set_eqlist(sources, preamble):
+    """Switch this process to the eqlist mode with these sources (set in
+    every worker too: the pool does not inherit module state)."""
+    global SOURCES, LABEL
+    EQLIST.update(on=True, preamble=preamble)
+    SOURCES = {s: (lambda r, s=s: _eqlist_reading(r, s)) for s in sources}
+    LABEL = {s: s for s in sources}
+
+
+_TAG = re.compile(r"\\tag\*?\{([^{}]*)\}")
+
+
+def _eqlist_reading(r, s):
+    """(body, error) of one eqlist reading. Its equation number, `\\tag{..}`,
+    is the label: taken out (it is not allowed inline) and kept in
+    <src>_label, as T-0179 keeps the pix2text label."""
+    t = r.get(s + "_latex") or ""
+    tags = _TAG.findall(t)
+    if tags:
+        r[s + "_label"] = " | ".join(tags)
+        t = _TAG.sub(" ", t).strip()
+    return t, r.get(s + "_error") or ""
+
+
+def _is_line(b):
+    """A reading that is a LINE, text with inline maths, not one formula: a
+    `$` at brace depth 0 (`\\text{if $i=1$}` inside a formula is not one)."""
+    depth, esc = 0, False
+    for c in b:
+        if esc:
+            esc = False
+        elif c == "\\":
+            esc = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        elif c == "$" and depth == 0:
+            return True
+    return False
+
+
+def read_eqlist(path):
+    """(rows, sources) of an eqlist TSV."""
+    csv.field_size_limit(1 << 30)
+    with open(path, newline="", encoding="utf-8") as fh:
+        rd = csv.DictReader(fh, delimiter="\t")
+        sources = [c[:-6] for c in rd.fieldnames if c.endswith("_latex")]
+        rows = []
+        for r in rd:
+            r["img_name"], r["image_link"] = r["id"], os.path.abspath(r["image"])
+            r["display_type"] = r.get("display_type") or "block"
+            rows.append(r)
+    if not sources:
+        raise SystemExit("%s: no <source>_latex column" % path)
+    return rows, sources
+
+
+def eqlist_images(rows):
+    """Per row px and dpi from the crop itself; nothing is cut."""
+    for r in rows:
+        r["label_boxes"] = []
+        try:
+            with Image.open(r["image_link"]) as im:
+                r["px"] = im.size
+                dpi = (im.info.get("dpi") or (0, 0))[0]
+                if not dpi:
+                    raise ValueError("the PNG states no dpi")
+                r["dpi"] = page_dpi(im.size, float(dpi))
+                if not (np.asarray(im.convert("L")) < 128).any():
+                    r["image_note"] = "empty image: the crop has no ink"
+        except Exception as e:                               # noqa: BLE001
+            r["px"], r["dpi"] = (300, 300), 300.0
+            r["image_note"] = "image unreadable, white page: %s" % (str(e)[:80] or type(e).__name__)
 
 # ---- the formula label: "[Equation 1]", "Formula (2)", a trailing "(4)" ------
 # Owner, 2026-11-29: the formula-number text is removed from the formulas
@@ -446,10 +544,13 @@ def page_inks(pdf):
 
 def _write_tex(rows, stem, bodies):
     with open(stem + ".tex", "w") as fh:
-        fh.write(RENDER_PREAMBLE)
+        fh.write(CM_PREAMBLE if EQLIST["preamble"] == "cm" else RENDER_PREAMBLE)
         for n, (r, b) in enumerate(zip(rows, bodies), 1):
             if b is None:
                 inner = r"\patblank"
+            elif EQLIST["on"] and _is_line(b):
+                # set as the line it is: text with its own inline maths
+                inner = b
             elif r["display_type"] == "block":
                 inner = "$\\displaystyle " + b + "$"
             else:
@@ -1111,7 +1212,14 @@ def tex_escape(s):
 
 
 def table(rows, status, d, batch):
-    lines = [TABLE_PREAMBLE.replace("@BATCH@", batch)]
+    pre = TABLE_PREAMBLE.replace("@BATCH@", batch)
+    if EQLIST["on"]:
+        pre = pre.replace("PatentME formulas", "Eqlist formulas").replace(
+            "the patent's image", "the page crop").replace("the two readings", "every reading")
+        if EQLIST["preamble"] == "cm":
+            pre = pre.replace("(Times 12\\,pt, or Courier 12\\,pt where the image is set in Courier)",
+                              "(Computer Modern 12\\,pt)")
+    lines = [pre]
     for n, r in enumerate(rows, 1):
         notes = "".join("\\quad\\none{%s: %s}" % (LABEL[src], tex_escape(status[src][n - 1][1]))
                         for src in SOURCES if status[src][n - 1][0] == "missing_glyph")
@@ -1136,7 +1244,7 @@ def table(rows, status, d, batch):
             else:
                 cell = "\\none{%s: %s}" % (st.replace("_", " "), tex_escape(why))
             lines.append("\\small %s & %s\\\\%s\n" % (LABEL[src], cell,
-                         "*" if src != "p2t" else "[2pt]\\hline"))
+                         "*" if src != list(SOURCES)[-1] else "[2pt]\\hline"))
     lines.append("\\end{longtable}\n\\end{document}\n")
     with open(os.path.join(d, "table.tex"), "w") as fh:
         fh.write("".join(lines))
@@ -1174,15 +1282,75 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
         raise DiskLow("%.1f GB free under %s, below %.1f GB: batch %04d not started"
                       % (shutil.disk_usage(out).free / 1e9, out, min_free_gb, k))
     os.makedirs(d, exist_ok=True)
+    if EQLIST["on"]:
+        eqlist_images(rows)
     images(rows, os.path.join(d, "images.pdf"))
-    labels_for(rows, label_boxes or {}, set(exclude), gd3, d)
+    if not EQLIST["on"]:
+        labels_for(rows, label_boxes or {}, set(exclude), gd3, d)
     images_clean(rows, d)
     for r in rows:
+        if EQLIST["on"]:
+            r["face"] = r.get("face") or EQLIST["preamble"]
+            continue
         try:
             r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
         except Exception:                                    # noqa: BLE001
             r["face"] = "times"
     status = {src: render(rows, os.path.join(d, src), src) for src in SOURCES}
+    if EQLIST["on"]:
+        _eqlist_rows_tsv(rows, status, d)
+    else:
+        _rows_tsv(rows, status, d)
+    _check_pages(rows, d, k)
+    if not lean or k % 50 == 1:
+        table(rows, status, d, "%04d" % k)
+    if lean:
+        # the full run's layout (coordinator, 2026-11-29): images-clean.pdf
+        # is what is compared and equals images.pdf wherever no label is cut;
+        # a clean compile's log and aux are noise. A batch whose log carries
+        # an error never gets here (render raises), so no evidence is lost.
+        for f in ("images.pdf",) + tuple(x + e for x in tuple(SOURCES) + ("images-clean", "table")
+                                         for e in (".log", ".aux")):
+            try:
+                os.remove(os.path.join(d, f))
+            except FileNotFoundError:
+                pass
+    open(os.path.join(d, "batch.done"), "w").close()
+    return status
+
+
+def _clean(s):
+    return (s or "").replace("\t", " ").replace("\n", " ")
+
+
+def _eqlist_rows_tsv(rows, status, d):
+    srcs = list(SOURCES)
+    with open(os.path.join(d, "rows.tsv"), "w") as fh:
+        fh.write("\t".join(["page", "img_name", "image_link", "display_type", "sources"]
+                           + [s + x for s in srcs for x in ("_status", "_reason")]
+                           + ["face"] + [s + "_label" for s in srcs]
+                           + ["image_label_boxes", "image_label_source", "image_crop", "image_note"]) + "\n")
+        for n, r in enumerate(rows, 1):
+            cols = [str(n), r["img_name"], r["image_link"], r["display_type"], ",".join(srcs)]
+            for src in srcs:
+                st, why = status[src][n - 1]
+                cols += [st, _clean(why)]
+            cols.append(r["face"])
+            cols += [_clean(r.get(s + "_label")) for s in srcs] + ["", "", "", _clean(r.get("image_note"))]
+            fh.write("\t".join(cols) + "\n")
+
+
+def _check_pages(rows, d, k):
+    # ONE PAGE PER ROW in every PDF a reader pairs by page, or the batch
+    # fails loudly and gets no batch.done (T-0179: 11 batches wrote a p2t.pdf
+    # short of pages, and inkcmp-formula stopped on them)
+    for f in ("images.pdf", "images-clean.pdf") + tuple(src + ".pdf" for src in SOURCES):
+        got = pdf_pages(os.path.join(d, f))
+        if got != len(rows):
+            raise RuntimeError("batch %04d: %s has %d pages for %d rows" % (k, f, got, len(rows)))
+
+
+def _rows_tsv(rows, status, d):
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
         fh.write("page\timg_name\timage_link\tdisplay_type\tmathml_status\tmathml_reason"
                  "\tp2t_status\tp2t_reason\tface\tmathml_label\tp2t_label\timage_label_boxes"
@@ -1200,28 +1368,6 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
             cols.append("%d,%d,%d,%d" % tuple(r["crop"]) if r.get("crop") else "")
             cols.append((r.get("image_note") or "").replace("\t", " ").replace("\n", " "))
             fh.write("\t".join(cols) + "\n")
-    # ONE PAGE PER ROW in every PDF a reader pairs by page, or the batch
-    # fails loudly and gets no batch.done (T-0179: 11 batches wrote a p2t.pdf
-    # short of pages, and inkcmp-formula stopped on them)
-    for f in ("images.pdf", "images-clean.pdf") + tuple(src + ".pdf" for src in SOURCES):
-        got = pdf_pages(os.path.join(d, f))
-        if got != len(rows):
-            raise RuntimeError("batch %04d: %s has %d pages for %d rows" % (k, f, got, len(rows)))
-    if not lean or k % 50 == 1:
-        table(rows, status, d, "%04d" % k)
-    if lean:
-        # the full run's layout (coordinator, 2026-11-29): images-clean.pdf
-        # is what is compared and equals images.pdf wherever no label is cut;
-        # a clean compile's log and aux are noise. A batch whose log carries
-        # an error never gets here (render raises), so no evidence is lost.
-        for f in ("images.pdf",) + tuple(x + e for x in ("mathml", "p2t", "images-clean", "table")
-                                         for e in (".log", ".aux")):
-            try:
-                os.remove(os.path.join(d, f))
-            except FileNotFoundError:
-                pass
-    open(os.path.join(d, "batch.done"), "w").close()
-    return status
 
 
 COLUMNS = ("img_name", "image_link", "display_type", "latex_cleaned",
@@ -1249,7 +1395,9 @@ def read_rows(path, keys=None):
 
 
 def _one(args):
-    rows, out, k, boxes, exclude, lean, min_free, gd3 = args
+    rows, out, k, boxes, exclude, lean, min_free, gd3, eq = args
+    if eq:
+        set_eqlist(*eq)
     return batch(rows, out, k, boxes, exclude, lean, min_free, gd3)
 
 
@@ -1285,19 +1433,32 @@ def main(argv=None):
                     help="the full run's layout: no images.pdf, no clean logs, a table.pdf for every 50th batch")
     ap.add_argument("--min-free-gb", type=float, default=0.0,
                     help="start no batch while less than this much disk is free; stop with exit 3")
+    ap.add_argument("--eqlist", help="T-0181: an eqlist TSV (id, image, display_type, face, <src>_latex, "
+                    "<src>_error per source) instead of the PatentME CSV")
+    ap.add_argument("--preamble", choices=("times", "cm"), default="times",
+                    help="eqlist mode: the readings' setting, Times (T-0179's) or Computer Modern")
     a = ap.parse_args(argv)
     keys = None
     if a.keys:
         keys = [l.strip() for l in open(a.keys) if l.strip()]
     t0 = time.time()
-    rows = read_rows(a.csv, keys)
+    eq = None
+    if a.eqlist:
+        rows, sources = read_eqlist(a.eqlist)
+        if keys is not None:
+            by = {r["id"]: r for r in rows}
+            rows = [by[k] for k in keys]
+        eq = (sources, a.preamble)
+        set_eqlist(*eq)
+    else:
+        rows = read_rows(a.csv, keys)
     os.makedirs(a.out, exist_ok=True)
     boxes = read_label_boxes(a.labels)
     exclude = sorted(l.strip() for l in open(a.labels_exclude) if l.strip()) if a.labels_exclude else []
     gd3 = os.path.abspath(os.path.expanduser(a.gd3)) if a.gd3 else None
     if gd3 and not all(os.access(os.path.join(gd3, "build", b), os.X_OK) for b in ("gd3-adapter", "gd3-bands")):
         raise SystemExit("--gd3 %s: build/gd3-adapter and build/gd3-bands not found; run make there" % gd3)
-    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb, gd3)
+    jobs = [(rows[k:k + a.batch], a.out, k // a.batch + 1, boxes, exclude, a.lean, a.min_free_gb, gd3, eq)
             for k in range(0, len(rows), a.batch)]
     if a.batches:
         try:

@@ -1,0 +1,161 @@
+r"""T-0181: the born maths displays as an eqlist for tools/patentme_tables.py.
+
+usage: python3 tools/eqlist_born.py SET_TSV OUTDIR --maths-strata FILE
+                                    [--pdfdrill-src DIR --pdfread BIN]
+                                    [--born-csv NAME=CSV ...]
+
+SET_TSV is drillgroup's results/maths-born-set.tsv: id, doc, page, a box in
+the CropBox frame at 250 dpi (px250, y down), author_latex. Writes
+
+  OUTDIR/pages/<doc>-pNNNN.png  the library page through gs at 400 dpi, gray
+  OUTDIR/crops/<id>.png         the box cut from it, its dpi (400) in pHYs
+                                (crops-pad<P>/ with --pad-pt P)
+  OUTDIR/eqlist.tsv             (eqlist-pad<P>.tsv) id, image, display_type, face, doc, page, and
+                                <src>_latex, <src>_error per source
+
+Sources, in this order:
+  author    the set's author_latex (the reference, as a reading)
+  mathpix   the library's MathPix lines.json, the lines in the box
+  ours      pdfdrill glyphlines on a one-page extract (--pdfdrill-src pin), the
+            lines in the box
+  <NAME>    each --born-csv NAME=CSV (id,latex), e.g. blob2tex
+
+The line selection and the reading of ours are drillgroup's maths_strata.py
+(--maths-strata, loaded read only), so the readings are the board's.
+Library files are read only; nothing is written beside them.
+"""
+import argparse, csv, importlib.util, os, subprocess, sys
+
+from PIL import Image
+
+DPI = 400
+BOX_DPI = 250
+
+
+def load_strata(path):
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("maths_strata", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def page_png(out, doc, pdf, page):
+    d = os.path.join(out, "pages")
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, "%s-p%04d.png" % (doc, page))
+    if not os.path.exists(f):
+        r = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pnggray",
+                            "-r%d" % DPI, "-dUseCropBox", "-dFirstPage=%d" % page, "-dLastPage=%d" % page,
+                            "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
+                            "-o", f + ".part", pdf], capture_output=True, text=True, timeout=300)
+        if r.returncode != 0 or not os.path.exists(f + ".part"):
+            raise RuntimeError("gs exit %d: %s" % (r.returncode, r.stderr.strip()[:120]))
+        os.replace(f + ".part", f)
+    return f
+
+
+def crop(out, iid, page_file, box, pad_pt=0.0):
+    d = os.path.join(out, "crops" if not pad_pt else "crops-pad%g" % pad_pt)
+    os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, iid + ".png")
+    if not os.path.exists(f):
+        k = DPI / BOX_DPI
+        p = pad_pt * DPI / 72.0
+        x0, y0, x1, y1 = box
+        with Image.open(page_file) as im:
+            c = im.crop((max(0, int(x0 * k - p)), max(0, int(y0 * k - p)),
+                         min(im.width, int(x1 * k + p + 0.999)), min(im.height, int(y1 * k + p + 0.999))))
+            c.save(f, dpi=(DPI, DPI))
+    return f
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("set_file")
+    ap.add_argument("out")
+    ap.add_argument("--maths-strata", required=True, metavar="FILE", help="drillgroup scripts/maths_strata.py")
+    ap.add_argument("--pdfdrill-src", default="", metavar="DIR")
+    ap.add_argument("--pdfread", default="", metavar="BIN")
+    ap.add_argument("--born-csv", action="append", default=[], metavar="NAME=CSV")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--pad-pt", type=float, default=0.0,
+                    help="grow the box by this many points on every side (the set's boxes can touch the ink)")
+    a = ap.parse_args(argv)
+    a.out = os.path.abspath(a.out)
+    os.makedirs(a.out, exist_ok=True)
+    S = load_strata(a.maths_strata)
+    a.work = a.out                                  # maths_strata.ours_page caches under --work
+    extra = {}
+    for spec in a.born_csv:
+        name, _, path = spec.partition("=")
+        with open(path, encoding="utf-8", newline="") as fh:
+            extra[name] = {r["id"]: r.get("latex") or "" for r in csv.DictReader(fh)}
+    sources = ["author", "mathpix", "ours"] + list(extra)
+    with open(a.set_file, encoding="utf-8", newline="") as fh:
+        items = list(csv.DictReader(fh, delimiter="\t"))
+    if a.limit:
+        items = items[:a.limit]
+    tally = {s: {} for s in sources}
+    rows = []
+    for it in items:
+        iid, doc, page = it["id"], it["doc"], int(it["page"])
+        box = tuple(float(it[k]) for k in ("x0", "y0", "x1", "y1"))
+        lib = S.library_doc(doc)
+        row = {"id": iid, "image": "", "display_type": "block", "face": "", "doc": doc, "page": str(page)}
+        read = {}
+        if lib is None:
+            for s in sources:
+                read[s] = ("", "document not in the library")
+        else:
+            try:
+                row["image"] = crop(a.out, iid, page_png(a.out, doc, lib[0], page), box, a.pad_pt)
+            except Exception as e:                               # noqa: BLE001
+                row["image"] = os.path.join(a.out, "crops", iid + ".png")
+                print("%s: no crop: %s" % (iid, e), file=sys.stderr)
+            read["author"] = (S.strip_outer(it["author_latex"]), "")
+            if not lib[1]:
+                read["mathpix"] = ("", "no MathPix lines.json")
+            else:
+                is_mp, pg = S.mathpix_pages(lib[1], page)
+                if not is_mp:
+                    read["mathpix"] = ("", "the lines.json is not a MathPix reading")
+                elif pg is None:
+                    read["mathpix"] = ("", "MathPix reading has no page %d" % page)
+                else:
+                    t, note = S.lines_in_box(pg, box)
+                    read["mathpix"] = (t or "", "" if t else note)
+            if not a.pdfdrill_src:
+                read["ours"] = ("", "no --pdfdrill-src pin")
+            else:
+                pg, _secs, err = S.ours_page(a, doc, lib[0], page)
+                if pg is None:
+                    read["ours"] = ("", err)
+                else:
+                    t, note = S.lines_in_box(pg, box)
+                    read["ours"] = (t or "", "" if t else note)
+            for name, by in extra.items():
+                t = by.get(iid)
+                read[name] = ("", "no row for %s in the %s CSV" % (iid, name)) if t is None else \
+                    (S.strip_outer(t), "" if t else "empty")
+        for s in sources:
+            t, err = read[s]
+            row[s + "_latex"], row[s + "_error"] = t.replace("\n", " ").replace("\t", " "), err
+            k = "reading" if t else "none"
+            tally[s][k] = tally[s].get(k, 0) + 1
+        rows.append(row)
+    cols = ["id", "image", "display_type", "face", "doc", "page"] + [s + x for s in sources
+                                                                      for x in ("_latex", "_error")]
+    name = "eqlist.tsv" if not a.pad_pt else "eqlist-pad%g.tsv" % a.pad_pt
+    with open(os.path.join(a.out, name), "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t",
+                           lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    print("%d rows -> %s" % (len(rows), os.path.join(a.out, name)))
+    for s in sources:
+        print("  %-9s %s" % (s, "  ".join("%s %d" % kv for kv in sorted(tally[s].items()))))
+
+
+if __name__ == "__main__":
+    main()
