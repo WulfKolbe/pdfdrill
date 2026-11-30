@@ -140,6 +140,40 @@ def _eqlist_reading(r, s):
     return t, r.get(s + "_error") or ""
 
 
+# U+FFFD is a reading's mark of a glyph it could not read: shown, not fatal
+EQLIST_EXTRA = r"""\DeclareUnicodeCharacter{FFFD}{\mbox{\fbox{\tiny ?}}}
+% a free spacing accent is a text accent, in maths too (docmodel_six keeps it)
+\DeclareUnicodeCharacter{00A8}{\ifmmode\text{\"{}}\else \"{}\fi}
+\DeclareUnicodeCharacter{00AF}{\ifmmode\text{\={}}\else \={}\fi}
+\DeclareUnicodeCharacter{00B4}{\ifmmode\text{\'{}}\else \'{}\fi}
+\DeclareUnicodeCharacter{02C6}{\ifmmode\text{\^{}}\else \^{}\fi}
+\DeclareUnicodeCharacter{02DC}{\ifmmode\text{\~{}}\else \~{}\fi}
+\DeclareUnicodeCharacter{02D9}{\ifmmode\text{\.{}}\else \.{}\fi}
+\DeclareUnicodeCharacter{02C7}{\ifmmode\text{\v{}}\else \v{}\fi}
+\DeclareUnicodeCharacter{02D8}{\ifmmode\text{\u{}}\else \u{}\fi}
+\DeclareUnicodeCharacter{02DA}{\ifmmode\text{\r{}}\else \r{}\fi}
+"""
+
+
+def _line_text(b):
+    """A line's text outside `$...$` with `#`, `%` and `&` escaped."""
+    out, i, maths, depth = [], 0, False, 0
+    while i < len(b):
+        c = b[i]
+        if c == "\\" and i + 1 < len(b):
+            out.append(b[i:i + 2]); i += 2; continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        elif c == "$" and depth == 0:
+            maths = not maths
+        elif not maths and c in "#%&":
+            c = "\\" + c
+        out.append(c); i += 1
+    return "".join(out)
+
+
 def _is_line(b):
     """A reading that is a LINE, text with inline maths, not one formula: a
     `$` at brace depth 0 (`\\text{if $i=1$}` inside a formula is not one)."""
@@ -544,13 +578,17 @@ def page_inks(pdf):
 
 def _write_tex(rows, stem, bodies):
     with open(stem + ".tex", "w") as fh:
-        fh.write(CM_PREAMBLE if EQLIST["preamble"] == "cm" else RENDER_PREAMBLE)
+        pre = CM_PREAMBLE if EQLIST["preamble"] == "cm" else RENDER_PREAMBLE
+        if EQLIST["on"]:
+            pre = pre.replace("\\begin{document}", EQLIST_EXTRA + "\\begin{document}")
+        fh.write(pre)
         for n, (r, b) in enumerate(zip(rows, bodies), 1):
             if b is None:
                 inner = r"\patblank"
             elif EQLIST["on"] and _is_line(b):
-                # set as the line it is: text with its own inline maths
-                inner = b
+                # set as the line it is: text with its own inline maths, its
+                # text's TeX specials escaped as a reader of MMD sets them
+                inner = _line_text(b)
             elif r["display_type"] == "block":
                 inner = "$\\displaystyle " + b + "$"
             else:

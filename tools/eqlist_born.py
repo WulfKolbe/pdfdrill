@@ -24,12 +24,78 @@ The line selection and the reading of ours are drillgroup's maths_strata.py
 (--maths-strata, loaded read only), so the readings are the board's.
 Library files are read only; nothing is written beside them.
 """
-import argparse, csv, importlib.util, os, subprocess, sys
+import argparse, csv, importlib.util, os, re, subprocess, sys
 
 from PIL import Image
 
 DPI = 400
 BOX_DPI = 250
+
+
+_DISPLAY = re.compile(r"^\s*(?:\\\[(.*)\\\]|\$\$(.*)\$\$)\s*$", re.S)
+
+
+def _has_line_dollar(t):
+    """A `$` at brace depth 0: the text is a line with inline maths."""
+    depth, esc = 0, False
+    for c in t:
+        if esc:
+            esc = False
+        elif c == "\\":
+            esc = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        elif c == "$" and depth == 0:
+            return True
+    return False
+
+
+def _own_rows(lines):
+    """Every line on a row of its own: no two lines overlap in y by more
+    than half the smaller height."""
+    rs = [ln["region"] for ln in lines]
+    for i, a in enumerate(rs):
+        for b in rs[i + 1:]:
+            a0, a1 = a["top_left_y"], a["top_left_y"] + a["height"]
+            b0, b1 = b["top_left_y"], b["top_left_y"] + b["height"]
+            if min(a1, b1) - max(a0, b0) > 0.5 * min(a["height"], b["height"]):
+                return False
+    return True
+
+
+def lines_text(S, page, box):
+    """The reading's text in the box: maths_strata's selection (lines_in_box).
+    Its join takes each line's outer delimiters off and joins with a space,
+    which is right for lines that are all maths and makes invalid LaTeX when
+    one of them is text with inline maths (a bare display followed by a line
+    with `$`). Then each line keeps its own form, a display `\\[x\\]` set as
+    `$\\displaystyle x$`, and the whole is a line."""
+    text, note = S.lines_in_box(page, box)
+    if not text:
+        return text, note
+    took = [ln for ln in page.get("lines") or []
+            if not (ln.get("children_ids") or ln.get("type") in S.NOT_TAKEN)
+            and isinstance(ln.get("region"), dict) and S.overlap_ok(ln["region"], box)
+            and (ln.get("text") or "").strip()]
+    if len(took) < 2:
+        return text, note
+    if not any(_has_line_dollar(S.strip_outer(ln["text"])) for ln in took):
+        # ALL MATHS, ON ROWS OF THEIR OWN: a display of several lines is
+        # stacked as the page stacks it, not set side by side as one long row
+        # (born-0009: two rows of an aligned display read 0.96 side by side)
+        if _own_rows(took):
+            return ("\\begin{gathered}" + " \\\\ ".join(S.strip_outer(ln["text"]) for ln in took)
+                    + "\\end{gathered}"), note + "; stacked"
+        return text, note
+    parts = []
+    for ln in took:
+        t = ln["text"].strip()
+        m = _DISPLAY.match(t)
+        parts.append("$\\displaystyle " + (m.group(1) if m.group(1) is not None else m.group(2)).strip() + "$"
+                     if m else t)
+    return " ".join(parts), note + "; joined as a line"
 
 
 def load_strata(path):
@@ -123,7 +189,7 @@ def main(argv=None):
                 elif pg is None:
                     read["mathpix"] = ("", "MathPix reading has no page %d" % page)
                 else:
-                    t, note = S.lines_in_box(pg, box)
+                    t, note = lines_text(S, pg, box)
                     read["mathpix"] = (t or "", "" if t else note)
             if not a.pdfdrill_src:
                 read["ours"] = ("", "no --pdfdrill-src pin")
@@ -132,7 +198,7 @@ def main(argv=None):
                 if pg is None:
                     read["ours"] = ("", err)
                 else:
-                    t, note = S.lines_in_box(pg, box)
+                    t, note = lines_text(S, pg, box)
                     read["ours"] = (t or "", "" if t else note)
             for name, by in extra.items():
                 t = by.get(iid)
