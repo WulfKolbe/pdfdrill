@@ -1,0 +1,231 @@
+r"""A display our line pass splits across its fences is read by the C route.
+
+T-0181 (coordinator's go, 2026-11-30; rule 6's ten lines). Our glyph reader
+cuts a display at its baselines before it builds structure, so a matrix, a
+`cases` block or a set builder taller than one line leaves the reading as
+several lines, each with a fence its neighbour closes: born-0107
+(1808.07302 p17) came out `$(0$ 1 0 0 $1) \left(1\right)$` /
+`0 1 0 0 1 $= 1 \bigl(0$ ...` / `0 0 0 0 0 0`. wkolbe-97's C route
+(pdf2mmd3 `lines --blob2tex`) asks the records of such a display as one
+region and reads it `\begin{pmatrix}..\end{pmatrix}=..`.
+
+Measured before building (born 282, Times, +3 pt crops): 36 displays (13 %)
+have a fence pair split across our lines; on them ours 0.5715, the C route
+0.1883, the author's own LaTeX 0.1624 (median ink residual); the C route
+better on 27 of 36. On the 24 + 95 board pages: 6 such groups.
+
+So: each maths line of the C route whose fences balance takes the lines of
+ours inside its box when one of them has unbalanced fences (see `splice`).
+Otherwise ours stands.
+
+Configured like pdfread, by pinned binaries and never by a guessed path:
+PDFDRILL_C_ROUTE (pdf2mmd3), PDFDRILL_BLOB2TEX (GLYPHDRILL3 build/blob2tex;
+its metrics-cm-v2.tsv is taken from beside it, ../src/blob2tex/, or from
+PDFDRILL_BLOB2TEX_METRICS). Absent either, nothing changes. pdf2mmd3 is an
+external binary, as pdfread is: not an import, so the reader boundary
+(ENGINEERING 2d) is not touched (coordinator, 2026-11-30). Every line it
+supplies says so in `drill.source` with both binaries' content hashes.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+TIMEOUT = 600
+
+_OPEN = re.compile(r"\\left(?:\(|\[|\\\{|\\langle|\\lbrace|\\lvert|\\vert|\||\\\|)"
+                   r"|\\[bB]igg?l(?:\(|\[|\\\{|\\langle)|(?<!\\)\(|(?<!\\)\[|\\\{")
+_CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\\\|)"
+                    r"|\\[bB]igg?r(?:\)|\]|\\\}|\\rangle)|(?<!\\)\)|(?<!\\)\]|\\\}")
+
+
+def fence_balance(text: str) -> int:
+    """Fences opened minus fences closed, by their spellings in a reading."""
+    t = text or ""
+    return len(_OPEN.findall(t)) - len(_CLOSE.findall(t))
+
+
+def _exe(var: str) -> "Path | None":
+    v = os.environ.get(var, "").strip()
+    if not v:
+        return None
+    p = Path(v).expanduser()
+    return p if p.is_file() and os.access(p, os.X_OK) else None
+
+
+def configured() -> "tuple | None":
+    """(pdf2mmd3, blob2tex, metrics) or None."""
+    c, b = _exe("PDFDRILL_C_ROUTE"), _exe("PDFDRILL_BLOB2TEX")
+    if c is None or b is None:
+        return None
+    m = os.environ.get("PDFDRILL_BLOB2TEX_METRICS", "").strip()
+    metrics = Path(m).expanduser() if m else b.parent.parent / "src" / "blob2tex" / "metrics-cm-v2.tsv"
+    return (c, b, metrics) if metrics.is_file() else None
+
+
+_IDENT: dict = {}
+
+
+def identity(paths) -> str:
+    out = []
+    for p in paths:
+        st = os.stat(p)
+        k = (str(p), st.st_mtime_ns, st.st_size)
+        if k not in _IDENT:
+            h = hashlib.sha256()
+            with open(p, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            _IDENT[k] = h.hexdigest()[:12]
+        out.append("%s bin:%s" % (Path(p).name, _IDENT[k]))
+    return " + ".join(out)
+
+
+def _box(r):
+    return (r["top_left_x"], r["top_left_y"],
+            r["top_left_x"] + r["width"], r["top_left_y"] + r["height"])
+
+
+def _is_maths(ln) -> bool:
+    t = (ln.get("text") or "").lstrip()
+    return ln.get("type") in ("math", "equation") or t.startswith("\\[")
+
+
+def split_groups(lines: list) -> list:
+    """Indices of neighbouring maths lines whose fence imbalances cancel."""
+    cand = sorted((i for i, ln in enumerate(lines)
+                   if isinstance(ln.get("region"), dict) and not ln.get("children_ids")
+                   and _is_maths(ln)),
+                  key=lambda i: lines[i]["region"]["top_left_y"])
+    out, used = [], set()
+    for k, i in enumerate(cand):
+        if i in used or fence_balance(lines[i].get("text")) <= 0:
+            continue
+        g, bal, u = [i], fence_balance(lines[i].get("text")), _box(lines[i]["region"])
+        h = max(1.0, u[3] - u[1])
+        for j in cand[k + 1:]:
+            bb = _box(lines[j]["region"])
+            if bb[1] - u[3] > 1.5 * h:
+                break
+            # under the group, or beside it (a `cases` block's rows stand to
+            # the right of its brace): never across a column gutter
+            if max(bb[0] - u[2], u[0] - bb[2]) > 2.0 * h:
+                continue
+            g.append(j)
+            bal += fence_balance(lines[j].get("text"))
+            u = (min(u[0], bb[0]), min(u[1], bb[1]), max(u[2], bb[2]), max(u[3], bb[3]))
+            if bal <= 0:
+                break
+        # a `cases` block opens `\\Biggl\\{` and never closes it: the stack ends
+        # where its neighbours do (born-0058); a group closes or runs out
+        if len(g) > 1:
+            used.update(g)
+            out.append(g)
+    return out
+
+
+def _c_page(cfg, pdf: Path, page: int) -> list:
+    c, b, m = cfg
+    try:
+        r = subprocess.run([str(c), "lines", str(pdf), "--pages", str(page),
+                            "--blob2tex", str(b), "--metrics", str(m)],
+                           capture_output=True, timeout=TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if r.returncode != 0:
+        return []
+    try:
+        pages = json.loads(r.stdout.decode("utf-8")).get("pages") or []
+    except ValueError:
+        return []
+    return (pages[0].get("lines") or []) if pages else []
+
+
+def _covers(a, b) -> bool:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    sa, sb = (a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])
+    return sa > 0 and sb > 0 and ix * iy >= 0.5 * min(sa, sb)
+
+
+def _inside(a, b) -> bool:
+    """Is box a (nearly) inside box b, and b the larger?"""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    sa, sb = (a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])
+    return sb > sa > 0 and ix * iy >= 0.9 * sa
+
+
+#: line types the C route never takes over: they are not part of a display
+_KEEP = {"page_info", "column", "footnote", "section_header", "title", "table",
+         "table_row", "table_column", "figure_label", "caption"}
+
+
+def _inside_frac(a, b) -> float:
+    """The share of box a that lies inside box b."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    sa = (a[2] - a[0]) * (a[3] - a[1])
+    return ix * iy / sa if sa > 0 else 0.0
+
+
+def splice(pdf: Path, data: dict) -> tuple:
+    """(data, number of displays replaced, note). `data` is glyphlines'
+    lines.json dict; each page's `page` is the PDF's own page number.
+
+    THE C ROUTE NAMES THE DISPLAY. A first version grouped our own lines by
+    their fences and found 3 of the born set's 36 split displays: the split
+    as often opens on the second line (`\\[ \\Bigr) . \\]` first), and a cases
+    block's rows are typed text. So each C maths line whose fences balance
+    takes the lines of ours that lie in its box (half their area or more),
+    whatever their type, when at least one of them has unbalanced fences:
+    ours did split that display, and the C route read it whole."""
+    cfg = configured()
+    if cfg is None:
+        return data, 0, ""
+    who = None
+    done = 0
+    for pg in data.get("pages") or []:
+        lines = pg.get("lines") or []
+        if not any(_is_maths(ln) and fence_balance(ln.get("text")) != 0 for ln in lines
+                   if isinstance(ln.get("region"), dict)):
+            continue
+        cl = [ln for ln in _c_page(cfg, Path(pdf), int(pg.get("page") or 1))
+              if ln.get("type") == "math" and isinstance(ln.get("region"), dict)
+              and fence_balance(ln.get("text")) == 0]
+        cl = [ln for ln in cl if not any(
+            o is not ln and _inside(_box(ln["region"]), _box(o["region"])) for o in cl)]
+        taken: set = set()
+        add: dict = {}
+        for c in cl:
+            cb = _box(c["region"])
+            mine = [i for i, ln in enumerate(lines)
+                    if i not in taken and isinstance(ln.get("region"), dict)
+                    and not ln.get("children_ids") and ln.get("type") not in _KEEP
+                    and _inside_frac(_box(ln["region"]), cb) >= 0.5]
+            if not mine or not any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0
+                                   for i in mine):
+                continue
+            if who is None:
+                who = identity(cfg[:2])
+            first = lines[mine[0]]
+            x0, y0, x1, y1 = cb
+            nl = dict(first)
+            nl.update(text=c.get("text") or "", text_display=c.get("text") or "",
+                      type="math", region=dict(c["region"]),
+                      cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                      deferred_glyphs=[], complete=True,
+                      drill=dict(first.get("drill") or {}, source="c-route " + who,
+                                 replaced=[lines[i].get("id") for i in mine]))
+            taken.update(mine)
+            add[mine[0]] = nl
+            done += 1
+        if taken:
+            pg["lines"] = [add[i] if i in add else ln for i, ln in enumerate(lines)
+                           if i in add or i not in taken]
+    note = ("%d display(s) split across fences read by the C route (%s)" % (done, who)) if done else ""
+    return data, done, note

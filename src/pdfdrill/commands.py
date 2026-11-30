@@ -18405,6 +18405,10 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
             f"layer to read. This lane never OCRs; use `gemmaocr` or `mathpix`.",
             exit_code=1)
     from . import model_io as _mio
+    # T-0181 -- A DISPLAY SPLIT ACROSS ITS FENCES is read by the C route,
+    # when its pinned binaries are declared (cdisplay.py; nothing otherwise).
+    from . import cdisplay as _cd
+    data, _n_c, c_note = _cd.splice(pdf, data)
     _mio._atomic_write(lines_path, json.dumps(data))
     # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
     # --columns keeps the reader's order and moves only what a column gutter
