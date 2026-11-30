@@ -54,3 +54,29 @@ def test_the_c_routes_whole_display_replaces_the_group(monkeypatch):
     assert lines[0]["text"] == whole["text"]
     assert lines[0]["drill"]["source"].startswith("c-route ")
     assert lines[0]["drill"]["replaced"] == ["l1", "l2", "l3"]
+
+
+def test_rows_of_one_array_read_row_by_row_take_the_c_routes_matrix(monkeypatch):
+    # born-0107 (1808.07302 p17): each row of ours balances its own fences
+    rows = [_ln(1, r"$(0$ 1 0 0 $1) \left(1\right)$", 726, 872, 405, 40),
+            _ln(2, r"0 1 0 0 1 $= 1 \bigl(0$ 1 0 0 $1\bigr) .$", 757, 913, 657, 41),
+            _ln(3, "0 0 0 0 0 0", 757, 964, 345, 24, typ="text")]
+    whole = {"type": "math", "text": r"\[ \begin{pmatrix}0&1\\0&1\end{pmatrix}=x \]",
+             "region": {"top_left_x": 720, "top_left_y": 860, "width": 700, "height": 130}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [whole])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in rows]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    assert n == 1 and [l["text"] for l in out["pages"][0]["lines"]] == [whole["text"]]
+
+
+def test_an_aligned_over_balanced_rows_is_not_taken(monkeypatch):
+    rows = [_ln(1, r"$Z_{t} = 0.9Z_{t-1}$", 700, 100, 300, 30),
+            _ln(2, r"$X_{tk} = \arctan(Z_{t}/k)$", 700, 140, 300, 30)]
+    c = {"type": "math", "text": r"\[ \begin{aligned}Z\\X\end{aligned} \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 80}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in rows]}]}
+    assert C.splice("x.pdf", data)[1] == 0

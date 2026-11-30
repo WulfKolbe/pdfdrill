@@ -165,6 +165,22 @@ _KEEP = {"page_info", "column", "footnote", "section_header", "title", "table",
          "table_row", "table_column", "figure_label", "caption"}
 
 
+_ARRAY = re.compile(r"\\begin\{(?:[pbvVB]?matrix|cases|array)\}")
+
+
+def _rows(lines, idx) -> int:
+    """How many rows (baselines that do not overlap in y) lines idx stand on."""
+    spans = sorted((_box(lines[i]["region"])[1], _box(lines[i]["region"])[3]) for i in idx)
+    rows, last = 0, None
+    for y0, y1 in spans:
+        if last is None or y0 >= last - 0.25 * (y1 - y0):
+            rows += 1
+            last = y1
+        else:
+            last = max(last, y1)
+    return rows
+
+
 def _inside_frac(a, b) -> float:
     """The share of box a that lies inside box b."""
     ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
@@ -191,8 +207,7 @@ def splice(pdf: Path, data: dict) -> tuple:
     done = 0
     for pg in data.get("pages") or []:
         lines = pg.get("lines") or []
-        if not any(_is_maths(ln) and fence_balance(ln.get("text")) != 0 for ln in lines
-                   if isinstance(ln.get("region"), dict)):
+        if not any(_is_maths(ln) for ln in lines if isinstance(ln.get("region"), dict)):
             continue
         cl = [ln for ln in _c_page(cfg, Path(pdf), int(pg.get("page") or 1))
               if ln.get("type") == "math" and isinstance(ln.get("region"), dict)
@@ -207,8 +222,16 @@ def splice(pdf: Path, data: dict) -> tuple:
                     if i not in taken and isinstance(ln.get("region"), dict)
                     and not ln.get("children_ids") and ln.get("type") not in _KEEP
                     and _inside_frac(_box(ln["region"]), cb) >= 0.5]
-            if not mine or not any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0
-                                   for i in mine):
+            if not mine or not any(_is_maths(lines[i]) for i in mine):
+                continue
+            split = any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0 for i in mine)
+            # ...OR ROWS OF ONE ARRAY: ours read a matrix or a cases block row
+            # by row, each row balancing its own fences (born-0107's tall
+            # parentheses came out `(` and `)` on every row), and the C route
+            # reads one array over two or more rows of ours. Only an array
+            # environment: the C route's `aligned` was its own stacking in the
+            # all-displays arm's losses (born-0034, born-0113).
+            if not split and not (_ARRAY.search(c.get("text") or "") and _rows(lines, mine) >= 2):
                 continue
             if who is None:
                 who = identity(cfg[:2])
