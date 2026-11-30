@@ -58,3 +58,10 @@ def test_the_binary_generated_displays_characters(ch, tex):
     # T-0181: 346 of 2,548 displays of ours did not compile, 215 on U+FE01..4
     assert D._maths_char(ch) == tex
 
+
+
+def test_springers_end_of_proof_box_is_one_square():
+    # svjour's \qed: ⊓ over ⊔ (lib:58b03e9a7cdb p263, lib:daabfbd3281b p32)
+    assert D._sound_maths(r"\sqcap\sqcup") == r"\square"
+    assert D._sound_maths(r"sgn(\sigma). \sqcap\sqcup") == r"sgn(\sigma). \square"
+    assert D._sound_maths(r"A \sqcap B \sqcup C") == r"A \sqcap B \sqcup C"

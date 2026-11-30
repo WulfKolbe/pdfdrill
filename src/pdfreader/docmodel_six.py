@@ -9788,6 +9788,12 @@ def _sound_maths(body: str) -> str:
     if not body:
         return body
     body = _re_mod.sub(r"(?<!\\)#", r"\\#", body)
+    # SPRINGER'S END-OF-PROOF BOX is ⊓ set over ⊔ (svjour's \qed), which the
+    # glyphs read as `\sqcap\sqcup`: it is one square (coordinator, T-0181;
+    # lib:58b03e9a7cdb p263, lib:daabfbd3281b p32, lib:c57ac038ae5f p293).
+    # The text reading wins over the ink (coordinator's ruling, 2026-11-30):
+    # the judge scores \square's shape a little worse than the two glyphs.
+    body = _re_mod.sub(r"\\sqcap\s*\\sqcup(?![A-Za-z])", r"\\square", body)
 
     def _arg(m):
         rest = body[m.end():].lstrip(" ")
