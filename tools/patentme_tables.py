@@ -145,7 +145,8 @@ def _eqlist_reading(r, s):
 
 
 # U+FFFD is a reading's mark of a glyph it could not read: shown, not fatal
-EQLIST_EXTRA = r"""\DeclareUnicodeCharacter{FFFD}{\mbox{\fbox{\tiny ?}}}
+EQLIST_EXTRA = r"""\usepackage{dsfont}
+\DeclareUnicodeCharacter{FFFD}{\mbox{\fbox{\tiny ?}}}
 % a free spacing accent is a text accent, in maths too (docmodel_six keeps it)
 \DeclareUnicodeCharacter{00A8}{\ifmmode\text{\"{}}\else \"{}\fi}
 \DeclareUnicodeCharacter{00AF}{\ifmmode\text{\={}}\else \={}\fi}
