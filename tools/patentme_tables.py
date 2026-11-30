@@ -656,10 +656,55 @@ def _face_thick(a, st):
     return bool(rp and 28 <= rp[1] <= 31 and rp[0] >= 0.75 and rp[2] >= 20)
 
 
+#: img2pdf refuses a page side under 3 PDF units (T-0179: five 12 px wide
+#: images at 300 dpi, 2.88 pt, stopped gmktec and ser7)
+MIN_PAGE_PT = 3.2
+
+
+def page_dpi(px, dpi):
+    """The dpi a page is set at: the image's own, or lower for an image so
+    small that a side would fall under MIN_PAGE_PT. Lower dpi = a larger
+    page, the same pixels: still lossless, aspect kept."""
+    m = min(px) if px and min(px) > 0 else 1
+    return min(dpi, m * 72.0 / MIN_PAGE_PT)
+
+
+def _layout(imgwidthpx, imgheightpx, ndpi):
+    dpi = page_dpi((imgwidthpx, imgheightpx), float(ndpi[0] or 300.0))
+    w, h = imgwidthpx * 72.0 / dpi, imgheightpx * 72.0 / dpi
+    return w, h, w, h
+
+
+def _placeholder(px):
+    """A white page of the image's size, for an image img2pdf cannot take, so
+    images.pdf keeps one page per row."""
+    import io
+    w, h = (max(1, int(v)) for v in (px or (300, 300)))
+    b = io.BytesIO()
+    Image.new("1", (w, h), 1).save(b, format="PNG", dpi=(300, 300))
+    return b.getvalue()
+
+
 def images(rows, path):
-    """The TIFFs, in row order, through img2pdf: lossless, no copy made."""
+    """The TIFFs, in row order, through img2pdf: lossless, no copy made.
+    One image img2pdf refuses is a row note (image_note), never a stopped
+    batch: its page is white, of its size."""
+    import img2pdf
     srcs = [os.path.join(PATENTME, r["image_link"]) for r in rows]
-    subprocess.run(["img2pdf", "--first-frame-only", "-o", path] + srcs, check=True)
+    try:
+        data = img2pdf.convert(srcs, first_frame_only=True, layout_fun=_layout)
+    except Exception:                                        # noqa: BLE001
+        parts = []
+        for r, src in zip(rows, srcs):
+            try:
+                img2pdf.convert(src, first_frame_only=True, layout_fun=_layout)
+                parts.append(src)
+            except Exception as e:                           # noqa: BLE001
+                r["image_note"] = "img2pdf failed, white page: %s" % (str(e)[:80] or type(e).__name__)
+                parts.append(_placeholder(r.get("px")))
+        data = img2pdf.convert(parts, first_frame_only=True, layout_fun=_layout)
+    with open(path, "wb") as fh:
+        fh.write(data)
 
 
 def _label_glyphs(text):
@@ -847,7 +892,7 @@ def gd3_label_boxes(gd3, tif, work):
     import img2pdf
     pdf = os.path.join(work, "gd3-page.pdf")
     with open(pdf, "wb") as fh:
-        fh.write(img2pdf.convert(tif, first_frame_only=True))
+        fh.write(img2pdf.convert(tif, first_frame_only=True, layout_fun=_layout))
     try:
         pgm = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pgmraw", "-r400",
                               "-dUseCropBox", "-sOutputFile=-", pdf], capture_output=True, check=True,
@@ -892,9 +937,17 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
                 str(e) if isinstance(e, LabelTimeout) else type(e).__name__)
         r["p2t_label"] = None
         r["label_boxes"] = []
-        with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
-            r["px"] = im.size
-            r["dpi"] = float((im.info.get("dpi") or (300, 300))[0]) or 300.0
+        try:
+            with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
+                r["px"] = im.size
+                r["dpi"] = page_dpi(im.size, float((im.info.get("dpi") or (300, 300))[0]) or 300.0)
+        except Exception as e:                               # noqa: BLE001
+            # images.pdf holds a white placeholder of 300 x 300 px at 300 dpi for
+            # it (images()); the same size here keeps images-clean.pdf one page
+            # per row and gives table.tex a cell it can draw
+            r["px"], r["dpi"] = (300, 300), 300.0
+            r["image_note"] = "image unreadable, white page: %s" % (str(e)[:80] or type(e).__name__)
+            continue
         if r["mathml_label"]:
             continue                       # the label is the formula's own text
         where = []
@@ -1061,12 +1114,15 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
     labels_for(rows, label_boxes or {}, set(exclude), gd3, d)
     images_clean(rows, d)
     for r in rows:
-        r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
+        try:
+            r["face"] = face_of(os.path.join(PATENTME, r["image_link"]))
+        except Exception:                                    # noqa: BLE001
+            r["face"] = "times"
     status = {src: render(rows, os.path.join(d, src), src) for src in SOURCES}
     with open(os.path.join(d, "rows.tsv"), "w") as fh:
         fh.write("page\timg_name\timage_link\tdisplay_type\tmathml_status\tmathml_reason"
                  "\tp2t_status\tp2t_reason\tface\tmathml_label\tp2t_label\timage_label_boxes"
-                 "\timage_label_source\timage_crop\n")
+                 "\timage_label_source\timage_crop\timage_note\n")
         for n, r in enumerate(rows, 1):
             cols = [str(n), r["img_name"], r["image_link"], r["display_type"]]
             for src in SOURCES:
@@ -1078,6 +1134,7 @@ def batch(rows, out, k, label_boxes=None, exclude=(), lean=False, min_free_gb=0.
             cols.append(";".join("%d,%d,%d,%d" % tuple(b) for b in r.get("label_boxes", [])))
             cols.append(r.get("label_source", ""))
             cols.append("%d,%d,%d,%d" % tuple(r["crop"]) if r.get("crop") else "")
+            cols.append((r.get("image_note") or "").replace("\t", " ").replace("\n", " "))
             fh.write("\t".join(cols) + "\n")
     if not lean or k % 50 == 1:
         table(rows, status, d, "%04d" % k)
