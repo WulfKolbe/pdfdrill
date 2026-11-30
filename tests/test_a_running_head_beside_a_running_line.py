@@ -41,3 +41,23 @@ def test_an_index_entry_beside_a_bare_number_is_not():
     pages = [_page(n, list(lines) if n == 2 else [_line(str(n), 500, 60)]) for n in (1, 2, 3)]
     run = mmd._running_lines(pages)
     assert (2, 1) not in run
+
+
+def test_alternating_heads_whose_page_number_counts_are_page_info():
+    # board 2103.01507 p118: odd and even heads, the number counting up
+    pages = [_page(1, [_line("ARNOLD CONJECTURE AND MORAVA THEORY 117", 60, 760),
+                       _line("Body text one of the page", 60, 400)]),
+             _page(2, [_line("118 M. ABOUZAID AND A.J. BLUMBERG", 60, 760),
+                       _line("Body text two of the page", 60, 400)]),
+             _page(3, [_line("ARNOLD CONJECTURE AND MORAVA THEORY 119", 60, 760),
+                       _line("Body text three of the page", 60, 400)])]
+    run = mmd._running_lines(pages)
+    assert {(1, 0), (2, 0), (3, 0)} <= run
+    assert not {(1, 1), (2, 1), (3, 1)} & run
+
+
+def test_first_lines_whose_numbers_do_not_count_are_not():
+    pages = [_page(n, [_line(t, 60, 760), _line("Body text of the page", 60, 400)])
+             for n, t in ((1, "Theorem 4 holds for all n"), (2, "Lemma 9 and its proof"),
+                          (3, "Remark 2 on the case p"))]
+    assert not mmd._running_lines(pages)

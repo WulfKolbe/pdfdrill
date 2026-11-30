@@ -2652,6 +2652,60 @@ def _running_lines(pages: list[PageNode]) -> set:
     for where, key in band_lines:
         if key is None or len(seen.get(key, ())) >= need:
             out.add(where)
+    # A HEAD WHOSE PAGE NUMBER COUNTS. Board 2103.01507 p118 reads three
+    # pages whose first lines are `ARNOLD CONJECTURE AND MORAVA K-THEORY 117`,
+    # `118 M. ABOUZAID AND A.J. BLUMBERG`, `... 119`: odd and even heads
+    # alternate, so neither repeats on enough pages, and the page holds 22 of
+    # ours' 28 letter errors (glyphdrill4-72). The page number is the
+    # evidence: the outermost line of a band holds n, and the outermost line
+    # of the same band on the next page holds n + 1 (or the previous n - 1),
+    # at the same height within half an em.
+    def _outer(p, top):
+        """(index, line) of the band's outermost line, or (None, None)."""
+        cand = [(i, ln) for i, ln in enumerate(p.lines)
+                if ln.glyphs and not getattr(ln, "rotated", False)]
+        if not cand:
+            return None, None
+        i, ln = (max if top else min)(cand, key=lambda t: t[1].glyphs[0].baseline)
+        h = p.rect[3] - p.rect[1]
+        base = ln.glyphs[0].baseline
+        if h <= 0 or (top and base < p.rect[3] - BAND * h) or (not top and base > p.rect[1] + BAND * h):
+            return None, None
+        return i, ln
+
+    def _numbers(ln):
+        """The page number a head carries: its FIRST or LAST token, when that
+        token is a number (`118 M. ABOUZAID ...`, `... THEORY 117`, an
+        article number `92:6 • Fang`). Numbers inside the line are not one:
+        lib:7e9f02b4f39f p287's body line `Let q_3 be ...` and lib:
+        4035298a0439 p6's table head `Robust04 GOV2` counted up by chance."""
+        toks = docmodel._run_text(ln.glyphs).split()
+        out = set()
+        for tok in toks[:1] + toks[-1:]:
+            tok = tok.strip("[](){}.,;•·|*")
+            if re.fullmatch(r"\d{1,4}(?::\d{1,4})?", tok):
+                out |= {int(x) for x in tok.split(":")}
+        return out
+
+    by_no = {p.page: p for p in pages}
+    for p in pages:
+        for top in (True, False):
+            i, ln = _outer(p, top)
+            if ln is None:
+                continue
+            ns = _numbers(ln)
+            size = max((g.size for g in ln.glyphs), default=10.0)
+            for d in (1, -1):
+                q = by_no.get(p.page + d)
+                if q is None:
+                    continue
+                j, other = _outer(q, top)
+                if other is None or abs(other.glyphs[0].baseline - ln.glyphs[0].baseline) > 0.5 * size:
+                    continue
+                if any((n + d) in _numbers(other) for n in ns):
+                    out.add((p.page, i))
+                    out.add((q.page, j))
+
     # A BAND LINE ON THE ROW OF A RUNNING LINE IS ONE TOO. Board 1805.01788
     # p3 (glyphdrill4-72): the right head `SIGIR '18, July 8-12, 2018, Ann
     # Arbor, MI, USA` repeats and is typed; the left head, the paper's title,
