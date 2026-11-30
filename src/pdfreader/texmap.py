@@ -1453,6 +1453,17 @@ def project(family: str, glyphname: str | None,
             alt = _project_name(family, cm, cid, fontname)
             if alt.latex is not None:
                 return alt
+    # A TEX EXTENSION GLYPH IN A FONT OF AN UNKNOWN NAME. The owner's
+    # lawrence05a.pdf embeds Computer Modern's extension font as `WJAAAA+Fs`;
+    # `family_of` calls that text, and its `parenleftBig`/`parenrightBig`
+    # answered UNKNOWN, so the big parentheses of p7's `N(h_n | 0, \beta I)`
+    # vanished (glyphdrill4-72, coordinator). Those names exist in no text
+    # font: a delimiter or big operator the extension table knows is that
+    # glyph, whatever the font is called.
+    if tok.latex is None and family == "text" and glyphname:
+        ext = _project_name("math-extension", glyphname, cid, fontname)
+        if ext.latex is not None and ext.kind in ("delimiter", "bigop"):
+            return ext
     return tok
 
 

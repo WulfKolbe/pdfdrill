@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "bbdf2db46e107553c466ed9d957f3cbef072eaffda28ae0142fccf22049bc230",
+"texmap_sha256": "fe24567eb7592ec55530e11f1f43c881769ec13ce774b9e267bbcb127400a16a",
 "maths_chars": {
 " ": " ",
 "¬": "\\neg",
@@ -5810,9 +5810,24 @@ null
 "atom",
 null
 ],
+"braceleftbig": [
+"\\bigl\\{",
+"delimiter",
+null
+],
+"braceleftbigg": [
+"\\biggl\\{",
+"delimiter",
+null
+],
 "braceright": [
 "\\}",
 "atom",
+null
+],
+"bracerightbig": [
+"\\bigr\\}",
+"delimiter",
 null
 ],
 "bracketleft": [
@@ -5820,9 +5835,49 @@ null
 "atom",
 null
 ],
+"bracketleftBig": [
+"\\Bigl[",
+"delimiter",
+null
+],
+"bracketleftBigg": [
+"\\Biggl[",
+"delimiter",
+null
+],
+"bracketleftbig": [
+"\\bigl[",
+"delimiter",
+null
+],
+"bracketleftbigg": [
+"\\biggl[",
+"delimiter",
+null
+],
 "bracketright": [
 "]",
 "atom",
+null
+],
+"bracketrightBig": [
+"\\Bigr]",
+"delimiter",
+null
+],
+"bracketrightBigg": [
+"\\Biggr]",
+"delimiter",
+null
+],
+"bracketrightbig": [
+"\\bigr]",
+"delimiter",
+null
+],
+"bracketrightbigg": [
+"\\biggr]",
+"delimiter",
 null
 ],
 "breve": [
@@ -5848,6 +5903,11 @@ null
 "comma": [
 ",",
 "atom",
+null
+],
+"contintegraldisplay": [
+"\\oint",
+"bigop",
 null
 ],
 "dieresis": [
@@ -5955,6 +6015,26 @@ null
 "atom",
 null
 ],
+"integraldisplay": [
+"\\int",
+"bigop",
+null
+],
+"integraltext": [
+"\\int",
+"bigop",
+null
+],
+"intersectiondisplay": [
+"\\bigcap",
+"bigop",
+null
+],
+"intersectiontext": [
+"\\bigcap",
+"bigop",
+null
+],
 "less": [
 "<",
 "atom",
@@ -5990,9 +6070,49 @@ null
 "atom",
 null
 ],
+"parenleftBig": [
+"\\Bigl(",
+"delimiter",
+null
+],
+"parenleftBigg": [
+"\\Biggl(",
+"delimiter",
+null
+],
+"parenleftbig": [
+"\\bigl(",
+"delimiter",
+null
+],
+"parenleftbigg": [
+"\\biggl(",
+"delimiter",
+null
+],
 "parenright": [
 ")",
 "atom",
+null
+],
+"parenrightBig": [
+"\\Bigr)",
+"delimiter",
+null
+],
+"parenrightBigg": [
+"\\Biggr)",
+"delimiter",
+null
+],
+"parenrightbig": [
+"\\bigr)",
+"delimiter",
+null
+],
+"parenrightbigg": [
+"\\biggr)",
+"delimiter",
 null
 ],
 "percent": [
@@ -6008,6 +6128,16 @@ null
 "plus": [
 "+",
 "atom",
+null
+],
+"productdisplay": [
+"\\prod",
+"bigop",
+null
+],
+"producttext": [
+"\\prod",
+"bigop",
 null
 ],
 "question": [
@@ -6050,6 +6180,16 @@ null
 "atom",
 null
 ],
+"summationdisplay": [
+"\\sum",
+"bigop",
+null
+],
+"summationtext": [
+"\\sum",
+"bigop",
+null
+],
 "three": [
 "3",
 "atom",
@@ -6068,6 +6208,16 @@ null
 "underscore": [
 "\\_",
 "atom",
+null
+],
+"uniondisplay": [
+"\\bigcup",
+"bigop",
+null
+],
+"uniontext": [
+"\\bigcup",
+"bigop",
 null
 ],
 "zero": [

@@ -70,7 +70,11 @@ def test_the_display_integral_projects_once_the_font_is_maths():
     f = fam("Fourier-Math-Extension")
     assert texmap.project(f, "integraldisplay").latex == "\\int"
     assert texmap.project(f, "summationdisplay").latex == "\\sum"
-    assert texmap.project("text", "integraldisplay").latex is None
+    # Since the extension-name fallback (tests/test_an_extension_glyph_in_an_
+    # unknown_font_is_maths.py) the name alone is enough: no text font has a
+    # glyph called `integraldisplay`, so a font of an unknown name that holds
+    # one is an extension font (lawrence05a's renamed CMEX10, `Fs`).
+    assert texmap.project("text", "integraldisplay").latex == "\\int"
 
 
 def test_the_angle_bracket_under_both_names():
