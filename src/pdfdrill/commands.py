@@ -494,6 +494,10 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
             state, doc, msg = _gd3.overlay_read(pdf, _gd3.doc_dir(sc.blob_dir))
             secs_ov = time.monotonic() - t_ov
             if state == "read":
+                worse = _overlay_reads_worse(pdf, doc)
+                if worse:
+                    return (f"glyphscan: {worse} -- the layer's reading is kept.\n"
+                            + cmd_glyphlines(pdf, force=True))
                 return _write_overlay_reading(pdf, sc, doc, msg, secs_ov)
             overlay_fallback = msg
 
@@ -724,6 +728,65 @@ def _scan_with_ocr_layer(pdf, text_layer) -> bool:
         return False
     return any(float(i.get("w_pt") or 0) * float(i.get("h_pt") or 0)
                >= 0.8 * pw * ph for i in imgs)
+
+
+#: How far the overlay's dictionary-word share may fall below the layer's
+#: before the layer is kept (points). Measured 2026-11-30 with gd3-overlay
+#: 23b8ee5, layer by pdftotext: Redlich92 -5.7 (was -39.6 before 23b8ee5's
+#: per-line choice), lib:025f p153 -10.1, BH1 p113 -3.6, BH3 p91 -1.0. A
+#: backstop: the per-line choice is gd3-overlay's (glyphdrill3-66); this
+#: catches a document where it did not run and the overlay read far worse.
+OVERLAY_WORD_GAP = 15.0
+_WORD = None
+
+
+def _dictionary_word_share(text: str) -> tuple:
+    """(known, words): words of 4+ letters an English or German dictionary
+    knows (spellqc), TeX commands and specials taken out first."""
+    import re
+    global _WORD
+    from . import spellqc as _sq
+    if _WORD is None:
+        _WORD = re.compile(r"[^\W\d_]{4,}")
+    text = re.sub(r"\\[a-zA-Z]+\*?", " ", text or "")
+    words = _WORD.findall(re.sub(r"[{}$^_]", " ", text))
+    en, de = _sq.get_speller("en"), _sq.get_speller("de")
+    known = sum(1 for w in words
+                if en.ok(w) or de.ok(w) or en.ok(w.lower()) or de.ok(w.lower()))
+    return known, len(words)
+
+
+def _overlay_reads_worse(pdf: Path, doc: dict) -> str:
+    """A reason when gd3-overlay's reading of a scan with an OCR layer has
+    far fewer dictionary words than the layer itself; "" otherwise.
+
+    The owner's Redlich92.pdf (glyphdrill4-72, 2026-11-30): the overlay
+    replaced 587 of 600 layer lines and read "We begin by assumng that the
+    sensoy input sipal", where the layer has "assuming ... sensory ... signal"
+    -- 55.1 % dictionary words against 94.6 %. Both readings are measured on
+    the same lists, so a German page scores low on both sides alike (BH1,
+    BH3). No measure (no dictionary, no layer text, no words) keeps the
+    overlay, as before."""
+    try:
+        lay = subprocess.run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"],
+                             capture_output=True, text=True, timeout=300).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    ov = "\n".join(l.get("text") or "" for p in doc.get("pages") or []
+                   for l in p.get("lines") or [])
+    try:
+        k1, n1 = _dictionary_word_share(lay)
+        k2, n2 = _dictionary_word_share(ov)
+    except Exception:                                        # noqa: BLE001
+        return ""
+    if n1 < 50 or n2 < 50 or not k1:
+        return ""
+    r1, r2 = 100.0 * k1 / n1, 100.0 * k2 / n2
+    if r2 < r1 - OVERLAY_WORD_GAP:
+        return (f"gd3-overlay read {r2:.1f} % dictionary words against the "
+                f"OCR layer's {r1:.1f} % (more than {OVERLAY_WORD_GAP:.0f} "
+                f"points fewer)")
+    return ""
 
 
 def _write_overlay_reading(pdf: Path, sc, doc: dict, msg: str,
