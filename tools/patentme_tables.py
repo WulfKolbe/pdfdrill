@@ -451,6 +451,41 @@ def pitch(a, lo=0.8):
     return round(best[0], 3), best[1], int(xs.size), hmed
 
 
+def row_pitch(a, lo=0.8):
+    """`pitch` per text row: the components grouped into rows by their centre,
+    each row with its own phase, one pitch for all. (R, pitch, glyphs, rows).
+    A block of centred rows (T-0179 row 153) puts each row on its own phase,
+    which the page-wide `pitch` averages away."""
+    comps = [c for c in components(a) if c[4] >= 6]
+    if len(comps) < 6:
+        return None
+    hs = sorted(c[3] - c[2] + 1 for c in comps); hmed = hs[len(hs) // 2]
+    g = [c for c in comps if lo * hmed <= c[3] - c[2] + 1 <= 1.6 * hmed]
+    g.sort(key=lambda c: 0.5 * (c[2] + c[3]))
+    rows, cur, last = [], [], None
+    for c in g:
+        y = 0.5 * (c[2] + c[3])
+        if last is not None and y - last > 0.6 * hmed:
+            rows.append(cur); cur = []
+        cur.append(c); last = y
+    if cur: rows.append(cur)
+    rows = [r for r in rows if len(r) >= 3]
+    n = sum(len(r) for r in rows)
+    if n < 5:
+        return None
+    best = (0.0, 0.0)
+    xs = [np.array([0.5 * (c[0] + c[1]) for c in r]) for r in rows]
+    for p in np.arange(20.0, 40.0001, 0.25):
+        s = 0.0
+        for x in xs:
+            t = 2 * math.pi * x / p
+            s += math.hypot(np.cos(t).sum(), np.sin(t).sum())
+        r = s / n
+        if r > best[0] + 1e-12:
+            best = (r, float(p))
+    return round(best[0], 3), best[1], n, len(rows)
+
+
 def ink(path):
     return np.asarray(Image.open(path).convert("1")) == 0
 
@@ -471,12 +506,27 @@ def face_of(path):
     except Exception:                                        # noqa: BLE001
         return "times"
     st = stroke(a)
+    if _face_thick(a, st):
+        return "courier"
     if not (st and st[1] == st[2] and st[1] <= 2):
         return "times"
     pt = pitch(a)
     if pt and 26 <= pt[1] <= 33 and pt[0] >= 0.6 and pt[2] >= 5:
         return "courier"
     return "times"
+
+
+def _face_thick(a, st):
+    """The thick-stroke branch (inkdrill-11, T-0179 row 153): a heavier scan
+    of Courier has 3-4 px monoline strokes, which Arial and Cambria share, so
+    the pitch must carry it -- per text row, 28-31 px, R >= 0.75 over at least
+    20 glyphs. Eye-checked on the 1,000: of 13 thick candidates with any pitch
+    of 26-34 px, 2 are Courier (row 153 EP23760138NWA1_imgb0384, and
+    EP19207363NWB1_imgb0005), both found, none of the 11 others taken."""
+    if not (st and st[1] == st[2] and 3 <= st[1] <= 4):
+        return False
+    rp = row_pitch(a)
+    return bool(rp and 28 <= rp[1] <= 31 and rp[0] >= 0.75 and rp[2] >= 20)
 
 
 def images(rows, path):
