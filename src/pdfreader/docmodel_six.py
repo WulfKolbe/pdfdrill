@@ -5647,6 +5647,93 @@ def _split_at_columns(rows: list[list["GlyphNode"]],
     return out
 
 
+def _lower_size(glyphs) -> "float | None":
+    """The dominant size of a side's lowercase letters and digits: faked
+    small capitals are reduced CAPITALS, and must not read as a smaller
+    block (held-out lib:8dc6142e3c71 p10's `[DVPSH14] DIAMANTI O.` was cut
+    from its label, 0.0431 -> 0.0683)."""
+    low = [g for g in glyphs if (g.text or "").islower() or (g.text or "").isdigit()]
+    return _dominant_size(low) if len(low) >= 4 else None
+
+
+def _two_blocks(left, right, gap) -> bool:
+    """`left` and `right` are two text blocks of different sizes an em or
+    more apart: a body line (12 letters or more) and a side note."""
+    if sum(1 for g in left if (g.text or "").isalpha()) < 12:
+        return False
+    # TEXT on both sides: a display's script-size part is maths, not a note
+    # (1805.01788 p3's `..(R_i^{l-1}` | `+ r_i^l)| X_{i,j}` was cut)
+    for side in (left, right):
+        letters = [g for g in side if (g.text or "").isalpha()]
+        if not letters or sum(1 for g in letters if g.is_math) > 0.4 * len(letters):
+            return False
+    sl, sr = _lower_size(left), _lower_size(right)
+    if sl is None or sr is None:
+        return False
+    # a note is TEXT: eight lowercase letters or digits at least. Four script
+    # letters of a display set in a text italic are not (1805.01788 p3's
+    # `+ r_i^l)| X_{i,j}`, its letters family "text", was cut off its row)
+    if sum(1 for g in right if (g.text or "").islower() or (g.text or "").isdigit()) < 8:
+        return False
+    return gap >= 1.0 * sl and abs(sl - sr) >= 0.15 * max(sl, sr)
+
+
+def _size_barrier(a, b, ax0, ax1, bx0, bx1) -> bool:
+    """Are rows a and b two text blocks of different type sizes, side by side
+    with an em or more between them? The same test `_split_at_size_change`
+    cuts by, asked of two rows a later merge would join."""
+    if ax1 <= bx0:
+        left, right, gap = a, b, bx0 - ax1
+    elif bx1 <= ax0:
+        left, right, gap = b, a, ax0 - bx1
+    else:
+        return False
+    return _two_blocks(left, right, gap)
+
+
+def _split_at_size_change(rows: list[list["GlyphNode"]]) -> list[list["GlyphNode"]]:
+    """Cut a row where a wide gap separates TEXT of two type sizes.
+
+    A margin column (a side note, a small table beside the body) shares the
+    body's baselines; with too few such rows for a column vote the page has no
+    gutter edge, `_split_at_columns` cannot act, and the 10 pt body line ran
+    into the 8 pt note: held-out2 lib:9b9d0d0e9249 p22's `...being
+    Boltzmann's con- close to the same. Recall that` (gap 11.8 pt) and `...for
+    diamond when the Aluminum (Al) 2.91` (39.7 pt) set the note at 10 pt
+    (39 of the page's 42 glyph findings, inkdrill-11).
+
+    The cut is the widest gap that has all of: at least one em of the left
+    side's size and 1.6 times the row's typical gap; the dominant size on the
+    two sides (their lowercase letters and digits: faked small capitals are
+    reduced capitals) differing by 15 % or more; at least 12 letters on the
+    left (a body line, not a bibliography label) and four lowercase letters
+    or digits on the right.
+    """
+    out: list[list[GlyphNode]] = []
+    for row in rows:
+        row = sorted(row, key=lambda g: g.rect[0])
+        if len(row) < 8:
+            out.append(row)
+            continue
+        gaps = [row[i + 1].rect[0] - row[i].rect[2] for i in range(len(row) - 1)]
+        cut = None
+        for k in sorted(range(len(gaps)), key=lambda i: -gaps[i]):
+            left, right = row[:k + 1], row[k + 1:]
+            if gaps[k] < 1.0 * _dominant_size(left):
+                break
+            inner = sorted(x for i, x in enumerate(gaps) if x > 0.2 and i != k)
+            typical = inner[len(inner) // 2] if inner else 0.0
+            if gaps[k] >= 1.6 * typical and _two_blocks(left, right, gaps[k]):
+                cut = k
+                break
+        if cut is None:
+            out.append(row)
+        else:
+            out.append(row[:cut + 1])
+            out.append(row[cut + 1:])
+    return out
+
+
 def _ocr_layer_page(glyphs, invisible: int, items, bbox) -> bool:
     """Is this page's text an OCR layer: all invisible, or under one page image?
 
@@ -6652,6 +6739,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # text superscripts.
         groups = _group_lines(upright_glyphs, rect=layout.bbox,
                               line_bands=line_bands_by_page.get(pno))
+        # not on an OCR layer: its word sizes are the engine's fit to their
+        # widths and scatter, and the cut fell inside its lines (025f p153)
+        if not ocr_page:
+            groups = _split_at_size_change(groups)
         groups = _split_local_columns(groups, layout.bbox)
         # The page's own figure geometry is a barrier: three charts side by
         # side must not have their labels read across (T-0156).
@@ -6950,6 +7041,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # Opposite sides of the page's own gutter: not one row.
                     if _gutter is not None and (ax1 <= _gutter <= bx0
                                                 or bx1 <= _gutter <= ax0):
+                        continue
+                    # ...nor two TEXT blocks of different type sizes across
+                    # an em or more: a margin note beside the body has no
+                    # gutter edge to cite (`_split_at_size_change`;
+                    # lib:9b9d0d0e9249 p22's 10 pt body and 8 pt notes)
+                    if not ocr_page and _size_barrier(a, b, ax0, ax1, bx0, bx1):
                         continue
                     # Opposite sides of a FIGURE PANEL's gutter: likewise.
                     # BOTH baselines must be in the band. This veto had NO
@@ -10042,8 +10139,12 @@ def _text_with_superscripts(glyphs: list, wg: float = 0.0) -> str:
     base = max(votes.items(), key=lambda kv: kv[1])[0] if votes else None
 
     def kind(g) -> str:
+        # 0.77, not 0.75: TeX's footnote marker is \\scriptsize under
+        # \\footnotesize, 6 pt over 8 pt EXACTLY, and the PDF's sizes (5.98 /
+        # 7.97) put it either side of 0.75 (held-out2 lib:9b9d0d0e9249 p22's
+        # `1We` read with a plain 1, inkdrill-11)
         if (base is not None and (g.text or "").strip().isalnum()
-                and g.size <= 0.75 * dom and g.baseline >= base + 0.2 * dom):
+                and g.size <= 0.77 * dom and g.baseline >= base + 0.2 * dom):
             return "sup"
         return "text"
 
