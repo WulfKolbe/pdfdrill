@@ -999,6 +999,12 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
             with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
                 r["px"] = im.size
                 r["dpi"] = page_dpi(im.size, float((im.info.get("dpi") or (300, 300))[0]) or 300.0)
+                # AN IMAGE WITH NO INK (coordinator, T-0179: batch-1197 p143
+                # EP21711324NWB1_imgb0010 and batch-0512 p18
+                # EP22962382NWA1_imgb0016 are blank TIFFs; a label cover can
+                # not take all of an image, G3 refuses that)
+                if not (np.asarray(im.convert("1")) == 0).any():
+                    r["image_note"] = "empty image: the TIFF has no ink"
         except Exception as e:                               # noqa: BLE001
             # images.pdf holds a white placeholder of 300 x 300 px at 300 dpi for
             # it (images()); the same size here keeps images-clean.pdf one page
