@@ -194,7 +194,7 @@ def _cut(t, a, b):
         if seg.startswith("\\\\", i):
             keep.append("\\\\"); i += 2; continue      # a row break is structure: kept
         if seg[i] == "\\":
-            m = re.match(r"\\(?:[A-Za-z]+\*?|.)", seg[i:]); i += m.end(); continue
+            m = re.match(r"\\(?:[A-Za-z]+\*?|.)", seg[i:], re.S); i += m.end() if m else 1; continue
         if seg[i] in "{}&":
             keep.append(seg[i])
         i += 1
@@ -206,10 +206,54 @@ _EMPTY_FIRST_ROW = re.compile(
     r"(?:\s|[{}_^~&]|\\(?:mathrm|mathbf|mathsf|text|bf|rm|boldsymbol)(?![A-Za-z])|\\[,;:! ])*\\\\")
 
 # the space a label leaves behind, as whole commands
-_TRAIL_GAP = re.compile(r"(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|\\break\b|"
-                        r"\\hspace\*?\{[^{}]*\}|\\[lc]?dots\b|\\cdot\b|(?<!\\left)(?<!\\right)(?:\.\s*){2,})+$")
+# ONE TOKEN AT THE END, removed in a loop: the earlier `(?:...|(?:\.\s*){2,})+$`
+# nested two quantifiers, and on row 201,300's `. . . . (60 dots) =0` it
+# backtracked for minutes (T-0179 ser7 batch-0403)
+_TRAIL_TOKEN = re.compile(r"(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|\\break\b|"
+                          r"\\hspace\*?\{[^{}]*\}|\\[lc]?dots\b|\\cdot\b)$")
+_TRAIL_DOTS = re.compile(r"(?<!\\left)(?<!\\right)\.(?:[ \t]*\.)+[ \t]*$")
+
+
+class _TrailGap:
+    """`_TRAIL_GAP.sub("", t)`, linear: strip whitespace and gap commands
+    from the end one at a time, and a run of two or more dots."""
+
+    @staticmethod
+    def sub(_repl, t):
+        while True:
+            m = _TRAIL_TOKEN.search(t[-64:]) or _TRAIL_DOTS.search(t[-4096:])
+            if not m or m.end() == m.start():
+                return t
+            t = t[:len(t) - (m.end() - m.start())]
+
+
+_TRAIL_GAP = _TrailGap()
 _LEAD_GAP = re.compile(r"^(?:\s|~|\\[,;:!> ]|\\q?quad\b|\\hfill\b|\\enspace\b|\\space\b|"
                        r"\\hspace\*?\{[^{}]*\}|[:.,])+")
+
+
+class LabelTimeout(RuntimeError):
+    """A label search ran past its per-row limit."""
+
+
+def limited(fn, *args, seconds=2.0):
+    """fn(*args) with a hard wall-clock limit (SIGALRM; the main thread of a
+    process, which each worker of the batch pool is). Raises LabelTimeout.
+    Elsewhere -- a thread -- fn runs unlimited."""
+    import signal
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+        return fn(*args)
+
+    def _hit(*_):
+        raise LabelTimeout("label search timeout %g s" % seconds)
+    old = signal.signal(signal.SIGALRM, _hit)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn(*args)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
 
 
 def strip_label(latex):
@@ -841,10 +885,11 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
     reading without it and the image's label boxes."""
     for r in rows:
         try:
-            r["mathml_label"] = strip_label(r["latex_cleaned"])[1]
+            r["mathml_label"] = limited(strip_label, r["latex_cleaned"])[1]
         except Exception as e:                               # noqa: BLE001
             # a malformed reading gives a status, never a stopped batch
-            r["mathml_label"], r["label_source"] = None, "label search failed: %s" % type(e).__name__
+            r["mathml_label"], r["label_source"] = None, "label search failed: %s" % (
+                str(e) if isinstance(e, LabelTimeout) else type(e).__name__)
         r["p2t_label"] = None
         r["label_boxes"] = []
         with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
@@ -855,10 +900,11 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
         where = []
         if r.get("p2t_ok") == "1" and r.get("p2t_latex"):
             try:
-                body, lab, places = strip_label_where(r["p2t_latex"])
+                body, lab, places = limited(strip_label_where, r["p2t_latex"])
             except Exception as e:                           # noqa: BLE001
                 body, lab, places = r["p2t_latex"], None, []
-                r["label_source"] = "p2t label search failed: %s" % type(e).__name__
+                r["label_source"] = "p2t label search failed: %s" % (
+                    str(e) if isinstance(e, LabelTimeout) else type(e).__name__)
             if lab:
                 r["p2t_body"], r["p2t_label"] = body, lab
                 texts = lab.split(" | ")
@@ -938,6 +984,10 @@ image is shown at its size in print.}\par\medskip
 
 
 def tex_escape(s):
+    """Any string as text for a .tex file: TeX's specials escaped, and every
+    character outside printable ASCII shown as `?` (T-0179 gmktec: a
+    not_compiled reason quoting U+FFFD made table.tex fail)."""
+    s = "".join(c if 32 <= ord(c) < 127 else "?" for c in str(s or ""))
     return re.sub(r"([_#%&$^{}~\\])", lambda m: {"\\": r"\textbackslash{}",
                   "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}.get(
                   m.group(1), "\\" + m.group(1)), s)
@@ -950,7 +1000,7 @@ def table(rows, status, d, batch):
                         for src in SOURCES if status[src][n - 1][0] == "missing_glyph")
         lines.append("\\multicolumn{2}{@{}p{18.5cm}}{\\small\\texttt{%d\\quad %s}\\quad %s%s}\\\\*\n"
                      % (n, tex_escape(r["img_name"]),
-                        r["display_type"] + ("\\quad Courier" if r.get("face") == "courier" else ""),
+                        tex_escape(r["display_type"]) + ("\\quad Courier" if r.get("face") == "courier" else ""),
                         notes))
         removed = []
         if r.get("label_boxes"):
@@ -973,9 +1023,16 @@ def table(rows, status, d, batch):
     lines.append("\\end{longtable}\n\\end{document}\n")
     with open(os.path.join(d, "table.tex"), "w") as fh:
         fh.write("".join(lines))
-    rc, log = pdflatex(os.path.join(d, "table.tex"), timeout=600)
-    if rc != 0 or errors(log):
-        raise RuntimeError("table %s: %s" % (d, errors(log)))
+    try:
+        rc, log = pdflatex(os.path.join(d, "table.tex"), timeout=600)
+        bad = rc != 0 or errors(log)
+        why = "rc %d, %s" % (rc, errors(log)) if bad else ""
+    except CompileTimeout as e:
+        bad, why = True, str(e)
+    if bad:
+        # the table is for reading; its failure is noted, the batch goes on
+        with open(os.path.join(d, "table.failed"), "w") as fh:
+            fh.write(why + "\n")
 
 
 class DiskLow(RuntimeError):
