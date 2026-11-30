@@ -9248,6 +9248,60 @@ def _maths_char(ch: str) -> str:
     tex = texmap.unicode_latex(f"uni{ord(ch):04X}")
     if tex and tex.isascii():
         return tex
+    return _maths_char_more(ch, unicodedata)
+
+
+#: T-0181 — A RAW CHARACTER IN MATHS MODE STOPS THE WHOLE LINE. The born
+#: maths set's displays: ⊥ (2006.04439 p16), ♮ (1902.03118 p8), † (2306.13098
+#: p6), △ (2205.13449 p8), ĥ and ˆ (2210.01629 p3), the combining long
+#: solidus (1911.02850 p8) and Symbol's private-use bracket pieces
+#: (1910.09966 p12, 2309.13736 p10) went out as themselves, and pdflatex
+#: refused the line: its ink was lost, not one glyph's.
+_MATHS_MORE = {"♮": r"\natural", "♯": r"\sharp", "♭": r"\flat",
+               "△": r"\triangle", "▽": r"\triangledown", "⊤": r"\top",
+               "⋄": r"\diamond", "∡": r"\measuredangle", "‡": r"\ddagger",
+               "̸": r"\not"}
+#: Symbol's private-use pieces of a tall delimiter (Adobe's Symbol encoding,
+#: U+F8E5..U+F8FE). The top piece stands for the delimiter; the extension and
+#: bottom pieces are the same delimiter again, so they are dropped by rule.
+_SYMBOL_PIECES = {0xF8EB: "(", 0xF8EE: "[", 0xF8F1: r"\{", 0xF8F6: ")",
+                  0xF8F9: "]", 0xF8FC: r"\}", 0xF8E6: "|", 0xF8E7: "",
+                  0xF8EC: "", 0xF8ED: "", 0xF8EF: "", 0xF8F0: "", 0xF8F2: "",
+                  0xF8F3: "", 0xF8F4: "", 0xF8F5: "", 0xF8F7: "", 0xF8F8: "",
+                  0xF8FA: "", 0xF8FB: "", 0xF8FD: "", 0xF8FE: ""}
+#: a letter with one combining accent is that accent over the letter
+_COMBINING_ACCENT = {0x0300: r"\grave", 0x0301: r"\acute", 0x0302: r"\hat",
+                     0x0303: r"\tilde", 0x0304: r"\bar", 0x0306: r"\breve",
+                     0x0307: r"\dot", 0x0308: r"\ddot", 0x030C: r"\check",
+                     0x20D7: r"\vec"}
+_AGL_INV: dict = {}
+
+
+def _maths_char_more(ch: str, unicodedata) -> str:
+    """The rest of `_maths_char`: a named symbol, a Symbol piece, a letter
+    with its accent, a glyph-list name texmap knows; else the character.
+    U+FFFD stays itself: it is the reading's mark of an unread glyph, which
+    the verdict counts (pdfdrill/verdict.py)."""
+    if ch in _MATHS_MORE:
+        return _MATHS_MORE[ch]
+    if ord(ch) in _SYMBOL_PIECES:
+        return _SYMBOL_PIECES[ord(ch)]
+    d = unicodedata.normalize("NFD", ch)
+    if len(d) == 2 and d[0].isascii() and d[0].isalpha() and ord(d[1]) in _COMBINING_ACCENT:
+        return "%s{%s}" % (_COMBINING_ACCENT[ord(d[1])], d[0])
+    if not _AGL_INV:
+        from pdfminer.glyphlist import glyphname2unicode
+        for n, u in glyphname2unicode.items():
+            _AGL_INV.setdefault(u, n)
+    name = _AGL_INV.get(ch)
+    # A SPACING ACCENT STAYS ITSELF: a free `¨` or `¯` is a text accent set
+    # beside its letter (held-out lib:99ced4f13e9a p5's "Gu ¨ nter"), and
+    # `\ddot{}` set it as a maths accent over nothing (0.0514 -> 0.0559).
+    # (Sk, and the Spacing Modifier Letters block, where `ˆ` U+02C6 is Lm)
+    if name and unicodedata.category(ch) != "Sk" and not 0x02B0 <= ord(ch) <= 0x02FF:
+        tex = texmap.project("math-symbol", name).latex
+        if tex and tex.isascii() and tex.startswith("\\"):
+            return tex
     return ch
 
 
@@ -9579,13 +9633,64 @@ def span_latex(sp: Span) -> str | None:
     return None
 
 
+import re as _re_mod
+#: an accent or radical command, which needs an argument
+_NEEDS_ARG = _re_mod.compile(
+    r"\\(sqrt|vec|hat|widehat|tilde|widetilde|bar|overline|underline|dot|ddot|"
+    r"acute|grave|check|breve|mathring|overrightarrow|overleftarrow)(?![A-Za-z])")
+_LEFT_RIGHT = _re_mod.compile(r"\\(left|right)(?![A-Za-z])")
+
+
+def _sound_maths(body: str) -> str:
+    r"""A maths body pdflatex can set, by three rules (T-0181: 27 of the born
+    set's 282 displays of ours did not compile, and a line that does not
+    compile loses all its ink, not one glyph's).
+
+    - A `#` is a character: `\#` (1705.02522 p3, 1810.05432 p21, 1910.09966
+      p12 printed a hash sign and pdflatex took it for a macro parameter).
+    - An accent or radical with nothing to take gets an empty argument: a
+      `\sqrt` or `\vec` read alone (1808.09800 p2, 1811.00252 p16), or one
+      accent straight over another, `\widehat\widetilde U` (2205.13449 p8).
+      `\sqrt{}` draws the radical sign the page shows.
+    - `\left` and `\right` pair up: an unmatched one is set as its plain
+      delimiter, and an unmatched `\left.`/`\right.` goes (1609.05293 p10's
+      `\left\{` alone, 2310.04444 p15). Closing it with `\left.`/`\right.`
+      made a pair the page never drew, whose tall delimiter added ink
+      (held-out lib:a9db7ec66ffd p2, 0.036 -> 0.039).
+    """
+    if not body:
+        return body
+    body = _re_mod.sub(r"(?<!\\)#", r"\\#", body)
+
+    def _arg(m):
+        rest = body[m.end():].lstrip(" ")
+        # a command after it is its argument (`\\vec\\mid` sets), unless it
+        # is another accent or radical, which has none to give it
+        if not rest or rest[0] in "}$&^_" or _NEEDS_ARG.match(rest):
+            return m.group(0) + "{}"
+        return m.group(0)
+    body = _NEEDS_ARG.sub(_arg, body)
+    stack, lone = [], []
+    for m in _LEFT_RIGHT.finditer(body):
+        if m.group(1) == "left":
+            stack.append(m)
+        elif stack:
+            stack.pop()
+        else:
+            lone.append(m)
+    for m in sorted(lone + stack, key=lambda m: m.start(), reverse=True):
+        rest = body[m.end():]
+        body = body[:m.start()] + (rest[1:] if rest.startswith(".") else rest)
+    return body
+
+
 def span_text(sp: Span) -> str:
     """Projection of one span: prose, `$maths$`, or an explicit deferral."""
     if sp.kind == "text":
         return _run_text(sp.glyphs)
     tex = span_latex(sp)
     if tex is not None:
-        return f"${tex}$"
+        return f"${_sound_maths(tex)}$"
     return (f"<!-- DEFERRED {sp.id} rect={[round(v, 1) for v in sp.rect]} "
             f"reason={span_reason(sp)} -->")
 
@@ -10043,7 +10148,7 @@ def span_reading_text(sp: Span) -> str:
         return " ".join(x for x in parts if x)
     tex = span_latex(sp)
     if tex is not None:
-        return f"${tex}$"
+        return f"${_sound_maths(tex)}$"
     # The characters of a span that could not be typed, in ONE maths group.
     #
     # Not a text run: a maths command among them then lands in text mode and
@@ -10084,7 +10189,7 @@ def span_reading_text(sp: Span) -> str:
             pieces.append(one if one else _run_text(term, maths_mode=True))
     body = (" ".join(x for x in pieces if x) if any(pieces)
             else _run_text(sp.glyphs, maths_mode=True))
-    return ("$" + body + "$") if body.strip() else body
+    return ("$" + _sound_maths(body) + "$") if body.strip() else body
 
 
 def to_markdown(pages: list[PageNode]) -> str:
