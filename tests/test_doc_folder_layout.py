@@ -28,11 +28,14 @@ def _pdf(at: Path, name: str = "paper.pdf") -> Path:
     return p
 
 
-def test_a_loose_library_pdf_moves_into_its_own_folder(tmp_path):
+def test_a_loose_library_pdf_gets_its_own_folder_and_stays(tmp_path):
+    """The doc folder holds a copy; the input stays where it is, byte for
+    byte (coordinator, 2026-11-30: a reader never moves its input)."""
     pdf = _pdf(tmp_path)
+    before = pdf.read_bytes()
     out = adopt_into_doc_folder(pdf, tmp_path)
     assert out == tmp_path / "paper" / "paper.pdf"
-    assert out.is_file() and not pdf.exists()
+    assert out.is_file() and pdf.is_file() and pdf.read_bytes() == before
 
 
 def test_a_pdf_outside_the_library_is_never_moved(tmp_path):

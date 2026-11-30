@@ -196,21 +196,21 @@ def main():
                 _mv = _dl.last_move()
                 if _mv:
                     _frm, _to = _mv
-                    _emit(f"note: moved {_frm.name} into {_to.parent.name}"
-                          f"{os.sep} — a second document shares that folder, "
-                          f"and both would write `evidence-*.pdf` and "
-                          f"`residuals.pdf` under the same names. Use the new "
-                          f"path from now on.")
+                    _emit(f"note: {_frm.name} stays where it is; pdfdrill "
+                          f"works on a copy of it in {_to.parent.name}{os.sep}"
+                          f" — a second document shares that folder, and both "
+                          f"would write `evidence-*.pdf` and `residuals.pdf` "
+                          f"under the same names. Its outputs are there.")
             except Exception:                   # noqa: BLE001
                 pass
             moved = _src.last_adoption()
             if moved:
                 frm, to = moved
-                _emit(f"note: filed {frm.name} into its own folder — "
-                      f"{to.parent}{os.sep} (the one-folder-per-document layout "
-                      f"of the declared library root). Use that path from now "
-                      f"on; PDFDRILL_NO_AUTOFOLDER=1 or unset `library_root` "
-                      f"to keep documents where you put them.")
+                _emit(f"note: {frm.name} stays where it is; pdfdrill works "
+                      f"on a copy of it in {to.parent}{os.sep} (the "
+                      f"one-folder-per-document layout of the declared library "
+                      f"root). PDFDRILL_NO_AUTOFOLDER=1 or unset `library_root` "
+                      f"to work beside the file itself.")
         except Exception:                   # noqa: BLE001
             pass
         if result:

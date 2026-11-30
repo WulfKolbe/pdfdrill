@@ -118,8 +118,27 @@ def plan_relocation(pdf: str | Path, library: str | Path,
     return moves
 
 
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """dst as a COPY of src, never a hard link: a link shares the file, and a
+    later in-place write to the working copy would change the user's input
+    with it. `cp --reflink=auto` shares blocks where the filesystem can
+    (no space used) and copies elsewhere. The source is never touched."""
+    import subprocess
+    if src.is_dir():
+        shutil.copytree(str(src), str(dst))
+        return
+    try:
+        subprocess.run(["cp", "--reflink=auto", "--preserve=timestamps", str(src), str(dst)],
+                       check=True, capture_output=True, timeout=600)
+    except Exception:                                        # noqa: BLE001
+        shutil.copy2(str(src), str(dst))
+    if src.stat().st_size != dst.stat().st_size:
+        dst.unlink()
+        raise OSError("copy of %s is short" % src)
+
+
 def apply_relocation(pdf: str | Path, library: str | Path,
-                     owned_only: bool = False) -> tuple[int, int]:
+                     owned_only: bool = False, copy: bool = False) -> tuple[int, int]:
     """Execute the plan with shutil.move. Returns (moved, skipped). A destination
     that already exists is SKIPPED (never overwritten) — collision-safe and
     idempotent. Empties the old blob dir afterwards. Every move made is in
@@ -147,9 +166,18 @@ def apply_relocation(pdf: str | Path, library: str | Path,
             skipped += 1
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dst))
+        if copy:
+            # THE INPUT NEVER MOVES (coordinator, glyphdrill4-72: `pdfdrill
+            # glyphlines paper.pdf` moved a user's paper.pdf into paper/).
+            # The working folder gets a copy; everything stays
+            # where the user put it, byte for byte.
+            _link_or_copy(src, dst)
+        else:
+            shutil.move(str(src), str(dst))
         LAST_MOVES.append((src, dst))
         moved += 1
+    if copy:
+        return (moved, skipped)
     # remove the now-empty legacy blob dir if we drained it
     blob = Path(pdf).resolve().parent / f"{Path(pdf).name}.drill"
     try:

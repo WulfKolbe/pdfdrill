@@ -90,9 +90,11 @@ def test_the_move_is_reported_where_the_user_will_see_it(tmp_path):
     (lib / "paper.pdf").write_bytes(PDF)
     r = _run(lib, home, "size", "paper.pdf")
     out = r.stdout + r.stderr
-    assert "filed paper.pdf" in out, (
-        "the move was not reported — the user is left holding a stale path:\n"
-        + out)
+    # The input no longer moves (coordinator, 2026-11-30); the copy made for
+    # the doc folder is still reported, with where the outputs go
+    assert "paper.pdf stays where it is" in out, (
+        "the working copy was not reported:\n" + out)
+    assert (lib / "paper.pdf").is_file(), "the input must stay where it is"
     assert str(lib / "paper") in out or "paper/" in out, (
         "the report does not say WHERE it went:\n" + out)
 

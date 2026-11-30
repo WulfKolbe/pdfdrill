@@ -335,11 +335,15 @@ def ensure_doc_folder(pdf):
         # sibling for `relocate`, which a user asks for; filed automatically,
         # it moved a session's `lib_3f.out` beside `lib_3f.pdf`, and would
         # have moved an owner's `X.tex`. Foreign siblings stay, and are named.
-        apply_relocation(p, p.parent, owned_only=True)
+        apply_relocation(p, p.parent, owned_only=True, copy=True)
         import glob as _g
+        # `left`: the same-stem files NOT taken into the folder (pdfdrill did
+        # not write them). Everything now stays beside the input anyway, so
+        # the ones copied are not "left".
+        _taken = {Path(a_).resolve() for a_, _ in LAST_MOVES}
         _LAST_FILING[:] = [list(LAST_MOVES),
                            sorted(x for x in p.parent.glob(_g.escape(p.stem) + ".*")
-                                  if x.is_file())]
+                                  if x.is_file() and x.resolve() not in _taken)]
     except Exception:                                        # noqa: BLE001
         return pdf                       # never fail a command over tidiness
     # A Path, not a str: the handlers take `.stem`/`.parent` off this value,

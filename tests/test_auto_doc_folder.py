@@ -42,10 +42,14 @@ def test_a_second_document_triggers_the_folder(tmp_path):
     b = tmp_path / "two.pdf"
     a.write_bytes(PDF)
     b.write_bytes(PDF)
+    import hashlib
+    before = hashlib.sha256(a.read_bytes()).hexdigest()
     got = ensure_doc_folder(a)
     assert got == tmp_path / "one" / "one.pdf"
     assert got.is_file()
-    assert not a.exists()
+    # THE INPUT NEVER MOVES (coordinator, 2026-11-30): the user's file stays,
+    # byte for byte; the working folder holds a copy
+    assert a.is_file() and hashlib.sha256(a.read_bytes()).hexdigest() == before
     assert b.is_file(), "the other document must not be touched"
 
 
@@ -61,7 +65,7 @@ def test_the_siblings_travel_with_it(tmp_path):
     ensure_doc_folder(p)
     for name in ("doc.pdf", "doc.lines.json"):
         assert (tmp_path / "doc" / name).is_file(), name
-        assert not (tmp_path / name).exists(), name
+        assert (tmp_path / name).is_file(), name   # copied or linked, never moved
     # P11: the owner's inputs are COPIED, never moved -- the build finds them,
     # and the original stays where the owner put it
     for name in ("doc.bib", "doc.md"):
@@ -123,9 +127,9 @@ def test_a_file_named_like_the_folder_is_left_alone(tmp_path):
 
 
 def test_the_old_path_still_resolves(tmp_path, monkeypatch):
-    """The move is ours; so is the cost of finding the document again. Every
-    command line, script and shell history naming `<dir>/x.pdf` must keep
-    working after the first build turns it into `<dir>/x/x.pdf`."""
+    """The working folder is ours; so is the cost of finding it again. Every
+    command line naming `<dir>/x.pdf` works on `<dir>/x/x.pdf` once that
+    folder exists, while `<dir>/x.pdf` itself stays where it is."""
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from pdfdrill.cli import _pdf
@@ -134,7 +138,24 @@ def test_the_old_path_still_resolves(tmp_path, monkeypatch):
     a.write_bytes(PDF)
     (tmp_path / "two.pdf").write_bytes(PDF)
     moved = ensure_doc_folder(a)
-    assert not a.exists()
+    assert a.is_file()                           # the input stays
 
     monkeypatch.setenv("PDFDRILL_NO_PREFLIGHT", "1")
-    assert _pdf([str(a)]).resolve() == moved.resolve()
+    # the path the user types is their file, still there
+    assert _pdf([str(a)]).resolve() == a.resolve()
+    # and every writing command run on it again works in the same folder
+    assert ensure_doc_folder(a).resolve() == moved.resolve()
+    assert a.is_file()
+
+
+def test_the_working_copy_is_not_the_input(tmp_path):
+    """A write to the working copy must never reach the user's file: it is a
+    copy, not a hard link (both would share one inode)."""
+    import os
+    a = tmp_path / "one.pdf"
+    a.write_bytes(PDF)
+    (tmp_path / "two.pdf").write_bytes(PDF)
+    got = ensure_doc_folder(a)
+    assert not os.path.samefile(got, a)
+    got.write_bytes(PDF + b"%changed\n")
+    assert a.read_bytes() == PDF

@@ -739,10 +739,21 @@ def adopt_into_doc_folder(pdf: Path, root: Path) -> Path:
     folder = pdf.parent / pdf.stem
     target = folder / pdf.name
     if target.exists():
-        return pdf
+        # ours from an earlier run only when it holds this file's bytes; a different document of that name is left alone
+        try:
+            import os as _os
+            same = target.is_file() and (_os.path.samefile(target, pdf)
+                                         or target.read_bytes() == pdf.read_bytes())
+        except OSError:
+            same = False
+        return target if same else pdf
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        pdf.replace(target)
+        # A LINK, NEVER A MOVE (coordinator, 2026-11-30): a reader leaves its
+        # input where the user put it, byte for byte; the doc folder gets a
+        # copy (reflinked where the filesystem can), never a link.
+        from .relocate import _link_or_copy
+        _link_or_copy(pdf, target)
     except OSError:
         return pdf
     # A MOVE THE USER DID NOT ASK FOR MUST BE REPORTED. It was silent, so a
