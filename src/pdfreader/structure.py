@@ -233,12 +233,29 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
     _outer = [x for x in gs if id(x) not in _sized
               and not any(a <= 0.5 * (x.rect[0] + x.rect[2]) <= b
                           for a, b in _pairs)] or gs
-    _full = [x for x in _outer if x.size >= 0.85 * size] or _outer
-    _votes: dict[float, int] = {}
-    for x in _full:
-        _votes[round(x.baseline, 1)] = _votes.get(round(x.baseline, 1), 0) + 1
-    row_baseline = (max(_votes.items(), key=lambda kv: kv[1])[0]
-                    if _votes else None)
+
+    def _vote(xs):
+        full = [x for x in xs if x.size >= 0.85 * size] or xs
+        votes: dict[float, int] = {}
+        for x in full:
+            votes[round(x.baseline, 1)] = votes.get(round(x.baseline, 1), 0) + 1
+        return (max(votes.items(), key=lambda kv: kv[1])[0]
+                if votes else None)
+    row_baseline = _vote(_outer)
+
+    def _under_a_bar(x) -> bool:
+        cx = 0.5 * (x.rect[0] + x.rect[2])
+        return any(r.rect[0] <= cx <= r.rect[2] for r in bars)
+    # ...nor, for a pair OUTSIDE every fraction, that fraction's parts:
+    # lib:58cb38b964dd p265's `\equiv \binom{j}{e_0+e_1} \frac{\hat v_1^i ..
+    # + p\hat t_2}{..} + ...` has 12 full-size glyphs in the numerator against
+    # 5 on the row, the vote fell on the numerator's baseline -- the
+    # binomial's `j` -- and the binomial was refused for "sitting on the
+    # row". A pair INSIDE a numerator keeps the vote that includes it: there
+    # the numerator is its row (lib:7e9f02b4f39f p287's `\bigl\langle
+    # \lambda(y'-x), \mu(z'-x)\bigr\rangle` came apart without this).
+    _row_off_bars = (_vote([x for x in _outer if not _under_a_bar(x)])
+                     if bars else row_baseline)
     out: list[GlyphNode] = []
     i = 0
     while i < len(gs):
@@ -286,7 +303,9 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
                 (x.tex.latex or "").startswith(("\\left", "\\right"))
                 for x in gs[i + 1:j] if x.tex):
             j = None
-        rows = (_stacked_rows(gs[i + 1:j], size, row_baseline)
+        _ref = (row_baseline if _under_a_bar(g) or _row_off_bars is None
+                else _row_off_bars)
+        rows = (_stacked_rows(gs[i + 1:j], size, _ref)
                 if j is not None else None)
         if not rows:
             out.append(g)
@@ -341,8 +360,8 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
                  else g.baseline)
         # the row's own vote, which leaves out EVERY pair's rows: with two
         # matrices on a30b p16's (81) the second's rows outvoted the `=`
-        if row_baseline is not None and _pairs:
-            _base = row_baseline
+        if _ref is not None and _pairs:
+            _base = _ref
         out.append(GlyphNode(
             id=g.id, page=g.page,
             rect=(g.rect[0], min(x.rect[1] for x in inner),
