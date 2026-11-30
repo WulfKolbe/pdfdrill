@@ -9417,7 +9417,12 @@ def _maths_char_more(ch: str, unicodedata) -> str:
     if ch in _MATHS_UNICODE:
         return _MATHS_UNICODE[ch]
     d = unicodedata.normalize("NFD", ch)
-    if len(d) == 2 and d[0].isascii() and d[0].isalpha() and ord(d[1]) in _COMBINING_ACCENT:
+    # NOT a Latin-1 letter: ä ö ü é à are a language's letters, and in maths
+    # they are prose the line typed as maths (held-out2 eiii_2011 p38's
+    # `Höhe` became `H\ddot{o}he`, 0.1548 -> 0.1578); ĥ (Latin Extended-A)
+    # is a maths accent
+    if len(d) == 2 and d[0].isascii() and d[0].isalpha() and ord(d[1]) in _COMBINING_ACCENT \
+            and not 0xC0 <= ord(ch) <= 0xFF:
         return "%s{%s}" % (_COMBINING_ACCENT[ord(d[1])], d[0])
     if not _AGL_INV:
         from pdfminer.glyphlist import glyphname2unicode

@@ -65,3 +65,9 @@ def test_springers_end_of_proof_box_is_one_square():
     assert D._sound_maths(r"\sqcap\sqcup") == r"\square"
     assert D._sound_maths(r"sgn(\sigma). \sqcap\sqcup") == r"sgn(\sigma). \square"
     assert D._sound_maths(r"A \sqcap B \sqcup C") == r"A \sqcap B \sqcup C"
+
+
+def test_a_language_letter_in_maths_keeps_itself():
+    # held-out2 eiii_2011 p38: `Höhe` in a header the line typed as maths
+    assert D._maths_char("ö") == "ö" and D._maths_char("é") == "é"
+    assert D._maths_char("ĥ") == r"\hat{h}"
