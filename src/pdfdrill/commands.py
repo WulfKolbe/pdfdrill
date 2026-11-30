@@ -669,6 +669,23 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         out.append(f"  the MathPix reading that was there is kept as "
                    f"{bak.name}.")
     target.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    # T-0155 -- A SCAN'S COLUMNS IN ORDER TOO (glyphdrill4 97c8457, board
+    # state 142). gd3 reads across a two-column scan as it reads across a
+    # born one; until 97c8457 `glyphdrill4-order --columns` refused every scan
+    # (exit 3), now it takes them under the same contract: only the order of
+    # `lines` changes. Board US6100897A p18 (line numbers in the gutter):
+    # letter errors against MathPix 2,215 -> 145 of 3,712. An older pin still
+    # refuses a scan, which is the expected `kept`.
+    from . import gd4order as _g4
+    _st, _new, _msg = _g4.columns(target, pdf)
+    if _st == "moved":
+        from . import model_io as _mio
+        _mio._atomic_write(target, _new.decode("utf-8"))
+    if _st in ("kept", "kept-unexpected", "failed"):
+        sys.stderr.write(("WARNING " if _st != "kept" else "") + _msg + "\n")
+    sc.set_evidence("gd4_order", {"state": _st, "note": _msg})
+    if _st in ("moved", "kept", "kept-unexpected", "failed"):
+        out.append("  " + _msg + ".")
 
     sc.set_evidence("glyphscan_lines", n_lines)
     sc.set_evidence("glyphscan_dictionary", bool(refs))
