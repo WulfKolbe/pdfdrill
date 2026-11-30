@@ -141,7 +141,9 @@ def _flatten(t):
                 out.append((d, i + m.start(1)))
             i += m.end(); continue
         if c == "\\":
-            m = re.match(r"\\([A-Za-z]+)\*?|\\(.)", t[i:])
+            m = re.match(r"\\([A-Za-z]+)\*?|\\(.)", t[i:], re.S)
+            if m is None:                    # a lone backslash at the end: no character, no command
+                i += 1; continue
             name = m.group(1) or m.group(2)
             j = i + m.end()
             if name in _CHARCMD:
@@ -282,12 +284,45 @@ def strip_label_where(latex):
 
 
 
-def pdflatex(tex_path):
+class CompileTimeout(RuntimeError):
+    """pdflatex ran past its wall-clock limit and was killed."""
+
+
+def pdflatex(tex_path, timeout=60):
+    """(rc, log). A run past `timeout` seconds is killed and raises
+    CompileTimeout: T-0179's ser7 batch-0410 ran 60 min on one row's
+    unbalanced `\\mathrm{... \\}` before it was stopped by hand."""
     d, f = os.path.split(tex_path)
-    subprocess.run(["pdflatex", "-interaction=nonstopmode", f], cwd=d,
-                   capture_output=True, timeout=1800)
+    try:
+        subprocess.run(["pdflatex", "-interaction=nonstopmode", f], cwd=d, stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise CompileTimeout("%s: pdflatex killed after %d s" % (f, timeout))
     rc = 0 if os.path.isfile(tex_path[:-4] + ".pdf") else 1
-    return rc, open(tex_path[:-4] + ".log", errors="replace").read()
+    try:
+        log = open(tex_path[:-4] + ".log", errors="replace").read()
+    except FileNotFoundError:
+        log = ""
+    return rc, log
+
+
+def balanced(body):
+    """Braces balance, `\\{` and `\\}` not counted, and never close below 0.
+    An unbalanced body makes TeX read past its row (a runaway argument), and
+    the error is then reported at the end of the file, against another row."""
+    depth, i = 0, 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\":
+            i += 2; continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+        i += 1
+    return depth == 0
 
 
 def _marks(log):
@@ -327,42 +362,90 @@ def render(rows, stem, src):
         if err or not (body or "").strip():
             status.append(("no_reading", err or "empty"))
             bodies.append(None)
+        elif not balanced(body):
+            status.append(("not_compiled", "unbalanced braces"))
+            bodies.append(None)
         else:
             status.append(("ok", ""))
             bodies.append(body.replace("\n", " "))
+    try:
+        log = _render_batch(rows, stem, status, bodies)
+    except (CompileTimeout, RuntimeError) as e:
+        log = _render_rows(rows, stem, status, bodies, str(e))
+    for n, why in missing(log).items():
+        if n is not None and status[n - 1][0] == "ok":
+            status[n - 1] = ("missing_glyph", why)
+    return status
+
+
+def _write_tex(rows, stem, bodies):
+    with open(stem + ".tex", "w") as fh:
+        fh.write(RENDER_PREAMBLE)
+        for n, (r, b) in enumerate(zip(rows, bodies), 1):
+            if b is None:
+                inner = r"\patblank"
+            elif r["display_type"] == "block":
+                inner = "$\\displaystyle " + b + "$"
+            else:
+                inner = "$" + b + "$"
+            if r.get("face") == "courier":
+                inner = "\\patcourier" + inner
+            fh.write("%% row %d %s\n\\message{PATROW %d}\\begin{patrow}%s\\end{patrow}\n"
+                     % (n, r["img_name"], n, inner))
+        fh.write("\\end{document}\n")
+
+
+def _render_rows(rows, stem, status, bodies, why):
+    """The fallback: each `ok` row compiled alone, 10 s each; a row that
+    fails, or runs out of time, is not_compiled. Then the batch once more,
+    with only the rows that compiled alone."""
+    one = stem + "-row"
+    for n, b in enumerate(bodies, 1):
+        if b is None:
+            continue
+        keep = [None] * len(bodies); keep[n - 1] = b
+        try:
+            if os.path.exists(one + ".pdf"):
+                os.remove(one + ".pdf")
+            _write_tex(rows, one, keep)
+            rc, log = pdflatex(one + ".tex", timeout=10)
+            err = errors(log)
+            if rc != 0 or err:
+                status[n - 1] = ("not_compiled", (list(err.values()) or ["no output"])[0])
+                bodies[n - 1] = None
+        except CompileTimeout:
+            status[n - 1] = ("not_compiled", "timeout 10 s alone")
+            bodies[n - 1] = None
+    for e in (".tex", ".pdf", ".log", ".aux"):
+        try:
+            os.remove(one + e)
+        except FileNotFoundError:
+            pass
+    if os.path.exists(stem + ".pdf"):
+        os.remove(stem + ".pdf")
+    _write_tex(rows, stem, bodies)
+    rc, log = pdflatex(stem + ".tex", timeout=120)
+    if rc != 0:
+        raise RuntimeError("%s: the batch fails even with the rows that compile alone (after: %s)" % (stem, why))
+    return log
+
+
+def _render_batch(rows, stem, status, bodies):
     for attempt in range(1, 22):
         if os.path.exists(stem + ".pdf"):
             os.remove(stem + ".pdf")
-        with open(stem + ".tex", "w") as fh:
-            fh.write(RENDER_PREAMBLE)
-            for n, (r, b) in enumerate(zip(rows, bodies), 1):
-                if b is None:
-                    inner = r"\patblank"
-                elif r["display_type"] == "block":
-                    inner = "$\\displaystyle " + b + "$"
-                else:
-                    inner = "$" + b + "$"
-                if r.get("face") == "courier":
-                    inner = "\\patcourier" + inner
-                fh.write("%% row %d %s\n\\message{PATROW %d}\\begin{patrow}%s\\end{patrow}\n"
-                         % (n, r["img_name"], n, inner))
-            fh.write("\\end{document}\n")
-        rc, log = pdflatex(stem + ".tex")
+        _write_tex(rows, stem, bodies)
+        rc, log = pdflatex(stem + ".tex", timeout=60)
         errs = errors(log)
         if rc == 0 and not errs:
-            break
+            return log
         bad = [n for n in errs if n is not None and bodies[n - 1] is not None]
         if not bad:
             raise RuntimeError("%s: error not attributable to a row: %s" % (stem, errs))
         for n in bad:
             status[n - 1] = ("not_compiled", errs[n])
             bodies[n - 1] = None
-    else:
-        raise RuntimeError("%s: still failing after 21 compiles" % stem)
-    for n, why in missing(log).items():
-        if n is not None and status[n - 1][0] == "ok":
-            status[n - 1] = ("missing_glyph", why)
-    return status
+    raise RuntimeError("%s: still failing after 21 compiles" % stem)
 
 
 # ---- the face of an image: Times or Courier --------------------------------
@@ -675,7 +758,7 @@ def images_clean(rows, d):
     lines.append("\\end{document}\n")
     with open(os.path.join(d, "images-clean.tex"), "w") as fh:
         fh.write("".join(lines))
-    rc, log = pdflatex(os.path.join(d, "images-clean.tex"))
+    rc, log = pdflatex(os.path.join(d, "images-clean.tex"), timeout=600)
     if rc != 0 or errors(log):
         raise RuntimeError("images-clean %s: %s" % (d, errors(log)))
 
@@ -723,15 +806,16 @@ def gd3_label_boxes(gd3, tif, work):
         fh.write(img2pdf.convert(tif, first_frame_only=True))
     try:
         pgm = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pgmraw", "-r400",
-                              "-dUseCropBox", "-sOutputFile=-", pdf], capture_output=True, check=True).stdout
+                              "-dUseCropBox", "-sOutputFile=-", pdf], capture_output=True, check=True,
+                             timeout=60).stdout
     finally:
         os.remove(pdf)
     ad = subprocess.run([os.path.join(gd3, "build", "gd3-adapter"), "--pgm", "1"], input=pgm,
-                        capture_output=True, check=True).stdout
+                        capture_output=True, check=True, timeout=60).stdout
     W, H = struct.unpack_from("<II", ad, 8)
     js = subprocess.run([os.path.join(gd3, "build", "gd3-bands"), "--equations-jsonl", "--equation-boxes",
                          "0,0,%d,%d" % (W, H), "--despeckle", "--stack-merge", "--labels-keep"],
-                        input=ad, capture_output=True, check=True).stdout.decode("utf-8", "replace")
+                        input=ad, capture_output=True, check=True, timeout=60).stdout.decode("utf-8", "replace")
     recs = [json.loads(l) for l in js.splitlines() if l.strip()]
     if not recs:
         return []
@@ -756,7 +840,11 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
     """Per row: whether the MathML carries the label; if not, the pix2text
     reading without it and the image's label boxes."""
     for r in rows:
-        r["mathml_label"] = strip_label(r["latex_cleaned"])[1]
+        try:
+            r["mathml_label"] = strip_label(r["latex_cleaned"])[1]
+        except Exception as e:                               # noqa: BLE001
+            # a malformed reading gives a status, never a stopped batch
+            r["mathml_label"], r["label_source"] = None, "label search failed: %s" % type(e).__name__
         r["p2t_label"] = None
         r["label_boxes"] = []
         with Image.open(os.path.join(PATENTME, r["image_link"])) as im:
@@ -766,7 +854,11 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
             continue                       # the label is the formula's own text
         where = []
         if r.get("p2t_ok") == "1" and r.get("p2t_latex"):
-            body, lab, places = strip_label_where(r["p2t_latex"])
+            try:
+                body, lab, places = strip_label_where(r["p2t_latex"])
+            except Exception as e:                           # noqa: BLE001
+                body, lab, places = r["p2t_latex"], None, []
+                r["label_source"] = "p2t label search failed: %s" % type(e).__name__
             if lab:
                 r["p2t_body"], r["p2t_label"] = body, lab
                 texts = lab.split(" | ")
@@ -778,7 +870,11 @@ def labels_for(rows, label_boxes, exclude, gd3=None, work=None):
         elif r["img_name"] in label_boxes or not gd3:
             given = list(label_boxes.get(r["img_name"], []))
         else:
-            given = gd3_label_boxes(gd3, path, work)
+            try:
+                given = gd3_label_boxes(gd3, path, work)
+            except Exception as e:                           # noqa: BLE001
+                given = []
+                r["label_source"] = "gd3 failed: %s" % (str(e)[:80] or type(e).__name__)
         # G1 (the owner's rule, applied to a box): a box whose own reading,
         # label words taken out, is text the MathML holds is the formula's,
         # not a label -- `T=m\times B Formula (1)` read as one label box,
@@ -877,7 +973,7 @@ def table(rows, status, d, batch):
     lines.append("\\end{longtable}\n\\end{document}\n")
     with open(os.path.join(d, "table.tex"), "w") as fh:
         fh.write("".join(lines))
-    rc, log = pdflatex(os.path.join(d, "table.tex"))
+    rc, log = pdflatex(os.path.join(d, "table.tex"), timeout=600)
     if rc != 0 or errors(log):
         raise RuntimeError("table %s: %s" % (d, errors(log)))
 
