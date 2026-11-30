@@ -133,6 +133,10 @@ def _eqlist_reading(r, s):
     is the label: taken out (it is not allowed inline) and kept in
     <src>_label, as T-0179 keeps the pix2text label."""
     t = r.get(s + "_latex") or ""
+    # a reader that writes inline maths as `\\( .. \\)` (pdf2mmd3's C route,
+    # T-0181: 140 of its displays "Bad math environment delimiter") is set
+    # like one that writes `$ .. $`: the line rule below then sees a line
+    t = re.sub(r"\\\(\s?(.*?)\s?\\\)", lambda m: "$" + m.group(1) + "$", t, flags=re.S)
     tags = _TAG.findall(t)
     if tags:
         r[s + "_label"] = " | ".join(tags)

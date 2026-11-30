@@ -79,6 +79,11 @@ def lines_text(S, page, box):
             if not (ln.get("children_ids") or ln.get("type") in S.NOT_TAKEN)
             and isinstance(ln.get("region"), dict) and S.overlap_ok(ln["region"], box)
             and (ln.get("text") or "").strip()]
+    # inline maths written `\\( .. \\)` (pdf2mmd3's C route) counts as `$ .. $`
+    took = [dict(ln, text=re.sub(r"\\\(\s?(.*?)\s?\\\)", lambda m: "$" + m.group(1) + "$",
+                                ln["text"], flags=re.S)) for ln in took]
+    if len(took) == 1:
+        return S.strip_outer(took[0]["text"]), note
     if len(took) < 2:
         return text, note
     if not any(_has_line_dollar(S.strip_outer(ln["text"])) for ln in took):
