@@ -2264,9 +2264,15 @@ def _followed_row(k: int, idx: list, at_stream: dict, groups: list,
             or any(x is p for x in groups[dest])):
         return dest
     to = next((j for j, gg in enumerate(groups) for x in gg if x is p), None)
+    # A STAGGERED INDEX: `\Gamma^a{}_{i_1 i_2}` sets the subscript after the
+    # superscript, not under it, so the run begins where `p` ends and the base
+    # ends where `p` begins (0903.2087 p8, T-0181 born-0009: the second row's
+    # three such subscripts stood as a line of their own under it).
+    staggered = abs(p.rect[2] - r0.rect[0]) <= 0.3 * span_pt
     if to is not None and any(
             x.size >= r0.size / 0.75
-            and abs(x.rect[2] - r0.rect[0]) <= 0.3 * span_pt
+            and (abs(x.rect[2] - r0.rect[0]) <= 0.3 * span_pt
+                 or (staggered and abs(x.rect[2] - p.rect[0]) <= 0.3 * span_pt))
             for x in groups[to]):
         return to
     return dest

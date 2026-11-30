@@ -86,3 +86,26 @@ def test_a_predecessor_level_with_the_run_is_not_followed():
     groups, idx, at = _streams()
     at[1203] = groups[0][1] = _g(208.2, 211.8, 208.5, 7.0, 1203)
     assert dm._followed_row(1, idx, at, groups, 1, 10.0) == 1
+
+
+def test_a_staggered_subscript_follows_its_superscript_to_the_base_row():
+    # 0903.2087 p8 (T-0181 born-0009): `\Gamma^a{}_{i_1 i_2}` sets the
+    # subscript AFTER the superscript, so the run begins where `a` ends and
+    # the base ends where `a` begins
+    G = _g(300.0, 307.0, 210.9, 10.0, 400)
+    a = _g(307.2, 311.0, 215.0, 7.0, 401)
+    i = _g(311.2, 313.5, 208.2, 7.0, 402)
+    groups = [[G, a], [], [i]]
+    idx = sorted([(400, 0), (401, 1), (402, 2)])
+    at = {400: G, 401: a, 402: i}
+    assert dm._followed_row(1, idx, at, groups, 1, 10.0) == 0
+
+
+def test_a_run_far_right_of_the_superscript_is_not_staggered():
+    G = _g(300.0, 307.0, 210.9, 10.0, 400)
+    a = _g(307.2, 311.0, 215.0, 7.0, 401)
+    i = _g(320.0, 322.5, 208.2, 7.0, 402)
+    groups = [[G, a], [], [i]]
+    idx = sorted([(400, 0), (401, 1), (402, 2)])
+    at = {400: G, 401: a, 402: i}
+    assert dm._followed_row(1, idx, at, groups, 1, 10.0) == 1
