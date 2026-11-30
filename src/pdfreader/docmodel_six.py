@@ -4262,6 +4262,12 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
         return edges.get(k - 12, 0) + edges.get(k, 0) + edges.get(k + 12, 0)
     strongest = max(_nb(k) for k in edges)
     strong = [k for k in edges if _nb(k) >= max(3, 0.2 * strongest)]
+    if not strong:
+        # NO BIN HOLDS 3 ROWS WITH ITS NEIGHBOURS: no column to find, the page
+        # reads as one. The owner's lawrence05a.pdf (34 pages, Ghostscript 8.0)
+        # stopped every glyphlines run here with `min() iterable argument is
+        # empty` (glyphdrill4-72).
+        return None
     first = min(strong)
     ordered = sorted(((k, n) for k, n in edges.items() if k > first),
                      key=lambda kv: kv[0])
