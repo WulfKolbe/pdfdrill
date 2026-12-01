@@ -1429,6 +1429,23 @@ def project(family: str, glyphname: str | None,
         # nothing does.
         cmd = _ESINT_CID.get(cid)
         return (TexToken(cmd, "bigop", "esint", "corpus") if cmd else UNKNOWN)
+    # THE ADOBE SYMBOL FONT NAMES ITS GLYPHS BY THE STANDARD LIST. URW's
+    # clone `StandardSymL` (and its `-Slant_167`) is what mathptmx and
+    # Ghostscript set Greek and `\infty` in; `family_of` calls it text, and
+    # `infinity` answered UNKNOWN, so held-out lib:5ff8fa17ee85 p6's every
+    # `e_\infty` stopped its display's structure and the line read flat
+    # (`I\infty a`; state 146, 0.2495). The name is a character; the
+    # character is a token.
+    if glyphname and fontname and _ADOBE_SYMBOL.search(fontname):
+        ch = agl_char(glyphname)
+        lt = greek_latex(glyphname) or (unicode_latex("uni%04X" % ord(ch)) if ch else None)
+        if lt:
+            return TexToken(lt, "atom", None, "symbol-font")
+    # LATEXSYM'S TRIANGLES. lasy slots 1-4 are `\lhd \unlhd \rhd \unrhd`
+    # (latexsym.sty), named `a1`..`a4` in the Type 1 font: the `I^\rhd` of
+    # lib:5ff8fa17ee85 p6 read `I\ufffd`.
+    if glyphname in _LASY_SLOT and fontname and _LASY_FONT.search(fontname):
+        return TexToken(_LASY_SLOT[glyphname], "atom", "latexsym", "corpus")
     # A MATHABX GLYPH IS ITS CODE, NOT ITS NAME. `TeX-matha12` reports
     # StandardEncoding names for what it draws (`names_untrusted`), and
     # `mathabx_name` was asked only when there was NO name, so on
@@ -1653,6 +1670,9 @@ _SYMBOL_PUA = {
 #: because that is the only thing distinguishing these slots from any other
 #: font's internal numbering. A subset prefix (`ABCDEE+Symbol`) is still Symbol.
 _SYMBOL_FONT = re.compile(r"(?:^|\+)Symbol(?:MT|PS)?\b", re.I)
+_ADOBE_SYMBOL = re.compile(r"(?:^|\+)(?:Symbol(?:MT|PS)?|StandardSymL)\b", re.I)
+_LASY_FONT = re.compile(r"(?:^|\+)lasy[b]?\d*$", re.I)
+_LASY_SLOT = {"a1": r"\lhd", "a2": r"\unlhd", "a3": r"\rhd", "a4": r"\unrhd"}
 
 
 def symbol_pua_latex(glyphname: str, fontname: "str | None") -> "str | None":

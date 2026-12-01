@@ -2921,7 +2921,187 @@ def _modal_leading(page: PageNode) -> float:
     return max(set(rounded), key=rounded.count)
 
 
+def _page_rule_bands(page: PageNode) -> list:
+    """T-0182 -- the bands of the page's OWN horizontal rules that a table
+    draws: rules sharing an x-extent (to 6 pt), at least two, chained in y.
+
+    From `page.page_rules`, every rule the page draws, not the rules a text
+    line kept: on the 34 judged table pages of the three sets, line rules
+    found 0 of MathPix's 48 tables, page rules 21 (inkdrill's raster route
+    24, the two together 32). Returned as (x0, y0, x1, y1, n_rules), PDF
+    points, y up.
+    """
+    rules = getattr(page, "page_rules", None) or []
+    pw = page.rect[2] - page.rect[0]
+    ph = page.rect[3] - page.rect[1]
+    hz = [r for r in rules
+          if (r[2] - r[0]) > 3 * max(r[3] - r[1], 0.1) and (r[2] - r[0]) > 0.08 * pw]
+    groups: dict = {}
+    for r in hz:
+        groups.setdefault((round(r[0] / 6.0), round(r[2] / 6.0)), []).append(r)
+    out = []
+    for rs in groups.values():
+        if len(rs) < 2:
+            continue
+        rs.sort(key=lambda r: -r[3])
+        cur = [rs[0]]
+        for r in rs[1:] + [None]:
+            if r is not None and cur[-1][1] - r[3] < 0.25 * ph:
+                cur.append(r)
+                continue
+            if len(cur) >= 2:
+                out.append((min(x[0] for x in cur), min(x[1] for x in cur),
+                            max(x[2] for x in cur), max(x[3] for x in cur), len(cur)))
+            cur = [r] if r is not None else []
+    # ONE TABLE CUT AT ITS COLUMN RULES: a grid whose horizontal rules stop at
+    # each vertical one yields side-by-side bands with the same top and
+    # bottom (lib:912a9f170ecc p1, two bands 41 pt apart for MathPix's one
+    # table).
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(out)):
+            for j in range(i + 1, len(out)):
+                a, b = out[i], out[j]
+                if (abs(a[1] - b[1]) <= 2.0 and abs(a[3] - b[3]) <= 2.0
+                        and max(a[0], b[0]) - min(a[2], b[2]) <= 0.1 * pw):
+                    out[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
+                              max(a[3], b[3]), a[4] + b[4])
+                    del out[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return out
+
+
+def _uncaptioned_tables(page: PageNode, taken: list) -> list:
+    """T-0182 -- a ruled band holding rows is a table, caption or not.
+
+    The caption rule above (`table_regions`) refuses a rule cluster with no
+    caption, and the rules it reads are the ones a line kept; together they
+    found none of MathPix's 48 tables on the judged pages. A band of the
+    page's own rules is a table here when at least TWO text lines sit wholly
+    inside it -- one rule pair around one line is a framed note or a
+    signature line, not rows.
+    """
+    caps = [(i, ln, c) for i, ln in enumerate(page.lines)
+            if ln.glyphs and (c := _caption_of(ln)) and c["label"] == "table"]
+    lead = _modal_leading(page) or 12.0
+    out = []
+    for x0, y0, x1, y1, n in sorted(_page_rule_bands(page), key=lambda b: -b[3]):
+        # TWO RULES WITH NOTHING BETWEEN THEM ARE A BOX, not a table: the top
+        # and bottom edge of a framed algorithm or boxed display
+        # (lib:c57ac038ae5f p293, both pages). A table draws a rule under its
+        # head as well, whole or cut at its column rules (lib:091ad0a64004
+        # p129, four pieces).
+        if n < 3 and not any(
+                r[2] - r[0] > 3 * max(r[3] - r[1], 0.1) and r[2] - r[0] > 6.0
+                and y0 + 1.0 < r[1] and r[3] < y1 - 1.0
+                and x0 - 2.0 <= r[0] and r[2] <= x1 + 2.0
+                for r in (getattr(page, "page_rules", None) or [])):
+            continue
+        if any(min(x1, t[2]) - max(x0, t[0]) > 0 and min(y1, t[3]) - max(y0, t[1]) > 0
+               for t in taken + [o["rect"] for o in out]):
+            continue
+        # a band inside a figure is the figure's frame or axes (2312.11532
+        # p7's three charts), not a table
+        if any(d[0] - 2 <= x0 and x1 <= d[2] + 2 and d[1] - 2 <= y0 and y1 <= d[3] + 2
+               for d in (page.diagrams or [])):
+            continue
+        # A line MOSTLY inside the band is a row: the line reader merges a
+        # row with what stands beside it (lib:5fd87021b5be p166's first row
+        # carries the `6.6.` of the theorem before it), and a line two
+        # leadings tall is two rows it merged (lib:8ca48a6a4709 p130).
+        inner = [i for i, ln in enumerate(page.lines)
+                 if ln.glyphs and ln.rect[1] >= y0 - 2.0 and ln.rect[3] <= y1 + 2.0
+                 and min(ln.rect[2], x1 + 6.0) - max(ln.rect[0], x0 - 6.0)
+                 >= 0.6 * (ln.rect[2] - ln.rect[0])]
+        rows = sum(2 if page.lines[i].rect[3] - page.lines[i].rect[1] > 1.6 * lead else 1
+                   for i in inner)
+        if rows < 2:
+            continue
+        cap = None
+        for ci, cln, c in caps:
+            if (min(cln.rect[2], x1) - max(cln.rect[0], x0) > 0.4 * (x1 - x0)
+                    and (0 <= cln.rect[1] - y1 <= 3 * lead or 0 <= y0 - cln.rect[3] <= 3 * lead)):
+                cap = (ci, c)
+                break
+        # NO CAPTION, THEN COLUMNS: a ruled band with no table caption is a
+        # table only where its rows stand in columns. An algorithm box, a
+        # code listing, a title between two rules, a slide head or a plot's
+        # frame is one column of text.
+        if cap is None and not _column_gutter(page, inner, x0, x1):
+            continue
+        out.append({"rect": (x0, y0, x1, y1), "rules": [], "lines": inner,
+                    "caption_index": cap[0] if cap else None,
+                    "caption": cap[1] if cap else None})
+    return out
+
+
+def _column_gutter(page: PageNode, inner: list, x0: float, x1: float) -> bool:
+    """T-0182 -- do these rows stand in columns? True when a vertical strip
+    at least one em wide runs through the band with at most a fifth of the
+    rows inking it (a spanning head may cross it) and at least two rows ink
+    both sides of it. Glyphs, not lines: the line reader joins a row's
+    cells into one line."""
+    rows = []
+    texts = []
+    sizes = []
+    for i in inner:
+        gs = [g for g in page.lines[i].glyphs if (g.text or "").strip()]
+        if gs:
+            rows.append([(g.rect[0], g.rect[2]) for g in gs])
+            texts.append([((g.rect[0] + g.rect[2]) / 2, g.text) for g in gs])
+            sizes.extend(g.size for g in gs if g.size)
+    if len(rows) < 2 or not sizes:
+        return False
+    em = sorted(sizes)[len(sizes) // 2]
+    lo = int(min(a for r in rows for a, _ in r))
+    hi = int(max(b for r in rows for _, b in r)) + 1
+    if hi - lo < 3 * em:
+        return False
+    occ = []
+    for x in range(lo, hi):
+        occ.append(sum(1 for r in rows if any(a <= x + 0.5 <= b for a, b in r)))
+    allow = len(rows) // 5
+    x = 0
+    n = len(occ)
+    while x < n:
+        if occ[x] > allow:
+            x += 1
+            continue
+        y = x
+        while y < n and occ[y] <= allow:
+            y += 1
+        if y - x >= em:
+            gl, gr = lo + x, lo + y
+            both = sum(1 for r in rows if any(b <= gl + 0.5 for _, b in r)
+                       and any(a >= gr - 0.5 for a, _ in r))
+            # a left column of bare integers is an algorithm's or a
+            # listing's line numbering (lib:8bf5276a308c p9), not a column
+            left = ["".join(t for c, t in tx if c < gl).strip().rstrip(":.")
+                    for tx in texts]
+            numbering = all(not w or w.isdigit() for w in left)
+            if both >= 2 and not numbering:
+                return True
+        x = y
+    return False
+
+
 def table_regions(page: PageNode) -> list:
+    """The page's tables: the captioned ones (below), then the ruled bands
+    no caption names (T-0182). A captioned region narrower than a tenth of
+    the page is a cluster of VERTICAL rules read as a table -- on
+    lib:cf848287cc59 p282 two strips 11 pt wide beside the real table -- and
+    gives way to the page's ruled band."""
+    pw = page.rect[2] - page.rect[0]
+    out = [t for t in _captioned_table_regions(page)
+           if t["rect"][2] - t["rect"][0] >= 0.1 * pw]
+    return out + _uncaptioned_tables(page, [t["rect"] for t in out])
+
+
+def _captioned_table_regions(page: PageNode) -> list:
     """The tables on this page: each a rectangle, its rules, and its caption.
 
     THE CAPTION IS THE ANCHOR, because the rules alone cannot say where one

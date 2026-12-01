@@ -1969,6 +1969,12 @@ class PageNode:
     #: on the font, and the only one that separates a listing from the
     #: caption above it. `listings.frames` assembles them from the rules.
     frames: list = field(default_factory=list)
+    #: T-0182 -- the page's drawn rules, as rectangles (a filled bar, a
+    #: stroked line, each edge of a drawn rectangle), BEFORE any is assigned
+    #: to a line or a figure. `table_regions` reads a table's box from them:
+    #: on the 34 judged table pages the rules a line kept found 0 of
+    #: MathPix's 48 tables, and the page's own rules 21.
+    page_rules: list = field(default_factory=list)
     #: Where the second text column starts, as `_column_edge` measured it
     #: for the row grouper; None on a one-column page.
     column_edge: "float | None" = None
@@ -1980,6 +1986,31 @@ class PageNode:
 
 
 # ------------------------------------------------------------------ U2 / U3
+def _is_grid_rule(r, rules) -> bool:
+    """A table grid's rule: vertical, or horizontal with both ends on a
+    vertical rule of the same set (to 1.5 pt). See the `is_math` of the
+    line builder."""
+    x0, y0, x1, y1 = r.rect
+    if (y1 - y0) > 3 * max(x1 - x0, 0.1):
+        return True
+    verts = [v.rect for v in rules
+             if (v.rect[3] - v.rect[1]) > 3 * max(v.rect[2] - v.rect[0], 0.1)
+             and v.rect[1] - 1.5 <= (y0 + y1) / 2 <= v.rect[3] + 1.5]
+    return (any(v[0] - 1.5 <= x0 <= v[2] + 1.5 for v in verts)
+            and any(v[0] - 1.5 <= x1 <= v[2] + 1.5 for v in verts))
+
+
+def _edges_as_rules(r: Rect) -> list[Rect]:
+    """A drawn object's rules: itself when it is thin, else its top and bottom
+    edges -- a grid table drawn as one rectangle per cell (or one frame) has
+    its rows' rules only as those edges (T-0182)."""
+    x0, y0, x1, y1 = r
+    w, h = x1 - x0, y1 - y0
+    if h <= 2.0 or w <= 2.0:
+        return [r]
+    return [(x0, y1 - 0.4, x1, y1), (x0, y0, x1, y0 + 0.4)]
+
+
 def _walk(obj, out: list) -> None:
     # LTImage is included because a TeX rule does not always arrive as a path.
     # Measured on a dvips-derived PDF: every `\hrule` -- the bar of a
@@ -6491,6 +6522,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         glyphs: list[GlyphNode] = []
         rules: list[RuleNode] = []
         strokes: list[Rect] = []
+        _page_rules: list[Rect] = []
         fills: list[FillNode] = []
         invisible = 0
         _seen_box = _visible_box(_crop.get(pno), layout.bbox)
@@ -6640,6 +6672,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         (h <= 2.0 and w > 2.0) or (w <= 2.0 and h > 2.0)):
                     continue          # a real image, not a rule
                 strokes.append(o.bbox)
+                _page_rules.extend(_edges_as_rules(o.bbox))
                 if getattr(o, "fill", False):
                     col = to_rgb(getattr(o, "non_stroking_color", None))
                     if col is not None and col != (1.0, 1.0, 1.0):
@@ -6734,7 +6767,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         page = PageNode(
             page=pno, rect=(_box if _box else layout.bbox), diagrams=diagrams,
             links=links_by_page.get(pno, []),
-            fills=fills,
+            fills=fills, page_rules=_page_rules,
             invisible=bool(glyphs) and invisible == len(glyphs),
             reader=_reader, reader_fallback=_reader_fallback,
         )
@@ -7857,6 +7890,18 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 if (r.rect[0] >= gx0 - 6 and r.rect[2] <= gx1 + 6
                         and abs(mid - base) <= 0.8 * span_pt):
                     mine.append(r)
+            # A GRID'S RULES ARE NOT MATHS. A ruled table's column rules and
+            # the cell edges that run between them attach here as
+            # `separator` and `fraction`, and made every header row of
+            # heldout2 eiii_2011 p38 (Arial, a Word grid) a formula: its
+            # words went into `$...$` and the judge's S2 charged each as a
+            # maths letter in the wrong face (81 of the page's 143 findings).
+            # A vertical rule, and a horizontal one whose two ends meet
+            # vertical ones, are the grid: on a line with no maths glyph they
+            # are not the line's (they stay in `page_rules`, where the table
+            # is read from); any other rule still says maths.
+            if not any(g.is_math for g in group):
+                mine = [r for r in mine if not _is_grid_rule(r, mine)]
             is_math = any(g.is_math for g in group) or bool(mine)
             # 741 -- A MERGED BAND IS IN MERGE ORDER, WHICH IS NO ORDER.
             #
@@ -9075,7 +9120,7 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
                 # exception that made that false.
                 "text": "", "text_display": "", "children_ids": kids,
                 "caption_id": cap["id"] if cap else None,
-                "caption_number": t["caption"]["number"],
+                "caption_number": (t.get("caption") or {}).get("number"),
             })
         page_rec["lines"] = containers + recs
 
