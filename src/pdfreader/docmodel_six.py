@@ -9436,7 +9436,14 @@ def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> Non
                 continue
             ln = p.lines[i]
             words = _re.sub(r"\$[^$]*\$", "x", rec.get("text") or "").strip()
-            if rec.get("type") == "math":     # a maths label: its own glyphs
+            if rec.get("type") == "math":
+                # a maths LABEL is one set in a Unicode maths font (6e29's
+                # Cambria Math); a display of the classic TeX fonts inside a
+                # figure region stays a display (lib:265db6b0a169 p110's
+                # `(a)_n = \Gamma(a+n)/\Gamma(n)`)
+                if any((g.text or "").strip() and g.family not in ("unicode-math", "text", "text-cm")
+                       for g in ln.glyphs):
+                    continue
                 words = "".join(g.text or "" for g in ln.glyphs).strip()
             if _re.match(r"^\(?[a-z]\)\s", words):
                 continue
@@ -9462,9 +9469,11 @@ def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> Non
                 x1 = max(x1, ln.rect[2]); y1 = max(y1, ln.rect[3])
             did = f"{page_rec.get('image_id') or p.page}-dia{n}"
             for rec, _ in kids[n]:
-                if rec.get("type") == "math":
+                _txt = (rec.get("text") or "").strip()
+                if (rec.get("type") == "math" and _txt.startswith("\\[")
+                        and _txt.endswith("\\]") and "$" not in _txt):
                     # a label is set at its own size, inline, not as a display
-                    _t = _re.sub(r"^\s*\\\[\s*|\s*\\\]\s*$", "", rec.get("text") or "")
+                    _t = _re.sub(r"^\s*\\\[\s*|\s*\\\]\s*$", "", _txt)
                     rec["text"] = rec["text_display"] = "$%s$" % _t.strip()
                 rec["type"] = "diagram_info"
                 rec["parent_id"] = did
