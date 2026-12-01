@@ -71,12 +71,41 @@ def test_rows_of_one_array_read_row_by_row_take_the_c_routes_matrix(monkeypatch)
     assert n == 1 and [l["text"] for l in out["pages"][0]["lines"]] == [whole["text"]]
 
 
-def test_an_aligned_over_balanced_rows_is_not_taken(monkeypatch):
+def test_a_display_ours_read_as_two_rows_takes_the_c_reading(monkeypatch):
+    """T-0181 arm (a), measured on state 149's sets (board unchanged, held-out
+    8 better, 1 worse from a C parser fault): a C display over two or more
+    rows of ours is taken, fences balanced or not. (Before, an `aligned` over
+    balanced rows was refused: the born-0034/0113 losses of the old C pair.)"""
     rows = [_ln(1, r"$Z_{t} = 0.9Z_{t-1}$", 700, 100, 300, 30),
             _ln(2, r"$X_{tk} = \arctan(Z_{t}/k)$", 700, 140, 300, 30)]
     c = {"type": "math", "text": r"\[ \begin{aligned}Z\\X\end{aligned} \]",
          "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 80}}
     monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in rows]}]}
+    assert C.splice("x.pdf", data)[1] == 1
+
+
+def test_a_display_ours_read_flat_takes_the_c_reading(monkeypatch):
+    """held-out lib:8fb4c29480b2 p4: `\\theta\\ast n+12` for
+    `\\theta^{\\ast n+\\frac{1}{2}}`."""
+    flat = [_ln(1, r"\[ \theta\ast n+12 = \theta n \]", 700, 100, 300, 30)]
+    c = {"type": "math", "text": r"\[ \theta^{\ast n+\frac{1}{2}}=\theta^{n} \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 40}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in flat]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    assert n == 1 and out["pages"][0]["lines"][0]["text"] == c["text"]
+
+
+def test_a_display_ours_read_with_structure_stays_ours(monkeypatch):
+    mine = [_ln(1, r"\[ \theta^{n+1} = \frac{a}{b} \]", 700, 100, 300, 30)]
+    c = {"type": "math", "text": r"\[ \theta^{n+1}=\frac{a}{b} \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 40}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     assert C.splice("x.pdf", data)[1] == 0

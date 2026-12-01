@@ -166,6 +166,7 @@ _KEEP = {"page_info", "column", "footnote", "section_header", "title", "table",
 
 
 _ARRAY = re.compile(r"\\begin\{(?:[pbvVB]?matrix|cases|array)\}")
+_STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
 
 
 def _rows(lines, idx) -> int:
@@ -198,8 +199,12 @@ def splice(pdf: Path, data: dict) -> tuple:
     as often opens on the second line (`\\[ \\Bigr) . \\]` first), and a cases
     block's rows are typed text. So each C maths line whose fences balance
     takes the lines of ours that lie in its box (half their area or more),
-    whatever their type, when at least one of them has unbalanced fences:
-    ours did split that display, and the C route read it whole."""
+    whatever their type, when ours visibly failed that display: one of our
+    lines has unbalanced fences, or ours read it as two or more rows, or ours
+    read it flat (no script, no fraction) where the C route's reading has
+    structure. Measured on state 149's sets (T-0181, arm a): board unchanged,
+    held-out mean 0.0422 -> 0.0414, 8 pages better, 1 worse (a C parser
+    fault, P1). A display ours read with structure stays ours."""
     cfg = configured()
     if cfg is None:
         return data, 0, ""
@@ -231,7 +236,17 @@ def splice(pdf: Path, data: dict) -> tuple:
             # reads one array over two or more rows of ours. Only an array
             # environment: the C route's `aligned` was its own stacking in the
             # all-displays arm's losses (born-0034, born-0113).
-            if not split and not (_ARRAY.search(c.get("text") or "") and _rows(lines, mine) >= 2):
+            # ...OR A DISPLAY OURS SPLIT INTO ROWS, fences or not (held-out
+            # lib:8fb4c29480b2 p4: `\frac{\Delta t}{2}\partial_{tt}\theta = ..`
+            # came out as one line of numerators and one of `2 2 2`) ...
+            rows_split = _rows(lines, mine) >= 2
+            # ...OR A DISPLAY OURS READ FLAT: no script, no fraction, where the
+            # C route's reading of the same box has them (8fb4's
+            # `\theta\ast n+12` for `\theta^{\ast n+\frac{1}{2}}`).
+            flat = (all(not _STRUCT.search(lines[i].get("text") or "") for i in mine
+                        if _is_maths(lines[i]))
+                    and bool(_STRUCT.search(c.get("text") or "")))
+            if not split and not rows_split and not flat:
                 continue
             if who is None:
                 who = identity(cfg[:2])
