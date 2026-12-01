@@ -42,3 +42,26 @@ def test_column_rules_and_the_cell_edge_between_them_are_the_grid():
 def test_a_fraction_bar_is_not_the_grid():
     bar = _R((100.0, 500.0, 130.0, 500.4))
     assert not dm._is_grid_rule(bar, [bar, _R((200.0, 490.0, 200.6, 510.0))])
+
+
+st = pytest.importorskip("pdfreader.structure")
+
+
+def _op(x, base, size=10.0, ch="+", latex="+"):
+    return dm.GlyphNode(id="o%s" % x, page=1, rect=(x, base - 2, x + 5, base + 6), text=ch, cid=0,
+                        glyphname="plus", fontname="X+Symbol", family="text", size=size,
+                        tex=dm.TexToken(latex, "atom", None, "corpus"), matrix=(size, 0, 0, size, x, base))
+
+
+def test_an_operator_on_the_baseline_beside_a_big_paren_is_not_a_bare_script():
+    """lib:4333fb33b38b p51: a 12.9 pt parenthesis made the line size so large
+    that `+` on the same baseline read `{}^{+}`."""
+    g = _op(94.0, 328.7)
+    sp = dm.Span(id="s", kind="math", rect=g.rect, glyphs=[g], line_size=12.9, line_size_plain=10.0)
+    assert st.span_to_tex(sp) == "+"
+
+
+def test_a_raised_marker_still_has_an_empty_base():
+    g = _op(94.0, 332.5, size=7.0)
+    sp = dm.Span(id="s", kind="math", rect=g.rect, glyphs=[g], line_size=10.0, line_size_plain=10.0)
+    assert st.span_to_tex(sp) == "{}^{+}"

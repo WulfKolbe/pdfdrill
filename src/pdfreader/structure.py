@@ -2259,6 +2259,13 @@ def span_to_tex(span) -> str | None:
     size = getattr(span, "line_size", 0.0) or 0.0
     if size > 0 and len(span.glyphs) <= 4:
         base = min(g.baseline for g in span.glyphs)
+        # ...against the line's TYPE, not its brackets: lib:4333fb33b38b
+        # p51's `V \cong (u + S \cdot v)` stands beside a 12.9 pt
+        # parenthesis, and measured against that every 10 pt operator read
+        # as a marker, `{}^{+}` `{}^{\cdot}` `{}^{\cong}`. (Asking for a
+        # raise above the line's median baseline instead lost real markers:
+        # lib:23d55c36a863 p190's `{}^{8.6}`.)
+        size = getattr(span, "line_size_plain", 0.0) or size
         if (all(g.size <= 0.85 * size for g in span.glyphs)
                 and base >= span.rect[1] - 0.01
                 and all(g.baseline >= base - 0.01 for g in span.glyphs)):

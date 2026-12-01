@@ -52,6 +52,10 @@ from pdfreader.texmap import (TexToken, family_of, greek_latex, is_drawing, spac
 # machinery for output nobody reads -- measured at 3.1M calls on one page.
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
+#: Brackets a display sets large: a line's size taken without them (see
+#: `Span.line_size_plain`).
+_DELIM_CHARS = frozenset("()[]{}|\u27e8\u27e9\u2016\uf8ee\uf8ef\uf8f0\uf8f9\uf8fa\uf8fb")
+
 MATH_FAMILIES = frozenset(
     # `doublestroke` belongs here for the same reason `fraktur` and `script`
     # do: it is a MATHS font, every glyph of which is the double-struck form
@@ -599,6 +603,7 @@ class Span:
     glyphs: list[GlyphNode] = field(default_factory=list)
     rules: list[RuleNode] = field(default_factory=list)
     line_size: float = 0.0       # dominant type size of the containing line
+    line_size_plain: float = 0.0  # the line's largest glyph that is not a delimiter (0: unknown)
     ocr: bool = False            # the line is an OCR layer's (see LineNode.ocr)
     word_gap: float = 0.0        # word-space width, measured on the whole line
 
@@ -1683,6 +1688,10 @@ def _spans_of(line: "LineNode") -> list[Span]:
         runs = [r for r in runs if r]
 
     dominant = max(g.size for g in line.glyphs)
+    _plain = [g.size for g in line.glyphs
+              if (g.text or "").strip() and (g.text or "").strip() not in _DELIM_CHARS
+              and getattr(g.tex, "kind", None) not in ("delimiter", "fragment")]
+    line_size_plain = max(_plain) if _plain else 0.0
     for n, run in enumerate(runs):
         rect = (min(g.rect[0] for g in run), min(g.rect[1] for g in run),
                 max(g.rect[2] for g in run), max(g.rect[3] for g in run))
@@ -1754,7 +1763,7 @@ def _spans_of(line: "LineNode") -> list[Span]:
             mine = []
         out.append(Span(id=f"{line.id}s{n}", kind=kind, rect=rect,
                         glyphs=run, rules=mine, line_size=dominant,
-                        word_gap=wg))
+                        line_size_plain=line_size_plain, word_gap=wg))
     return _join_close_maths(_prose_is_not_maths(out))
 
 
