@@ -323,7 +323,8 @@ def splice(pdf: Path, data: dict) -> tuple:
             # `v\in\prod V` for `\prod_{v\in V(\Gamma)}`)
             more_limits = (len(_OPLIM.findall(c.get("text") or ""))
                            > sum(len(_OPLIM.findall(lines[i].get("text") or "")) for i in mine))
-            if (not split and not rows_split and not flat and not unsized and not more_fracs):
+            if (not split and not rows_split and not flat and not unsized and not more_fracs
+                    and not more_limits):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`

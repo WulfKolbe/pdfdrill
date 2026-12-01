@@ -199,3 +199,16 @@ def test_a_stale_line_inside_the_taken_box_goes_with_it(monkeypatch):
     data = {"pages": [{"page": 1, "lines": [dict(disp), dict(stale)]}]}
     assert C.splice("x.pdf", data)[1] == 1
     assert [l["type"] for l in data["pages"][0]["lines"]] == ["math"]
+
+
+def test_limits_ours_lost_on_a_big_operator_take_the_c_reading(monkeypatch):
+    """heldout2 lib:7d0e122ab412 p391: ours `Q(v) =^{n} \\sigma_{k}..`, the C
+    route `Q(v)=\\sum_{k=1}^{n}\\sigma_{k}..` (trigger 6)."""
+    mine = [_ln(1, r"\[ Q(v) =^{n} \sigma_{k} v_{k}^{2} = v_{1}^{2} + v_{p}^{2} . \]", 601, 2119, 864, 103)]
+    c = {"type": "math", "text": r"\[ Q(v)=\sum_{k=1}^{n}\sigma_{k}v_{k}^{2}=v_{1}^{2}+v_{p}^{2}. \]",
+         "region": {"top_left_x": 598, "top_left_y": 2115, "width": 870, "height": 110}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    assert C.splice("x.pdf", data)[1] == 1
