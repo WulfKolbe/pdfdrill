@@ -185,6 +185,7 @@ _COVER = 0.5
 #: other (held-out lib:5ff8fa17ee85 p6, sdisoth2013 p6; T-0181 arm b). A
 #: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
 _SHARED = 0.2
+_FRAC = re.compile(r"\\[dt]?frac\b")
 _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
 
@@ -277,7 +278,14 @@ def splice(pdf: Path, data: dict) -> tuple:
             unsized = (any(_is_maths(lines[i]) and "\\frac" in (lines[i].get("text") or "")
                            and not _SIZED.search(lines[i].get("text") or "") for i in mine)
                        and bool(_SIZED.search(c.get("text") or "")))
-            if not split and not rows_split and not flat and not unsized:
+            # ...OR A FRACTION OURS READ FLAT: the C reading of the box sets
+            # more \frac than ours (held-out sigma26-090 p28: ours
+            # `-\pi4 \sqrt2\tau ip`, the C route `-\frac{4}{\pi}\sqrt{\frac{2ip}
+            # {\tau}}`). Traced over arm (b)'s pages (state 152): every
+            # display with this condition was a gain, none a loss.
+            more_fracs = (len(_FRAC.findall(c.get("text") or ""))
+                          > sum(len(_FRAC.findall(lines[i].get("text") or "")) for i in mine))
+            if not split and not rows_split and not flat and not unsized and not more_fracs:
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`

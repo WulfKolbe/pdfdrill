@@ -155,3 +155,16 @@ def test_brackets_ours_left_unsized_around_a_fraction_take_the_c_reading(monkeyp
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     assert C.splice("x.pdf", data)[1] == 1
+
+
+def test_a_fraction_ours_read_flat_takes_the_c_reading(monkeypatch):
+    """held-out sigma26-090 p28: ours `-\\pi4 \\sqrt2\\tau ip`, the C route
+    `-\\frac{4}{\\pi}\\sqrt{\\frac{2ip}{\\tau}}` (trigger 5: more fractions)."""
+    mine = [_ln(1, r"\[ ZG(\tau) = -\pi4 \sqrt{2\tau} ip \int_{0}^{\infty} du \]", 700, 100, 400, 40)]
+    c = {"type": "math", "text": r"\[ ZG(\tau)=-\frac{4}{\pi}\sqrt{\frac{2ip}{\tau}}\int_{0}^{\infty}du \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 420, "height": 50}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    assert C.splice("x.pdf", data)[1] == 1
