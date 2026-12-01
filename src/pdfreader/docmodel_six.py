@@ -8797,7 +8797,7 @@ def _split_qed_symbols(out: dict, pages: list["PageNode"], k: float) -> None:
             qed["type"] = "qed_symbol"
             qed["text"] = text
             qed["text_display"] = text
-            qed["region"] = {"top_left_x": round(bx0 * k),
+            qed["region"] = {"top_left_x": round((bx0 - p.rect[0]) * k),       # CropBox origin
                              "top_left_y": rec["region"]["top_left_y"],
                              "width": max(1, round((bx1 - bx0) * k)),
                              "height": rec["region"]["height"]}
@@ -8957,7 +8957,7 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
             num["text"] = "".join(g.text for g in
                                   sorted(tag, key=lambda g: g.rect[0])).strip()
             num["text_display"] = num["text"]
-            num["region"] = {"top_left_x": round(tx0 * k), "top_left_y": top_y,
+            num["region"] = {"top_left_x": round((tx0 - p.rect[0]) * k), "top_left_y": top_y,
                              "width": max(1, round((tx1 - tx0) * k)),
                              "height": height}
             num["cnt"] = _contour((tx0, ln.rect[1], tx1, ln.rect[3]), p, k)
@@ -9054,9 +9054,11 @@ def _split_runin_headings(out: dict, pages: list["PageNode"], k: float) -> None:
             if level:
                 head["level"] = level
             head["text"] = _run_text(head_gl, wg).strip()
-            head["region"] = {"top_left_x": round(x0 * k), "top_left_y": top_y,
-                              "width": max(1, round((x1 - x0) * k)),
-                              "height": height}
+            # THE CROPBOX'S X ORIGIN IS SUBTRACTED, as for every line
+            # (`_px_region`). `x0 * k` set a split head and its prose that far
+            # right on a page whose CropBox does not start at 0, and the judge
+            # paired them with the wrong ink.
+            head["region"] = _px_region((x0, ln.rect[1], x1, ln.rect[3]), p, k)
             head["cnt"] = _contour((x0, ln.rect[1], x1, ln.rect[3]), p, k)
             # The heading is not the prose: neither carries the other's pieces.
             for key in ("gaps", "rules", "deferred_glyphs"):
@@ -9071,9 +9073,7 @@ def _split_runin_headings(out: dict, pages: list["PageNode"], k: float) -> None:
                 ln, glyphs=list(rest_gl),
                 rules=[r for r in ln.rules if r.rect[2] >= rx0 - 1])
             rec["text"] = _join_faces(_join_span_texts(_rest_ln.spans)).strip()
-            rec["region"] = {"top_left_x": round(rx0 * k), "top_left_y": top_y,
-                             "width": max(1, round((ln.rect[2] - rx0) * k)),
-                             "height": height}
+            rec["region"] = _px_region((rx0, ln.rect[1], ln.rect[2], ln.rect[3]), p, k)
             rec["cnt"] = _contour((rx0, ln.rect[1], ln.rect[2], ln.rect[3]), p, k)
             made.append((rec, head))
         for rec, head in made:
@@ -9130,12 +9130,7 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
                 "conversion_output": False, "confidence": 1.0,
                 "confidence_rate": 1.0,
                 "cnt": _contour((x0, y0, x1, y1), p, k),
-                "region": {
-                    "top_left_x": round(x0 * k),
-                    "top_left_y": round((p.rect[3] - y1) * k),
-                    "width": max(1, round((x1 - x0) * k)),
-                    "height": max(1, round((y1 - y0) * k)),
-                },
+                "region": _px_region((x0, y0, x1, y1), p, k),     # CropBox origin
                 # 844 — a container IS a line, so it carries `text_display`
                 # like every other one. "MathPix has it on every line" is the
                 # reason `load_spans` may read `text_display or text` without
@@ -9204,12 +9199,7 @@ def _add_column_containers(out: dict, pages: list["PageNode"], k: float) -> None
                 "confidence": 1.0,
                 "confidence_rate": 1.0,
                 "cnt": _contour((x0, y0, x1, y1), p, k),
-                "region": {
-                    "top_left_x": round(x0 * k),
-                    "top_left_y": round((p.rect[3] - y1) * k),
-                    "width": max(1, round((x1 - x0) * k)),
-                    "height": max(1, round((y1 - y0) * k)),
-                },
+                "region": _px_region((x0, y0, x1, y1), p, k),     # CropBox origin
                 "text": "",
                 "text_display": "",                      # 844, as above
                 "children_ids": [recs[i]["id"] for i in idxs],
@@ -9282,8 +9272,7 @@ def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> Non
                 "is_printed": True, "is_handwritten": False, "conversion_output": False,
                 "confidence": 1.0, "confidence_rate": 1.0,
                 "cnt": _contour((x0, y0, x1, y1), p, k),
-                "region": {"top_left_x": round(x0 * k), "top_left_y": round((p.rect[3] - y1) * k),
-                           "width": max(1, round((x1 - x0) * k)), "height": max(1, round((y1 - y0) * k))},
+                "region": _px_region((x0, y0, x1, y1), p, k),     # CropBox origin
                 "text": "", "text_display": "",
                 "children_ids": [rec["id"] for rec, _ in kids[n]],
             })
