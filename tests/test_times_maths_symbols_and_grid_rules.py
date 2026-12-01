@@ -71,3 +71,34 @@ def test_an_mtpro2_punctuation_name_is_its_slot():
     """board lib:3c16fac66fdd p370: MT2SYT's `exclam` (slot 33) is cmsy's
     `\\rightarrow`; the list arrows read `$!$`."""
     assert tm.project("math-symbol", "exclam", 33, "SXVQWV+MT2SYT").latex == r"\rightarrow"
+
+
+class _Bar:
+    role = "fraction"
+
+    def __init__(self, rect):
+        self.rect = rect
+
+
+def _part(x, base, size, ch="d"):
+    g = _op(x, base, size=size, ch=ch, latex=ch)
+    return g
+
+
+def test_a_full_size_inline_fraction_is_a_dfrac():
+    """lib:4333fb33b38b p51 prints `dV_{OC}/dT_{PV}` at the line's 10 pt; an
+    inline `\\frac` drew its parts a step smaller."""
+    bar = _Bar((100.0, 400.0, 130.0, 400.4))
+    gl = [_part(102, 404, 10.0), _part(108, 403, 7.0, "O"), _part(102, 392, 10.0), _part(108, 391, 7.0, "P")]
+    sp = dm.Span(id="s", kind="math", rect=(100, 390, 130, 412), glyphs=gl, rules=[bar],
+                 line_size=12.9, line_size_plain=10.0)
+    assert dm._display_size_fracs(r"+ \frac{dV_{OC}}{dT_{PV}} \cdot e^{\frac{a}{b}}", sp) \
+        == r"+ \dfrac{dV_{OC}}{dT_{PV}} \cdot e^{\frac{a}{b}}"
+
+
+def test_a_small_inline_fraction_stays_a_frac():
+    bar = _Bar((100.0, 400.0, 110.0, 400.4))
+    gl = [_part(102, 403, 7.0, "1"), _part(102, 394, 7.0, "2")]
+    sp = dm.Span(id="s", kind="math", rect=(100, 392, 110, 410), glyphs=gl, rules=[bar],
+                 line_size=10.0, line_size_plain=10.0)
+    assert dm._display_size_fracs(r"\frac{1}{2}", sp) == r"\frac{1}{2}"

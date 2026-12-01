@@ -713,10 +713,17 @@ def _join_span_texts(sps) -> str:
     neighbouring span (within 0.25 em): `$\theta$.`, not `$\theta$ .`."""
     out = ""
     prev = None
+    sps = list(sps)
+    # `\dfrac` only BESIDE PROSE: on a line that is maths end to end (a
+    # display, or one read as text) the fraction is display-size already
+    prose = any(sp.kind == "text" and any(ch.isalpha() for g in sp.glyphs for ch in (g.text or ""))
+                for sp in sps)
     for sp in sps:
         t = span_reading_text(sp)
         if not t:
             continue
+        if prose and sp.kind == "math":
+            t = _display_size_fracs(t, sp)
         if out:
             glued = False
             if prev is not None and prev.glyphs and sp.glyphs:
@@ -9923,6 +9930,51 @@ def span_reason(sp: Span) -> str:
 
     # 5. everything the individual passes accept, and the whole still failed
     return "assembly"
+
+
+def _display_size_fracs(tex: "str | None", sp) -> "str | None":
+    r"""An inline `\frac` the page sets FULL SIZE is a `\dfrac`.
+
+    Inside `$...$` TeX sets `\frac` in text style, its parts a step smaller;
+    lib:4333fb33b38b p51 prints `dV_{OC}/dT_{PV}` at the line's own 10 pt, so
+    our inline `\frac` drew them small and the judge charged both `d`s.
+    Only a fraction at the top level of the span (not in a script or another
+    fraction), and only when the largest glyph over and under each of the
+    span's fraction bars is at least 0.85 of the line's type size."""
+    if not tex or "\\frac{" not in tex:
+        return tex
+    size = getattr(sp, "line_size_plain", 0.0) or getattr(sp, "line_size", 0.0)
+    bars = [r for r in (sp.rules or []) if getattr(r, "role", None) == "fraction"]
+    if size <= 0 or not bars:
+        return tex
+    # over AND under each bar, its largest glyph (a part's own scripts are
+    # smaller by construction: `dV_{OC}`)
+    for r in bars:
+        mid = (r.rect[1] + r.rect[3]) / 2
+        cols = [g for g in sp.glyphs if (g.text or "").strip()
+                and r.rect[0] - 1 <= (g.rect[0] + g.rect[2]) / 2 <= r.rect[2] + 1]
+        up = [g.size for g in cols if g.baseline > mid]
+        dn = [g.size for g in cols if g.baseline < mid]
+        if not up or not dn or min(max(up), max(dn)) < 0.85 * size:
+            return tex
+    out, depth, i = [], 0, 0
+    while i < len(tex):
+        c = tex[i]
+        if c == "\\" and tex.startswith("\\frac{", i) and depth == 0 \
+                and not tex[:i].rstrip().endswith(("^", "_")):
+            out.append("\\dfrac{")
+            i += len("\\frac{")
+            depth += 1
+            continue
+        if c == "\\" and i + 1 < len(tex):
+            out.append(tex[i:i + 2])
+            i += 2
+            continue
+        depth += c == "{"
+        depth -= c == "}"
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def span_latex(sp: Span) -> str | None:
