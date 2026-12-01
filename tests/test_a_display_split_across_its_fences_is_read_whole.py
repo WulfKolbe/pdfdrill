@@ -168,3 +168,34 @@ def test_a_fraction_ours_read_flat_takes_the_c_reading(monkeypatch):
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     assert C.splice("x.pdf", data)[1] == 1
+
+
+def test_a_c_line_held_by_a_line_of_ours_it_does_not_replace_is_not_taken(monkeypatch):
+    """held-out lib:a30b60dd1ebb p16: the C display replaced a stray fragment
+    of ours and kept our line over the whole row, setting the formula twice."""
+    row = _ln(1, r"\[ u_{A}^{A} = x , u_{A'}^{A} u_{A}^{B} = |x|^{2} I \]", 241, 626, 1041, 40)
+    frag = _ln(2, r"\[ B' \]", 400, 620, 20, 15)
+    c = {"type": "math", "text": r"\[ u_{A'}^{A}u_{A}^{B'}=|x|^{2}I_{A'}^{B'} \]",
+         "region": {"top_left_x": 241, "top_left_y": 618, "width": 314, "height": 48}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(row), dict(frag)]}]}
+    assert C.splice("x.pdf", data)[1] == 0
+
+
+def test_a_stale_line_inside_the_taken_box_goes_with_it(monkeypatch):
+    """heldout2 lib:7d0e122ab412 p391: the limits ours split off `\\sum` stayed
+    behind as a section_header inside the display's box; the C line now holds
+    them, so the stale copy goes (inkdrill-11)."""
+    # (ours is given a `\left(` it never closes, so the split-fences trigger
+    # fires and the stale-line rule is tested whatever trigger 6 does)
+    disp = _ln(1, r"\[ Q(v) =^{n} \left( \sigma_{k} v_{k}^{2} = v_{1}^{2} - v^{2} - v^{2} . \]", 601, 2119, 864, 103)
+    stale = dict(_ln(2, r"\textit{k}∑=1 $p+1 p+q$", 732, 2141, 720, 80), type="section_header")
+    c = {"type": "math", "text": r"\[ Q(v)=\sum_{k=1}^{n}\sigma_{k}v_{k}^{2}=v_{1}^{2}-v_{p+1}^{2}-v_{p+q}^{2}. \]",
+         "region": {"top_left_x": 598, "top_left_y": 2115, "width": 870, "height": 110}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(disp), dict(stale)]}]}
+    assert C.splice("x.pdf", data)[1] == 1
+    assert [l["type"] for l in data["pages"][0]["lines"]] == ["math"]

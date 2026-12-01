@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import collections
 import re
 import subprocess
 from pathlib import Path
@@ -177,6 +178,16 @@ _KEEP = {"page_info", "column", "footnote", "section_header", "title", "table",
          "table_row", "table_column", "figure_label", "caption"}
 
 
+#: line types that hold other lines or a table: never dropped as stale
+_CONTAINERS = {"page_info", "column", "table", "table_row", "table_column", "footnote"}
+
+
+def _alnum(text) -> "collections.Counter":
+    """Letters and digits of a line's text, commands removed, as a multiset."""
+    t = re.sub(r"\\[A-Za-z]+", " ", text or "")
+    return collections.Counter(ch for ch in t if ch.isalnum())
+
+
 _ARRAY = re.compile(r"\\begin\{(?:[pbvVB]?matrix|cases|array)\}")
 #: A line of ours lying this much inside a C box is that display's.
 _COVER = 0.5
@@ -185,6 +196,7 @@ _COVER = 0.5
 #: other (held-out lib:5ff8fa17ee85 p6, sdisoth2013 p6; T-0181 arm b). A
 #: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
 _SHARED = 0.2
+_OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|bigotimes|bigvee|bigwedge|lim|max|min|sup|inf)(?:\\limits)?\s*[_^]")
 _FRAC = re.compile(r"\\[dt]?frac\b")
 _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
@@ -201,6 +213,15 @@ def _rows(lines, idx) -> int:
         else:
             last = max(last, y1)
     return rows
+
+
+def _same_row_overlap(a, b) -> bool:
+    """Do boxes a and b overlap in x and share at least half of the shorter
+    one's height (one row)?"""
+    ix = min(a[2], b[2]) - max(a[0], b[0])
+    iy = min(a[3], b[3]) - max(a[1], b[1])
+    h = min(a[3] - a[1], b[3] - b[1])
+    return ix > 0 and h > 0 and iy >= 0.5 * h
 
 
 def _inside_frac(a, b) -> float:
@@ -253,6 +274,16 @@ def splice(pdf: Path, data: dict) -> tuple:
                                 >= _SHARED for o in cl)]
             if not mine or not any(_is_maths(lines[i]) for i in mine):
                 continue
+            # A C LINE NEVER STANDS BESIDE A KEPT LINE OF OURS THAT OVERLAPS IT
+            # ON ITS OWN ROW (coordinator's guard, every trigger): held-out lib:a30b60dd1ebb p16's
+            # `u_{A'}^{A}u_{A}^{B'}=|x|^{2}I_{A'}^{B'}` replaced only a stray
+            # fragment `B'`, kept our line over the whole row of two
+            # formulas, and the formula was set twice (unpaired_B 7 -> 26).
+            if any(i not in mine and i not in taken and isinstance(ln.get("region"), dict)
+                   and not ln.get("children_ids") and ln.get("type") not in _KEEP
+                   and _same_row_overlap(cb, _box(ln["region"]))
+                   for i, ln in enumerate(lines)):
+                continue
             split = any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0 for i in mine)
             # ...OR ROWS OF ONE ARRAY: ours read a matrix or a cases block row
             # by row, each row balancing its own fences (born-0107's tall
@@ -285,7 +316,14 @@ def splice(pdf: Path, data: dict) -> tuple:
             # display with this condition was a gain, none a loss.
             more_fracs = (len(_FRAC.findall(c.get("text") or ""))
                           > sum(len(_FRAC.findall(lines[i].get("text") or "")) for i in mine))
-            if not split and not rows_split and not flat and not unsized and not more_fracs:
+            # ...OR LIMITS OURS LOST ON A BIG OPERATOR: the C reading puts
+            # more scripts on \sum, \prod, \int, \lim, ... than ours
+            # (heldout2 lib:7d0e122ab412 p391: ours `Q(v) =^{n} \sigma_k ..`,
+            # the C route `Q(v)=\sum_{k=1}^{n}\sigma_{k}..`; sigma26-090 p28's
+            # `v\in\prod V` for `\prod_{v\in V(\Gamma)}`)
+            more_limits = (len(_OPLIM.findall(c.get("text") or ""))
+                           > sum(len(_OPLIM.findall(lines[i].get("text") or "")) for i in mine))
+            if (not split and not rows_split and not flat and not unsized and not more_fracs):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`
@@ -293,6 +331,19 @@ def splice(pdf: Path, data: dict) -> tuple:
             # box as `-`: the splice took it and the whole formula was lost.
             if _symbols(c.get("text")) < _SYMBOLS_KEPT * sum(_symbols(lines[i].get("text")) for i in mine):
                 continue
+            # ...AND IT TAKES WITH IT A STALE LINE OF OURS LYING INSIDE ITS BOX
+            # whose glyphs it now holds, of any type but a container (heldout2
+            # lib:7d0e122ab412 p391: the limits ours split off `\sum` stayed
+            # behind as a section_header `k∑=1 p+1 p+q` inside the display's
+            # region; the judge paired the page's glyphs with that copy and
+            # charged the C line's own: unpaired_B 27 -> 37; inkdrill-11).
+            ct = _alnum(c.get("text"))
+            mine = mine + [i for i, ln in enumerate(lines)
+                           if i not in mine and i not in taken
+                           and isinstance(ln.get("region"), dict)
+                           and not ln.get("children_ids") and ln.get("type") not in _CONTAINERS
+                           and _inside_frac(_box(ln["region"]), cb) >= 0.9
+                           and _alnum(ln.get("text")) <= ct]
             if who is None:
                 who = identity(cfg[:2])
             first = lines[mine[0]]
