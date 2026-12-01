@@ -1768,6 +1768,9 @@ _UNI_LATEX = {
     0x00AC: "\\neg", 0x2227: "\\wedge", 0x2228: "\\vee", 0x2295: "\\oplus",
     0x2297: "\\otimes", 0x2212: "-", 0x2032: "\\prime",
     0x2013: "--", 0x2014: "---", 0x00A0: " ", 0x2009: "\\,",
+    # the Adobe Symbol font's relations (`congruent`, `similar`,
+    # `proportional`): lib:4333fb33b38b p51 sets its `V \cong ...` in Symbol
+    0x2245: "\\cong", 0x223C: "\\sim", 0x221D: "\\propto",
 }
 
 

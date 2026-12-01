@@ -6898,6 +6898,13 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 continue
             if up is None or dn is None or up == dn:
                 continue
+            #: A CELL EDGE BETWEEN TWO COLUMN RULES IS NO FRACTION BAR. A Word
+            #: grid's horizontal rule ends on the vertical ones; read as a
+            #: bar, it joined heldout2 eiii_2011 p38's 14 pt heading
+            #: `Stammdaten` to the 8 pt header row under it as numerator and
+            #: denominator, letters interleaved (28 of 28 glyphs charged).
+            if _is_grid_rule(r, rules):
+                continue
             #: A ROW THAT ALREADY STRADDLES THE BAR IS A FINISHED FRACTION.
             #: Merging it joins two complete text rows -- lib:c57ac038ae5f
             #: p293 L4 and L22, found by inkdrill-10.
