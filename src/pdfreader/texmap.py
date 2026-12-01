@@ -804,6 +804,9 @@ _SYMBOL_UNVERIFIED: set = set()
 # `ff` ligature is one glyph for two letters.
 _TEXT_MATHS = {
     "dotlessi": r"\imath", "dotlessj": r"\jmath",
+    # newpx's equals (`equalx`, font zplx, family text): held-out
+    # lib:840d3e7b6fef p242 printed U+FFFD for `X = {...}`
+    "equalx": "=",
     "ff": "ff", "fi": "fi", "fl": "fl", "ffi": "ffi", "ffl": "ffl",
     "quoteright": "'", "quoteleft": "`", "emdash": "---", "endash": "--",
     #: A HYPHEN IS NOT A MINUS. Both the maths-italic and the text-face paths
@@ -2523,6 +2526,7 @@ _TEX_SIZE_SUFFIX = re.compile(
     r"(?:big|Big|bigg|Bigg|BIG)(?:g)?$|(?:small)$")
 
 _GLYPH_BASE = {
+    "equalx": "=",                       # newpx's equals (zplx), lib:840d3e7b6fef p242
     "parenleft": "(", "parenright": ")",
     "bracketleft": "[", "bracketright": "]",
     "braceleft": "{", "braceright": "}",

@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "d7f445618a3e84fa2c9d89207ccd82eaa9594a8fe4781d3b7d89da50aa2709f6",
+"texmap_sha256": "897a5fdd2f9cb09dd0d2963656ba1efc32be266ca507eb26201ed169b2b3c22f",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -3539,6 +3539,11 @@ null
 "atom",
 null
 ],
+"equalx": [
+"=",
+"atom",
+null
+],
 "eta": [
 "\\eta",
 "atom",
@@ -6135,6 +6140,11 @@ null
 "atom",
 null
 ],
+"equalx": [
+"=",
+"atom",
+null
+],
 "exclam": [
 "!",
 "atom",
@@ -6523,6 +6533,11 @@ null
 null
 ],
 "equal": [
+"=",
+"atom",
+null
+],
+"equalx": [
 "=",
 "atom",
 null

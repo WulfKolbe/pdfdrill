@@ -238,3 +238,10 @@ def test_a_unicode_maths_bracket_is_sized_by_its_ink():
     assert dm._sized_bracket(g, (0, 0, 5, 24.0)).latex == r"\biggr)"
     cm = _op(10.0, 100.0, ch="(", latex="(")
     assert dm._sized_bracket(cm, (0, 0, 5, 24.0)) is None      # only unicode-math
+
+
+def test_newpx_equalx_is_an_equals_sign():
+    """held-out lib:840d3e7b6fef p242: newpx's `equalx` (font zplx, family
+    text) had no character and no token; `X = {...}` printed U+FFFD."""
+    assert tm.tex_name_char("equalx") == "="
+    assert tm.project(tm.family_of("X+zplx-regular"), "equalx", 3, "X+zplx-regular").latex == "="
