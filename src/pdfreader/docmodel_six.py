@@ -9116,6 +9116,7 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
             if r.get("_i") is not None:
                 by_index[r["_i"]] = r
         containers = []
+        gone: dict = {}                  # a replaced line's id -> its table's
         for n, t in enumerate(regions):
             x0, y0, x1, y1 = t["rect"]
             kids = [by_index[i]["id"] for i in t["lines"] if i in by_index]
@@ -9124,6 +9125,19 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
             for i in t["lines"]:
                 if i in by_index:
                     by_index[i].setdefault("parent_id", tid)
+            # T-0182 -- CELLS, AS MATHPIX SHIPS THEM: a `simple_cell` per
+            # row and column, which REPLACES the table's lines (the judge sets
+            # every leaf line, so lines and cells together would print the
+            # table twice). A cell's text is the line projection of its own
+            # glyphs, so its maths and faces read as a line's would.
+            cells, used = _table_cell_records(p, t, tid, by_index, k)
+            if cells:
+                for i in used:
+                    if i in by_index:
+                        gone[by_index[i]["id"]] = tid
+                kids = [c["id"] for c in cells] + [by_index[i]["id"] for i in t["lines"]
+                                                   if i in by_index and i not in used]
+                recs.extend(cells)
             containers.append({
                 "id": tid, "type": "table", "line": 0, "font_size": 0,
                 "is_printed": True, "is_handwritten": False,
@@ -9140,7 +9154,111 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
                 "caption_id": cap["id"] if cap else None,
                 "caption_number": (t.get("caption") or {}).get("number"),
             })
+        if gone:
+            recs = [r for r in recs if r.get("id") not in gone]
+            for r in recs:                 # a column names the table instead
+                if r.get("children_ids"):
+                    ids, seen = [], set()
+                    for c in r["children_ids"]:
+                        c = gone.get(c, c)
+                        if c not in seen:
+                            seen.add(c)
+                            ids.append(c)
+                    r["children_ids"] = ids
+            for c in containers:
+                if c.get("parent_id") is None:
+                    col = next((r for r in recs if r.get("type") == "column"
+                                and c["id"] in (r.get("children_ids") or [])), None)
+                    if col is not None:
+                        c["parent_id"] = col["id"]
         page_rec["lines"] = containers + recs
+
+
+#: T-0182: the share of a table's row x column slots its cells must fill
+#: before they replace its lines (see `_table_cell_records`).
+CELL_FILL_MIN = 0.5
+
+
+def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
+                        k: float) -> list:
+    """The `simple_cell` records of one table (see `_add_table_containers`)
+    and the indices of the lines they replace; ([], set()) when none.
+
+    A line gives way only when ALL its glyphs went into cells: one that also
+    reaches outside the table (a row merged with the theorem before it) stays
+    a line rather than losing what is outside."""
+    from pdfreader.project_mmd import table_cells
+    try:
+        cells = table_cells(p, t)
+    except Exception:                                    # noqa: BLE001
+        return [], set()
+    tmpl = next((by_index[i] for i in t["lines"] if i in by_index), None)
+    if not cells or tmpl is None:
+        return [], set()
+    # A GRID LESS THAN HALF FULL IS NOT READ AS CELLS. A box diagram the band
+    # took for a table (held-out atc24-zhong p4: 34 runs on 17 x 5 slots,
+    # 0.40) reads its labels better as lines; the tables of the judged pages
+    # fill 0.44-1.00, most above 0.8.
+    n_rows = max(c["row"] for c in cells) + 1
+    n_cols = max(c["col"] + c.get("col_span", 1) for c in cells)
+    if len(cells) < CELL_FILL_MIN * n_rows * n_cols:
+        return [], set()
+    taken = {id(g) for c in cells for g in c["glyphs"]}
+    used = {i for c in cells for i in c["lines"]
+            if all(id(g) in taken for g in p.lines[i].glyphs if (g.text or "").strip())}
+    cells = [c for c in cells if c["lines"] and all(i in used for i in c["lines"])]
+    if not cells:
+        return [], set()
+    out = []
+    for c in cells:
+        x0, y0, x1, y1 = c["rect"]
+        # THE CELL IS ITS LINE, CUT TO ITS GLYPHS: the source line's type and
+        # the rules over the cell come with it. Built fresh from glyphs alone,
+        # lib:cf848287cc59 p282's `\tfrac{1}{\sqrt{2}}` lost its bar and read
+        # `\sqrt12`, and lib:d68e0271bd4d p334's `<<CMel>>` lost its code
+        # line's slanted text (the cell diff, T-0182).
+        import dataclasses as _dc
+        src = p.lines[c["lines"][0]]
+        x0c, x1c = c["rect"][0] - 1.0, c["rect"][2] + 1.0
+        rules = [r for i in c["lines"] for r in p.lines[i].rules
+                 if r.rect[0] >= x0c and r.rect[2] <= x1c]
+        ln = _dc.replace(src, id=f"{tid}-c{c['row']}-{c['col']}", rect=c["rect"],
+                         glyphs=sorted(c["glyphs"], key=lambda g: g.rect[0]),
+                         rules=rules)
+        # ...AND ITS LINE'S SPANS, cut to the cell: which run is TEXT is the
+        # whole line's decision (d68e's code row keeps `<<CMel>>` as text with
+        # kerned brackets; re-split alone, the five glyphs read as maths).
+        mine = {id(g) for g in c["glyphs"]}
+        cut = []
+        for i in c["lines"]:
+            for sp in p.lines[i].spans:
+                sub = [g for g in sp.glyphs if id(g) in mine]
+                if sub and sp.kind == "math":
+                    # its maths is read again on the cell's own glyphs: a
+                    # maths span the line drew across two cells built its
+                    # structure across them (lib:4035298a0439 p6)
+                    cut.extend(_dc.replace(
+                        ln, glyphs=sorted(sub, key=lambda g: g.rect[0])).spans)
+                elif sub:
+                    cut.append(_dc.replace(
+                        sp, glyphs=sub,
+                        rect=(min(g.rect[0] for g in sub), min(g.rect[1] for g in sub),
+                              max(g.rect[2] for g in sub), max(g.rect[3] for g in sub)),
+                        rules=[r for r in sp.rules if r.rect[0] >= x0c and r.rect[2] <= x1c]))
+        text = _join_faces(_join_span_texts(cut or ln.spans))
+        rec = {key: v for key, v in tmpl.items()
+               if key not in ("_i", "id", "children_ids", "rules", "deferred_glyphs",
+                              "text", "text_display", "region", "cnt", "type", "parent_id")}
+        rec.update({
+            "id": ln.id, "type": "simple_cell", "parent_id": tid,
+            "cell_row": c["row"], "cell_column": c["col"],
+            "cell_row_span": 1, "cell_col_span": c.get("col_span", 1),
+            "region": _px_region((x0, y0, x1, y1), p, k),
+            "cnt": _contour((x0, y0, x1, y1), p, k),
+            "text": text, "text_display": text,
+        })
+        out.append(rec)
+    return out, used
 
 
 def _add_column_containers(out: dict, pages: list["PageNode"], k: float) -> None:

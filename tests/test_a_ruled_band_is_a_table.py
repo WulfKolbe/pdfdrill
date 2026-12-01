@@ -100,3 +100,21 @@ def test_a_header_double_rule_stays_inside_its_table():
              (100, 560, 400, 560.4), (100, 540, 400, 540.4)]
     rows = [_line(110, 588, 390, 596)] + [_line(110, 565 - 12 * k, 390, 573 - 12 * k) for k in range(2)]
     assert len(pm.table_regions(_page(rules, rows))) == 1
+
+
+def test_a_table_splits_into_cells_at_its_column_gutters():
+    rules, rows = _booktabs()
+    t = pm.table_regions(_page(rules, rows))[0]
+    cells = pm.table_cells(_page(rules, rows), t)
+    assert {(c["row"], c["col"]) for c in cells} == {(r, k) for r in range(4) for k in range(2)}
+
+
+def test_a_glyph_outside_the_rules_is_not_a_cell():
+    """lib:5fd87021b5be p166: the theorem number `6.6.` stands left of the
+    rules on the first row's baseline."""
+    rules, rows = _booktabs()
+    outside = _line(60, rows[0].rect[1], 80, rows[0].rect[3], cells=((0, "66"),))
+    rows[0].glyphs.extend(outside.glyphs)
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    assert all(c["rect"][0] >= 98 for c in pm.table_cells(p, t))

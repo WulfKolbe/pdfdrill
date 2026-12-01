@@ -3110,6 +3110,115 @@ def _column_gutter(page: PageNode, inner: list, x0: float, x1: float) -> bool:
     return False
 
 
+#: T-0182 cells: a column gutter is at least this many em of white that at
+#: most a fifth of the rows ink (a spanning head may cross it); baselines
+#: within this many em are one row.
+CELL_GUTTER_EM = 0.6
+CELL_ROW_EM = 0.4
+
+
+def _line_base(ln: LineNode) -> float:
+    """A line's baseline: the median baseline of its body-size glyphs."""
+    gs = [g for g in ln.glyphs if (g.text or "").strip()]
+    if not gs:
+        return ln.rect[1]
+    top = max(g.size for g in gs)
+    bs = sorted(g.baseline for g in gs if g.size >= 0.85 * top)
+    return bs[len(bs) // 2]
+
+
+def table_cells(page: PageNode, t: dict) -> list:
+    """T-0182 -- a table's cells: its rows (the reader's lines), cut at its columns
+    (the white gutters that run through the rows). Each cell is
+    `{"row", "col", "col_span", "rect", "glyphs", "lines"}`, PDF points,
+    rows top first; `lines` are the indices of the lines its glyphs came from.
+
+    Measured before building, on the judged table pages of the three sets
+    (state 145): MathPix's cells found 637 of 996 where we read the table
+    (64 %); a wrapped cell is still one row per line here.
+
+    A caption line inside the band stays a line (lib:4333fb33b38b p51's
+    `TABLE 2.1 ...` was cut into four cells at the columns under it). A row is
+    cut only where it is white itself: a run that crosses a column cut is one
+    cell spanning those columns."""
+    idx = [i for i in t["lines"]
+           if not ((c := _caption_of(page.lines[i])) and c.get("label") == "table")]
+    src = {id(g): i for i in idx for g in page.lines[i].glyphs}
+    # A GLYPH OUTSIDE THE TABLE'S RULES IS NOT THE TABLE'S: lib:5fd87021b5be
+    # p166's theorem number `6.6.` stands left of the rules on the first
+    # row's baseline and the reader joined them; its line then is not wholly
+    # cells, and stays a line.
+    tx0, tx1 = t["rect"][0] - 2.0, t["rect"][2] + 2.0
+
+    def _in(g):
+        return tx0 <= (g.rect[0] + g.rect[2]) / 2 <= tx1
+
+    gs = [g for i in idx for g in page.lines[i].glyphs if (g.text or "").strip() and _in(g)]
+    if not gs:
+        return []
+    em = sorted(g.size for g in gs)[len(gs) // 2] or 10.0
+    # ROWS ARE THE READER'S LINES: a line already holds its fractions and
+    # scripts (lib:cf848287cc59 p282's `\tfrac12` and `U^\dagger` became rows
+    # of their own when rows were baselines). Lines on one baseline -- a row
+    # the reader read as several lines -- share a row.
+    lines = sorted((i for i in idx if any((g.text or "").strip() for g in page.lines[i].glyphs)),
+                   key=lambda i: -_line_base(page.lines[i]))
+    row_of: dict = {}
+    rows: list = []
+    for i in lines:
+        b = _line_base(page.lines[i])
+        if rows and rows[-1][0] - b <= CELL_ROW_EM * em:
+            rows[-1][1].append(i)
+        else:
+            rows.append([b, [i]])
+        row_of[i] = len(rows) - 1
+    by_row: list = [[] for _ in rows]
+    for i in lines:
+        by_row[row_of[i]].extend(g for g in page.lines[i].glyphs
+                                 if (g.text or "").strip() and _in(g))
+    lo = int(min(g.rect[0] for g in gs))
+    hi = int(max(g.rect[2] for g in gs)) + 1
+    occ = [sum(1 for r in by_row if any(g.rect[0] <= x + 0.5 <= g.rect[2] for g in r))
+           for x in range(lo, hi)]
+    allow = len(by_row) // 5
+    cuts = []
+    x = 0
+    while x < len(occ):
+        if occ[x] > allow:
+            x += 1
+            continue
+        y = x
+        while y < len(occ) and occ[y] <= allow:
+            y += 1
+        if y - x >= CELL_GUTTER_EM * em and x > 0 and y < len(occ):
+            cuts.append(lo + (x + y) / 2)
+        x = y
+    edges = [lo] + cuts + [hi + 1]
+
+    def col_of(v):
+        return max(c for c in range(len(edges) - 1) if edges[c] <= v)
+
+    out = []
+    for r, row in enumerate(by_row):
+        row = sorted(row, key=lambda g: g.rect[0])
+        runs = [[row[0]]]
+        for g in row[1:]:
+            prev = runs[-1][-1]
+            crosses = any(prev.rect[2] <= e <= g.rect[0] for e in cuts)
+            if crosses and g.rect[0] - prev.rect[2] >= 0.15 * em:
+                runs.append([g])
+            else:
+                runs[-1].append(g)
+        for run in runs:
+            c0 = col_of((run[0].rect[0] + run[0].rect[2]) / 2)
+            c1 = col_of((run[-1].rect[0] + run[-1].rect[2]) / 2)
+            out.append({"row": r, "col": c0, "col_span": c1 - c0 + 1, "glyphs": run,
+                        "lines": sorted({src[id(g)] for g in run if id(g) in src}),
+                        "rect": (min(g.rect[0] for g in run), min(g.rect[1] for g in run),
+                                 max(g.rect[2] for g in run), max(g.rect[3] for g in run))})
+    return out
+
+
 def table_regions(page: PageNode) -> list:
     """The page's tables: the captioned ones (below), then the ruled bands
     no caption names (T-0182). A captioned region narrower than a tenth of
