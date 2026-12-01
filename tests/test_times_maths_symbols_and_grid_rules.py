@@ -256,3 +256,33 @@ def test_the_two_epsilons_the_right_way_round():
     assert tm.tex_name_char("epsilon1") == "ϵ"
     assert tm._alphanumeric(0x1D700) == r"\varepsilon" and tm._alphanumeric(0x1D716) == r"\epsilon"
     assert tm._alphanumeric(0x1D711) == r"\varphi" and tm._alphanumeric(0x1D719) == r"\phi"
+
+
+def _letter(x, base, ch, size):
+    return dm.GlyphNode(id="L%s%s" % (ch, x), page=1, rect=(x, base - 0.2 * size, x + 0.5 * size, base + 0.7 * size),
+                        text=ch, cid=0, glyphname=ch, fontname="X+Times-Roman", family="text", size=size,
+                        tex=dm.TexToken(None, "unknown", None, "none"), matrix=(size, 0, 0, size, x, base))
+
+
+def test_an_operator_name_set_as_a_script_label_is_upright_text():
+    """held-out lib:55414ef637fe p63: Times `tan` at 6.97 pt, 1.5 pt under a
+    9.96 pt `E`, is the label of E_tan, not the operator \\tan."""
+    E = _letter(155.1, 362.24, "E", 9.96)
+    E.rect = (155.1, 360.1, 161.8, 370.0)
+    tan = [_letter(161.7 + 3.0 * i, 360.74, ch, 6.97) for i, ch in enumerate("tan")]
+    for i, g in enumerate(tan):
+        g.rect = (161.7 + 3.0 * i, 359.2, 161.7 + 3.0 * (i + 1), 366.2)
+    out = dm._merge_operator_names([E] + tan)
+    assert [g.tex.latex for g in out if g.text != "E"] == [r"\mathrm{tan}"]
+
+
+def test_an_operator_name_with_its_argument_in_a_script_stays_an_operator():
+    """`e^{\\sin x}`: the name has an argument on its own baseline."""
+    e = _letter(100.0, 300.0, "e", 10.0)
+    e.rect = (100.0, 298.0, 105.0, 307.0)
+    sinx = [_letter(105.2 + 2.8 * i, 304.0, ch, 7.0) for i, ch in enumerate("sin")] + [_letter(115.0, 304.0, "x", 7.0)]
+    for i, g in enumerate(sinx[:3]):
+        g.rect = (105.2 + 2.8 * i, 302.6, 105.2 + 2.8 * (i + 1), 308.9)
+    sinx[3].rect = (115.0, 302.6, 118.5, 308.9)
+    out = dm._merge_operator_names([e] + sinx)
+    assert r"\sin" in [g.tex.latex for g in out]

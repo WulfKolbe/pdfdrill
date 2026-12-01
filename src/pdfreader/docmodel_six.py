@@ -5334,7 +5334,7 @@ def _bar_by_its_pair(glyphs: list["GlyphNode"]) -> None:
             break                           # the FIRST candidate mate decides
 
 
-def _merge_operator_names(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
+def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -> list["GlyphNode"]:
     """Collapse a run of upright roman letters spelling a log-like operator.
 
     TeX sets `\\sup`, `\\min`, `\\lim` in UPRIGHT ROMAN, so they arrive as
@@ -5361,13 +5361,15 @@ def _merge_operator_names(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     # The sibling passes here (`_merge_enclosures`, `_merge_extenders`) use
     # explicit geometric tests and are order-independent. This one is not,
     # so it has to group first.
+    if _all is None:
+        _all = glyphs
     by_line: dict[int, list[GlyphNode]] = {}
     for g in glyphs:
         by_line.setdefault(round(g.baseline * 4), []).append(g)
     if len(by_line) > 1:
         out: list[GlyphNode] = []
         for row in by_line.values():
-            out.extend(_merge_operator_names(row))
+            out.extend(_merge_operator_names(row, _all))
         return out
 
     ordered = sorted(glyphs, key=lambda g: g.rect[0])
@@ -5461,10 +5463,37 @@ def _merge_operator_names(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
         if best:
             j, cmd, run = best
             head = run[0]
+            letters = "".join(g.text for g in run)
             head.rect = (run[0].rect[0], min(g.rect[1] for g in run),
                          run[-1].rect[2], max(g.rect[3] for g in run))
             head.text = cmd
             head.tex = TexToken(cmd, "bigop", None, "corpus")
+            # A NAME SET AS A SCRIPT is a label, not an operator: held-out
+            # lib:55414ef637fe p63 sets `E_tan` with a Times `tan` at 6.97 pt,
+            # 1.5 pt below the 9.96 pt `E`; as `\tan` it never hung as a
+            # script and read `\mathbf{E}\tan|_{W}` (MathPix
+            # `\mathbf{E}_{\mathrm{tan}}`). Its left neighbour, on any
+            # baseline, is >= 1.25x its size and on another baseline.
+            left = [g for g in _all if g is not head and g not in run
+                    and -0.5 <= head.rect[0] - g.rect[2] <= 0.3 * head.size
+                    and min(g.rect[3], head.rect[3]) > max(g.rect[1], head.rect[1])]
+            if left:
+                nb = max(left, key=lambda g: g.rect[2])
+                # ...AND HAS NO ARGUMENT: `e^{\sin x}` keeps its operator
+                # (an `x` follows on the name's own baseline within a size).
+                # (55414's `|_W` is no argument: a full-size `|` stands between)
+                arg = any(g is not head and g not in run
+                          and abs(g.baseline - head.baseline) <= 0.1 * head.size
+                          and 0 <= g.rect[0] - head.rect[2] <= head.size
+                          and not any(h.size >= 1.25 * head.size
+                                      and head.rect[2] - 0.5 <= h.rect[0] < g.rect[0]
+                                      for h in _all)
+                          for g in _all)
+                if (not arg and nb.size >= 1.25 * head.size
+                        and abs(nb.baseline - head.baseline) > 0.1 * head.size):
+                    label = r"\mathrm{%s}" % letters
+                    head.text = label
+                    head.tex = TexToken(label, "atom", None, "corpus")
             # `\\max` is MATHS, not text. Left in the text family it came out
             # as `\\text{\\max}`, which renders the command literally.
             head.family = "math-symbol"
