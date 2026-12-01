@@ -6701,8 +6701,14 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         # A UNICODE MATHS FONT NAMES NO GLYPH: its character
                         # is its identity, so the codepoint stands for the name
                         # (`texmap.FAMILY_RULES`, held-out Chats-5 p6).
-                        tex=project(fam, gname if gname or fam != "unicode-math"
-                                    else _uni_name(o.get_text()), o.cid, o.fontname),
+                        # ...and a nameless sign of any CID font is its
+                        # character: lib:265db6b0a169 p110's minus in
+                        # SourceSansPro (cid 1162) had no token, and a maths
+                        # span wrote U+FFFD for it. Letters keep none.
+                        tex=project(fam, gname if gname else (
+                                        _uni_name(o.get_text()) if fam == "unicode-math"
+                                        or not (o.get_text() or "x").strip().isalnum()
+                                        else None), o.cid, o.fontname),
                         matrix=o.matrix,
                         # 778 -- A FLIPPED MATRIX IS NOT A ROTATION.
                         #

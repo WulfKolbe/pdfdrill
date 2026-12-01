@@ -207,3 +207,10 @@ def test_a_unicode_maths_sum_is_a_big_operator():
     assert tm.project("unicode-math", "uni2211", -1, "X+LatinModernMath-Regular").kind == "bigop"
     assert tm.project("unicode-math", "uni222B", -1, "X+LatinModernMath-Regular").kind == "bigop"
     assert tm.project("text", "uni2211", -1, "X+SomeText").kind == "atom"
+
+
+def test_a_nameless_sign_of_a_cid_font_takes_its_character():
+    """lib:265db6b0a169 p110: SourceSansPro's minus (cid 1162, no glyph name)
+    had no token, and a maths span wrote U+FFFD for it."""
+    for ch in "-+=()":
+        assert tm.project("text", dm._uni_name(ch), 1162, "X+SourceSansPro-Regular").latex is not None
