@@ -246,7 +246,12 @@ def read(path: str, pages, ink: bool):
                 seen[key] = gi
             gi += 1
             if recs is not None:
-                ib = r.get("ink")
+                # `ink2` (pdf2mmd3 f2830b9): the box of a glyph whose font
+                # kind has no `ink` (CID, TrueType, Type 3, the 14 standard
+                # fonts), with `ink2_src` naming the kind; `ink` wins where
+                # both could be
+                ib = r.get("ink") or r.get("ink2")
+                src = None if r.get("ink") else r.get("ink2_src")
                 why = None if ib else r.get("ink_why")
                 if why == _NO_OUTLINE and r.get("ink_name"):
                     # inkboxes names the glyph in this one reason
@@ -256,6 +261,7 @@ def read(path: str, pages, ink: bool):
                     "name": r.get("ink_name"),
                     "font": c.fontname.split("+")[-1],
                     "ink": tuple(ib) if ib else None,
+                    "ink_src": src,
                     "pdfminer": c.bbox,
                     "size": c.size,
                     "base": c.matrix[5],

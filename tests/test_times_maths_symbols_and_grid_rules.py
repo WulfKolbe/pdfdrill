@@ -225,3 +225,16 @@ def test_cm_bright_regular_is_not_bold(font, bold):
     """held-out lib:4fe66a01e509 p335: `cm(b)\\d*` matched CMBR10 (CM Bright's
     regular) at `cmb`, and the body read `\\textbf` (1200 style findings)."""
     assert tm.is_bold(font) is bold
+
+
+def test_a_unicode_maths_bracket_is_sized_by_its_ink():
+    """held-out Chats-5 p6: LatinModernMath's tall brackets carry a plain `(`
+    as ToUnicode; with `ink2` (pdf2mmd3 f2830b9) their height says the size."""
+    g = _op(10.0, 100.0, ch="(", latex="(")
+    g.family = "unicode-math"
+    assert dm._sized_bracket(g, (0, 0, 5, 9.9)) is None
+    assert dm._sized_bracket(g, (0, 0, 5, 18.0)).latex == r"\Bigl("
+    g.tex = dm.TexToken(")", "atom", None, "unicode")
+    assert dm._sized_bracket(g, (0, 0, 5, 24.0)).latex == r"\biggr)"
+    cm = _op(10.0, 100.0, ch="(", latex="(")
+    assert dm._sized_bracket(cm, (0, 0, 5, 24.0)) is None      # only unicode-math

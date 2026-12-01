@@ -8315,6 +8315,32 @@ def _page_has_estimated_box(page: "PageNode") -> bool:
     return any(g.rect_estimated for ln in page.lines for g in ln.glyphs)
 
 
+#: TeX's sized delimiters by their height in em of the type size (\big 1.2,
+#: \Big 1.8, \bigg 2.4, \Bigg 3.0), split at the midpoints; under 1.1 em a
+#: bracket is its normal size.
+_SIZE_STEPS = ((1.1, None), (1.5, r"\big"), (2.1, r"\Big"), (2.7, r"\bigg"), (1e9, r"\Bigg"))
+_OPENERS = {"(": "(", "[": "[", r"\{": r"\{", r"\langle": r"\langle"}
+_CLOSERS = {")": ")", "]": "]", r"\}": r"\}", r"\rangle": r"\rangle"}
+
+
+def _sized_bracket(g, box) -> "TexToken | None":
+    """A Unicode maths font's bracket at its measured size: LatinModernMath
+    draws a tall bracket as a size variant whose ToUnicode is the plain `(`
+    (held-out Chats-5 p6's `\\ln\\left(1+\\frac{1}{n}\\right)`), so only its
+    ink says how tall it is. None for any other glyph or a normal size."""
+    if g.family != "unicode-math" or not g.size:
+        return None
+    t = g.tex.latex if g.tex else None
+    if t not in _OPENERS and t not in _CLOSERS:
+        return None
+    h = (box[3] - box[1]) / g.size
+    cmd = next(c for limit, c in _SIZE_STEPS if h < limit)
+    if cmd is None:
+        return None
+    side = "l" if t in _OPENERS else "r"
+    return TexToken(cmd + side + t, "delimiter", None, "ink")
+
+
 def attach_ink(path: str, page: "PageNode", recs: "list | None" = None) -> dict:
     r"""Set `GlyphNode.ink` on every glyph of `page` that can be measured.
 
@@ -8390,7 +8416,15 @@ def attach_ink(path: str, page: "PageNode", recs: "list | None" = None) -> dict:
             # mismatch systematic.
             st = getattr(g, "stream", -1)
             if 0 <= st < len(recs) and recs[st].get("ink"):
-                g.ink = tuple(recs[st]["ink"])
+                _box = tuple(recs[st]["ink"])
+                _sized = _sized_bracket(g, _box)
+                if _sized is not None:
+                    g.tex = _sized
+                if recs[st].get("ink_src") == "type3":
+                    # a Type 3 box is STATED (d1), not measured: good for a
+                    # bracket's height, not for the glyph's region
+                    continue
+                g.ink = _box
                 hit += 1
                 continue
             got = cand.get(_key(g.rect, g.fontname, g.size))
