@@ -157,3 +157,13 @@ def test_a_tfrac_flush_with_its_bar_is_no_footnote_rule():
     num = _row(100.0, 160.0, 305.0, size=7.0) + _row(162.0, 220.0, 305.0, size=7.0)
     den = _row(126.0, 134.0, 294.0, size=7.0)
     assert not dm._is_footnote_rule(bar, num, den)
+
+
+def test_an_underscore_in_text_is_escaped():
+    """lib:53c1befd6df2 p231: `proportional_axes` in a code line stopped
+    pdflatex ("Missing $ inserted"); the line was not measured."""
+    gl = [dm.GlyphNode(id="u%d" % k, page=1, rect=(10 + 6 * k, 100, 15 + 6 * k, 108), text=ch, cid=0,
+                       glyphname="underscore" if ch == "_" else ch, fontname="X+CourierStd",
+                       family="text", size=10.0, tex=dm.TexToken(None, "unknown", None, "none"),
+                       matrix=(10, 0, 0, 10, 10 + 6 * k, 100)) for k, ch in enumerate("a_b")]
+    assert r"a\_b" in dm._run_text(gl)

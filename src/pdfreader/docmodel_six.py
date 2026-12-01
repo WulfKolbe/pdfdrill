@@ -9581,7 +9581,10 @@ def _glyph_text(g: GlyphNode) -> str:
 #: switches mode. `% # &` and `~` were tried too (board 116): the judge's
 #: own `latex_text` already escapes them, and `\textasciitilde{}` then set
 #: as sixteen literal glyphs on lib:69bc5c71b881 p16 (15 unpaired).
-_TEXT_ESCAPE = {"{": r"\{", "}": r"\}"}
+#: `_` too: bare, it is a subscript outside maths and pdflatex stops
+#: ("Missing $ inserted"): lib:53c1befd6df2 p231's code lines
+#: `proportional_axes=xy,` and `line_width=3,` were not compiled.
+_TEXT_ESCAPE = {"{": r"\{", "}": r"\}", "_": r"\_"}
 
 
 def _maths_symbol(g: GlyphNode) -> bool:
