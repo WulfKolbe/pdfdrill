@@ -962,3 +962,11 @@ class TestMonospaceNamesFromTheFontCensus:
         for name in ("NimbusRomNo9L-Regu", "Times-Roman", "SFRM1000",
                      "CMR10", "Helvetica", "DejaVuSans"):
             assert not texmap.is_monospace(name), name
+
+
+def test_a_bold_cm_maths_font_has_its_regular_layout():
+    """held-out lib:265db6b0a169 p110 sets its minus in a nameless CMBSY10
+    subset; CMBSY and CMMIB share CMSY's and CMMI's layouts."""
+    from pdfreader.texmap import cm_glyphname
+    assert cm_glyphname("VSHCUX+CMBSY10", 0) == "minus"
+    assert cm_glyphname("ABCDEF+CMMIB10", 11) == "alpha"

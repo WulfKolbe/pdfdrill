@@ -1338,7 +1338,13 @@ def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     if not fontname or cid < 0:
         return None
     base = _CM_BASE.sub("", _CM_SUBSET.sub("", fontname))
-    return CM_ENCODING.get(base, {}).get(cid)
+    return CM_ENCODING.get(_CM_BOLD_LAYOUT.get(base, base), {}).get(cid)
+
+
+#: The bold CM maths fonts share their regular face's layout (OMS / OML):
+#: held-out lib:265db6b0a169 p110 sets its minus in a nameless CMBSY10 subset
+#: (`xy'' + (c - x)y' - ay = 0` read `(c(cid:0)x)y'(cid:0)ay`).
+_CM_BOLD_LAYOUT = {"CMBSY": "CMSY", "CMMIB": "CMMI"}
 
 
 #: T-0156 — THE `esint` FONT HOLDS INTEGRAL SIGNS AND NOTHING ELSE.
