@@ -56,6 +56,15 @@ logging.getLogger("pdfminer").setLevel(logging.ERROR)
 #: `Span.line_size_plain`).
 _DELIM_CHARS = frozenset("()[]{}|\u27e8\u27e9\u2016\uf8ee\uf8ef\uf8f0\uf8f9\uf8fa\uf8fb")
 
+def _uni_name(text) -> "str | None":
+    """`uniXXXX` / `uXXXXX` for a one-character text, else None."""
+    t = (text or "").strip()
+    if len(t) != 1:
+        return None
+    cp = ord(t)
+    return ("uni%04X" % cp) if cp <= 0xFFFF else ("u%05X" % cp)
+
+
 MATH_FAMILIES = frozenset(
     # `doublestroke` belongs here for the same reason `fraktur` and `script`
     # do: it is a MATHS font, every glyph of which is the double-struck form
@@ -63,7 +72,7 @@ MATH_FAMILIES = frozenset(
     # no LaTeX -- so the eighth `\mathds{1}` of wzlxjtu-026, the one sitting
     # in an inline formula rather than a display, was dropped with no trace.
     {"math-italic", "math-symbol", "math-extension", "ams-symbol",
-     "fraktur", "script", "doublestroke", "bbold"}
+     "fraktur", "script", "doublestroke", "bbold", "unicode-math"}
 )
 
 #: 889 — RELATION SYMBOLS LIVE IN THE ROMAN FONT, and that is where three
@@ -6684,7 +6693,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         size=(o.size if (abs(o.matrix[1]) < 1e-6
                                          and abs(o.matrix[2]) < 1e-6)
                               else _type_size(o)),
-                        tex=project(fam, gname, o.cid, o.fontname), matrix=o.matrix,
+                        # A UNICODE MATHS FONT NAMES NO GLYPH: its character
+                        # is its identity, so the codepoint stands for the name
+                        # (`texmap.FAMILY_RULES`, held-out Chats-5 p6).
+                        tex=project(fam, gname if gname or fam != "unicode-math"
+                                    else _uni_name(o.get_text()), o.cid, o.fontname),
+                        matrix=o.matrix,
                         # 778 -- A FLIPPED MATRIX IS NOT A ROTATION.
                         #
                         # Rotation lives in the matrix's b and c. A matrix

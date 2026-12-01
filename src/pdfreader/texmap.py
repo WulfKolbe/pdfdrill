@@ -46,6 +46,14 @@ from typing import NamedTuple
 # TeX/Type1 maths font families. The family says which ALPHABET a glyph name
 # is to be read in: `a` in CMMI is a maths variable, `a` in CMR is a letter.
 FAMILY_RULES = [
+    # OPENTYPE UNICODE MATHS FONTS (unicode-math, LuaLaTeX/XeLaTeX): one font
+    # for every maths glyph, embedded as CID with no glyph names, each glyph's
+    # identity its ToUnicode character. held-out Chats-5 p6 set its maths in
+    # LatinModernMath-Regular, `family_of` called it text, and no maths was
+    # built (0.2690 against MathPix 0.1004).
+    (re.compile(r"(?:LatinModern|LMRoman|STIXTwo|STIX|XITS|Cambria|TeXGyre\w*|DejaVu|Asana|Fira|"
+                r"Libertinus|Garamond|NewCM|NewComputerModern|Lucida\w*|Erewhon|KpMath|"
+                r"Concrete|Euler)-?Math", re.I), "unicode-math"),
     (re.compile(r"CM(MI|MIB)\d*", re.I), "math-italic"),      # Computer Modern math italic
     (re.compile(r"CM(SY|BSY)\d*", re.I), "math-symbol"),      # CM symbols
     (re.compile(r"CMEX\d*", re.I), "math-extension"),         # CM extension (big ops/delims)

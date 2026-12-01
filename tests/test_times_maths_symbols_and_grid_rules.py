@@ -167,3 +167,23 @@ def test_an_underscore_in_text_is_escaped():
                        family="text", size=10.0, tex=dm.TexToken(None, "unknown", None, "none"),
                        matrix=(10, 0, 0, 10, 10 + 6 * k, 100)) for k, ch in enumerate("a_b")]
     assert r"a\_b" in dm._run_text(gl)
+
+
+@pytest.mark.parametrize("font", ["TPUHEW+LatinModernMath-Regular", "X+STIXTwoMath-Regular",
+                                  "X+CambriaMath", "X+TeXGyreTermesMath-Regular"])
+def test_an_opentype_maths_font_is_a_maths_family(font):
+    """held-out Chats-5 p6 set its maths in LatinModernMath (CID, no glyph
+    names); read as text, no maths was built (0.2690)."""
+    assert tm.family_of(font) == "unicode-math"
+    assert "unicode-math" in dm.MATH_FAMILIES
+
+
+@pytest.mark.parametrize("font", ["X+DejaVuSerif", "X+Cambria", "X+LMRoman10-Regular"])
+def test_a_text_font_of_the_same_designs_is_not(font):
+    assert tm.family_of(font) != "unicode-math"
+
+
+def test_a_unicode_maths_glyph_takes_its_token_from_its_character():
+    assert dm._uni_name("\U0001d45b") == "u1D45B"
+    assert tm.project("unicode-math", dm._uni_name("\U0001d45b"), -1, "X+LatinModernMath-Regular").latex == "n"
+    assert tm.project("unicode-math", dm._uni_name("∑"), -1, "X+LatinModernMath-Regular").latex == r"\sum"
