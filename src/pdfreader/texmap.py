@@ -1456,6 +1456,19 @@ def project(family: str, glyphname: str | None,
     abx = mathabx_name(fontname, cid)
     if abx:
         return TexToken("\\" + abx, "atom", "mathabx", "corpus")
+    # AN MTPRO2 FONT NAMES ITS SLOTS BY THE STANDARD ENCODING, so a
+    # punctuation name is a POSITION in the TeX encoding, not that
+    # character: MT2SYT's `exclam` is slot 33, cmsy's `\rightarrow`, and
+    # board lib:3c16fac66fdd p370's list arrows read `$!$` (MathPix `→`).
+    if glyphname and fontname and _MTPRO2_FONT.search(fontname):
+        ch = agl_char(glyphname)
+        # ...when the code agrees, so the name is the slot's and not a guess
+        if ch and ord(ch) < 0x80 and not ch.isalnum() and cid in (-1, ord(ch)):
+            cm = mtpro2_glyph_name(fontname, "c%d" % ord(ch))
+            if cm:
+                alt = _project_name(family, cm, cid, fontname)
+                if alt.latex is not None:
+                    return alt
     tok = _project_name(family, glyphname, cid, fontname)
     if tok.latex is None and glyphname and "." in glyphname:
         base = glyphname.split(".", 1)[0]
@@ -2620,6 +2633,8 @@ _ASCII_CONTROL = {
 }
 
 #: MTPro2 font stem -> the TeX encoding whose table names its positions.
+_MTPRO2_FONT = re.compile(r"(?:^|\+)MT2(?:B?MI|B?SY|EX)", re.I)
+
 _MTPRO2_ENCODING = (
     ("MT2BMI", "CMMI"), ("MT2MI", "CMMI"),      # OML, upright order matters:
     ("MT2BSY", "CMSY"), ("MT2SY", "CMSY"),      # the bold stems are prefixes

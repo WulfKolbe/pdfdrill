@@ -65,3 +65,9 @@ def test_a_raised_marker_still_has_an_empty_base():
     g = _op(94.0, 332.5, size=7.0)
     sp = dm.Span(id="s", kind="math", rect=g.rect, glyphs=[g], line_size=10.0, line_size_plain=10.0)
     assert st.span_to_tex(sp) == "{}^{+}"
+
+
+def test_an_mtpro2_punctuation_name_is_its_slot():
+    """board lib:3c16fac66fdd p370: MT2SYT's `exclam` (slot 33) is cmsy's
+    `\\rightarrow`; the list arrows read `$!$`."""
+    assert tm.project("math-symbol", "exclam", 33, "SXVQWV+MT2SYT").latex == r"\rightarrow"
