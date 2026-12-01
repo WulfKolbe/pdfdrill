@@ -185,6 +185,7 @@ _COVER = 0.5
 #: other (held-out lib:5ff8fa17ee85 p6, sdisoth2013 p6; T-0181 arm b). A
 #: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
 _SHARED = 0.2
+_SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
 
 
@@ -268,7 +269,15 @@ def splice(pdf: Path, data: dict) -> tuple:
             flat = (all(not _STRUCT.search(lines[i].get("text") or "") for i in mine
                         if _is_maths(lines[i]))
                     and bool(_STRUCT.search(c.get("text") or "")))
-            if not split and not rows_split and not flat:
+            # ...OR BRACKETS OURS LEFT UNSIZED around a fraction, where the
+            # C reading sizes them (held-out Chats-5 p6: ours
+            # `\ln (1 + \frac{1}{n} )`, the page and the C route
+            # `\ln\left(1+\frac{1}{n}\right)`; LatinModernMath's size
+            # variants come with the plain `(` as their ToUnicode).
+            unsized = (any(_is_maths(lines[i]) and "\\frac" in (lines[i].get("text") or "")
+                           and not _SIZED.search(lines[i].get("text") or "") for i in mine)
+                       and bool(_SIZED.search(c.get("text") or "")))
+            if not split and not rows_split and not flat and not unsized:
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`

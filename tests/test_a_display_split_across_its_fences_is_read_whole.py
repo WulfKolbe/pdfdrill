@@ -142,3 +142,16 @@ def test_a_c_reading_that_drops_the_display_is_not_taken(monkeypatch):
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in rows]}]}
     assert C.splice("x.pdf", data)[1] == 0
+
+
+def test_brackets_ours_left_unsized_around_a_fraction_take_the_c_reading(monkeypatch):
+    """held-out Chats-5 p6 / 0111016 p7: ours `\\ln (1 + \\frac{1}{n} )`, the C
+    route `\\ln\\left(1+\\frac{1}{n}\\right)`."""
+    mine = [_ln(1, r"\[ \sum_{n=1}^{\infty} \ln (1 + \frac{1}{n} ) . \]", 700, 100, 300, 40)]
+    c = {"type": "math", "text": r"\[ \sum_{n=1}^{\infty}\ln\left(1+\frac{1}{n}\right). \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 50}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    assert C.splice("x.pdf", data)[1] == 1
