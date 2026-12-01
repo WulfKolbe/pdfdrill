@@ -1456,6 +1456,18 @@ def project(family: str, glyphname: str | None,
     abx = mathabx_name(fontname, cid)
     if abx:
         return TexToken("\\" + abx, "atom", "mathabx", "corpus")
+    # MATHTIME PRO 2'S OWN LAYOUT. Its symbol and italic fonts hold the
+    # brackets, the comma, `+` and `=` at letters' and punctuation's codes,
+    # which no TeX encoding has there: held-out lib:2e7715ad935a p202 read
+    # `q \mathcal{D} 5` for `q = 5`, `f .S/` for `f(S)` and an ogonek for
+    # alpha (0.0639 under inkdrill 9584d6e's MT2 wildcard), board
+    # lib:3c16fac66fdd p370 the same on its page 1. The table is the C
+    # route's (pdf2mmd3 d821609 src/symbols.c), read there against the ink of
+    # that page; only the codes it lists, and the low control names first.
+    if fontname and glyphname is not None:
+        mt = mtpro2_layout(fontname, glyphname, cid)
+        if mt is not None:
+            return mt
     # AN MTPRO2 FONT NAMES ITS SLOTS BY THE STANDARD ENCODING, so a
     # punctuation name is a POSITION in the TeX encoding, not that
     # character: MT2SYT's `exclam` is slot 33, cmsy's `\rightarrow`, and
@@ -2633,6 +2645,50 @@ _ASCII_CONTROL = {
 }
 
 #: MTPro2 font stem -> the TeX encoding whose table names its positions.
+#: MathTime Pro 2's own slots (see `project`): by name for the low control
+#: names, by code for the rest -- the C route's table, pdf2mmd3 d821609.
+_MT2_BY_NAME = {
+    ("MT2SY", "NUL"): "-", ("MT2SY", "SOH"): r"\cdot", ("MT2SY", "ETX"): r"\ast",
+    ("MT2SY", "SI"): r"\bullet",
+    ("MT2EX", "NUL"): r"\bigl(", ("MT2EX", "SOH"): r"\bigr)",
+}
+_MT2_BY_CODE = {
+    ("MT2SY", 67): "+", ("MT2SY", 68): "=", ("MT2SY", 55): r"\mapstochar",
+    ("MT2SY", 33): r"\rightarrow", ("MT2SY", 151): r"\cong",
+    ("MT2MI", 46): "(", ("MT2MI", 47): ")", ("MT2MI", 58): ".", ("MT2MI", 59): ",",
+    ("MT2MI", 61): "/", ("MT2MI", 29): r"\alpha",
+    ("MT2EX", 101): r"\widetilde",
+}
+_MT2_KIND = {r"\bigl(": "delimiter", r"\bigr)": "delimiter", r"\widetilde": "accent"}
+#: ...and the character each one IS, for the glyph's text (an accent or a
+#: piece with no character of its own is not listed)
+_MT2_CHAR = {"-": "\u2212", r"\cdot": "\u00b7", r"\ast": "\u2217", r"\bullet": "\u2022",
+             r"\bigl(": "(", r"\bigr)": ")", "+": "+", "=": "=", r"\rightarrow": "\u2192",
+             r"\cong": "\u2245", "(": "(", ")": ")", ".": ".", ",": ",", "/": "/",
+             r"\alpha": "\u03b1"}
+
+
+def mtpro2_layout_char(fontname: str, glyphname: str, cid: int = -1) -> str:
+    """The character a MathTime Pro 2 slot of `mtpro2_layout` is, or ""."""
+    tok = mtpro2_layout(fontname or "", glyphname or "", cid)
+    return _MT2_CHAR.get(tok.latex, "") if tok is not None else ""
+
+
+def mtpro2_layout(fontname: str, glyphname: str, cid: int = -1) -> "TexToken | None":
+    """MathTime Pro 2's token for this slot, or None (not an MT2 font, or a
+    slot the table does not list)."""
+    base = fontname.split("+")[-1].upper()
+    fam = next((f for f in ("MT2SY", "MT2MI", "MT2EX") if f in base), None)
+    if fam is None:
+        return None
+    tex = _MT2_BY_NAME.get((fam, glyphname))
+    if tex is None and glyphname not in ("NUL", "SOH", "ETX"):
+        tex = _MT2_BY_CODE.get((fam, cid))
+    if tex is None:
+        return None
+    return TexToken(tex, _MT2_KIND.get(tex, "atom"), None, "corpus")
+
+
 _MTPRO2_FONT = re.compile(r"(?:^|\+)MT2(?:B?MI|B?SY|EX)", re.I)
 
 _MTPRO2_ENCODING = (

@@ -348,6 +348,7 @@ def _has_no_character(text: str) -> bool:
 from .texmap import agl_char as _agl_char              # noqa: E402
 from .texmap import tex_name_char as _tex_name_char    # noqa: E402
 from .texmap import mtpro2_glyph_name as _mtpro2_glyph_name  # noqa: E402
+from .texmap import mtpro2_layout_char as _mtpro2_layout_char  # noqa: E402
 
 
 def _name_char(glyphname: str) -> str:
@@ -426,6 +427,14 @@ def _spell_glyph(text: str, glyphname: "str | None", cid: int = -1,
     # hole and never overrules a font that spoke. A name outside the list
     # abstains: `barex`, `radicalbig`, `bracketleftbig` and MathType's `SI`
     # are not characters at all, and inventing one is worse than the gap.
+    # RULE 0a — MATHTIME PRO 2'S OWN LAYOUT (`texmap.mtpro2_layout`) names
+    # what the slot IS, whatever character its name or ToUnicode claims:
+    # held-out lib:2e7715ad935a p202's alpha arrived as `ogonek`, its `=` as
+    # `D`, and a span that could not be typed was written from them.
+    if fontname and glyphname and "MT2" in fontname.upper():
+        mt = _mtpro2_layout_char(fontname, glyphname, cid)
+        if mt:
+            return mt
     if glyphname and _has_no_character(text):
         named = _name_char(glyphname)
         if named:

@@ -102,3 +102,27 @@ def test_a_small_inline_fraction_stays_a_frac():
     sp = dm.Span(id="s", kind="math", rect=(100, 392, 110, 410), glyphs=gl, rules=[bar],
                  line_size=10.0, line_size_plain=10.0)
     assert dm._display_size_fracs(r"\frac{1}{2}", sp) == r"\frac{1}{2}"
+
+
+@pytest.mark.parametrize("font,name,code,latex", [
+    ("AIFPII+MT2SYT", "D", 68, "="),
+    ("AIFPII+MT2SYT", "C", 67, "+"),
+    ("AIFOKJ+MT2MIT", "period", 46, "("),
+    ("AIFOKJ+MT2MIT", "slash", 47, ")"),
+    ("AIFOKK+MT2MIS", "ogonek", 29, r"\alpha"),
+    ("AIFPII+MT2SYT", "NUL", 2, "-"),
+    ("AIFPIJ+MT2EXA", "NUL", 6, r"\bigl("),
+])
+def test_mathtime_pro_2_slots_are_its_own_layout(font, name, code, latex):
+    """held-out lib:2e7715ad935a p202 read `q \\mathcal{D} 5` for `q = 5`
+    (the C route's table, pdf2mmd3 d821609)."""
+    assert tm.project(tm.family_of(font), name, code, font).latex == latex
+
+
+def test_a_mathtime_glyph_is_spelled_as_what_it_is():
+    assert dm._spell_glyph("˛", "ogonek", 29, "AIFOKJ+MT2MIT") == "α"
+    assert dm._spell_glyph("D", "D", 68, "AIFPII+MT2SYT") == "="
+
+
+def test_a_letter_of_a_mathtime_font_is_still_a_letter():
+    assert tm.project("math-italic", "q", 113, "AIFOKJ+MT2MIT").latex == "q"
