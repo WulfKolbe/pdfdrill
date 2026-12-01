@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "fe24567eb7592ec55530e11f1f43c881769ec13ce774b9e267bbcb127400a16a",
+"texmap_sha256": "f5b1e99932d1d15a4a762aa884f2658e2d9d41d4970762333407566114caf4c8",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1149,6 +1149,11 @@
 "atom",
 "amssymb"
 ],
+"colonequal": [
+":=",
+"atom",
+"amssymb"
+],
 "curlygreater": [
 "\\succ",
 "atom",
@@ -1166,6 +1171,16 @@
 ],
 "emptyset": [
 "\\varnothing",
+"atom",
+"amssymb"
+],
+"emptysetAlt2": [
+"\\varnothing",
+"atom",
+"amssymb"
+],
+"equalx": [
+"=",
 "atom",
 "amssymb"
 ],
@@ -4281,6 +4296,11 @@ null
 "atom",
 null
 ],
+"colonequal": [
+":=",
+"atom",
+null
+],
 "comma": [
 ",",
 "atom",
@@ -4366,7 +4386,17 @@ null
 "atom",
 null
 ],
+"emptysetAlt2": [
+"\\varnothing",
+"atom",
+null
+],
 "equal": [
+"=",
+"atom",
+null
+],
+"equalx": [
 "=",
 "atom",
 null
@@ -4723,6 +4753,26 @@ null
 ],
 "reflexsuperset": [
 "\\supseteq",
+"atom",
+null
+],
+"rightanglene": [
+"\\urcorner",
+"atom",
+null
+],
+"rightanglenw": [
+"\\ulcorner",
+"atom",
+null
+],
+"rightanglese": [
+"\\lrcorner",
+"atom",
+null
+],
+"rightanglesw": [
+"\\llcorner",
 "atom",
 null
 ],

@@ -3646,7 +3646,18 @@ def _diagram_regions(glyphs: list["GlyphNode"],
         drawn = sum(1 for i, r in enumerate(cl)
                     if not _is_plain_rule(r) and i not in _tiled)
         if enclosed > 25 and enclosed > 5 * max(drawn, 1):
-            continue
+            # ...unless its text is a FIGURE's: set much smaller than the
+            # page's. A framed text block (a boxed theorem) is body size;
+            # held-out lib:6e29eb223a57 p8's pipeline figure holds ~1,000
+            # glyphs of 5 pt bold against a 10 pt body, was taken for a text
+            # block, and its stacked cards read as scrambled section headers
+            # (`<W[4|i]hm<e|_onsb ...`), one of the three worst pages of ours
+            # in state 145
+            inside = [g for g in glyphs
+                      if box[0] <= 0.5 * (g.rect[0] + g.rect[2]) <= box[2]
+                      and box[1] <= 0.5 * (g.rect[1] + g.rect[3]) <= box[3]]
+            if _dominant_size(inside) > 0.7 * size:
+                continue
         # Nor is a sliver a figure. The gutter rule of a framed listing is a
         # few points wide and hundreds tall; cropping it yields a picture of
         # a line.
@@ -5453,6 +5464,17 @@ def _rejoin_accents(rows: list[list["GlyphNode"]]) -> list[list["GlyphNode"]]:
     for i, row in enumerate(list(rows)):
         for g in list(row):
             if g.tex.kind != "accent":
+                continue
+            # AN ACCENT ON ITS OWN LETTER STAYS. Old TeX sets `\\"u` as the
+            # `u` and a dieresis on the SAME baseline; "a base below" then
+            # found the next line's letter and moved the accent there, and the
+            # prose read `Fur` / `$¨$ mus.` (held-out2 lib:31f55b2d27c8 p4, the
+            # worst page of ours in state 145). `_compose_text_accents` joins
+            # the two later, in their own row.
+            if any(b is not g and (b.text or "").isalpha() and len(b.text or "") == 1
+                   and b.rect[0] <= g.rect[2] and b.rect[2] >= g.rect[0]
+                   and abs(b.baseline - g.baseline) <= 0.3 * max(g.size, 1.0)
+                   for b in row):
                 continue
             target = None
             for nb in (g.stream + 1, g.stream - 1):

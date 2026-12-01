@@ -852,6 +852,13 @@ _AMS = {
     "subsetsqequal": r"\sqsubseteq", "supersetsqequal": r"\sqsupseteq",
     "trianglesolid": r"\blacktriangle", "circlesolid": r"\bullet",
     "lessmuch": r"\lll", "greatermuch": r"\ggg",
+    # newtx/newpx symbol fonts (txsya, txsyc, pxsys, zplx), unread on
+    # held-out lib:840d3e7b6fef p242 (one of the three worst pages of ours in
+    # state 145): the corner quotes of `\ulcorner(true, true)\urcorner`, the
+    # `:=` of `x \wedge y := \wedge(x, y)`, a slashed empty set, an equals
+    "rightanglenw": r"\ulcorner", "rightanglene": r"\urcorner",
+    "rightanglesw": r"\llcorner", "rightanglese": r"\lrcorner",
+    "colonequal": ":=", "emptysetAlt2": r"\varnothing", "equalx": "=",
     "curlyless": r"\prec", "curlygreater": r"\succ",
     # MSBM "7D `planckover2pi` is the SLASHED h, `\hslash` (amssymb.sty:
     # \DeclareMathSymbol{\hslash}{\mathord}{AMSb}{"7D}); "7E `planckover2pi1`
