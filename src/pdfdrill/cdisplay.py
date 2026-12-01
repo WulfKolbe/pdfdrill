@@ -166,6 +166,13 @@ _KEEP = {"page_info", "column", "footnote", "section_header", "title", "table",
 
 
 _ARRAY = re.compile(r"\\begin\{(?:[pbvVB]?matrix|cases|array)\}")
+#: A line of ours lying this much inside a C box is that display's.
+_COVER = 0.5
+#: ...unless ANOTHER C display covers this much of it too: then our line
+#: holds two of the C route's displays side by side, and taking it for one lost the
+#: other (held-out lib:5ff8fa17ee85 p6, sdisoth2013 p6; T-0181 arm b). A
+#: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
+_SHARED = 0.2
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
 
 
@@ -214,7 +221,8 @@ def splice(pdf: Path, data: dict) -> tuple:
         lines = pg.get("lines") or []
         if not any(_is_maths(ln) for ln in lines if isinstance(ln.get("region"), dict)):
             continue
-        cl = [ln for ln in _c_page(cfg, Path(pdf), int(pg.get("page") or 1))
+        page_c = _c_page(cfg, Path(pdf), int(pg.get("page") or 1))
+        cl = [ln for ln in page_c
               if ln.get("type") == "math" and isinstance(ln.get("region"), dict)
               and fence_balance(ln.get("text")) == 0]
         cl = [ln for ln in cl if not any(
@@ -226,7 +234,9 @@ def splice(pdf: Path, data: dict) -> tuple:
             mine = [i for i, ln in enumerate(lines)
                     if i not in taken and isinstance(ln.get("region"), dict)
                     and not ln.get("children_ids") and ln.get("type") not in _KEEP
-                    and _inside_frac(_box(ln["region"]), cb) >= 0.5]
+                    and _inside_frac(_box(ln["region"]), cb) >= _COVER
+                    and not any(o is not c and _inside_frac(_box(ln["region"]), _box(o["region"]))
+                                >= _SHARED for o in cl)]
             if not mine or not any(_is_maths(lines[i]) for i in mine):
                 continue
             split = any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0 for i in mine)

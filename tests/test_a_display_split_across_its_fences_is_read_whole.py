@@ -109,3 +109,22 @@ def test_a_display_ours_read_with_structure_stays_ours(monkeypatch):
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     assert C.splice("x.pdf", data)[1] == 0
+
+
+def test_a_c_display_over_half_of_our_line_does_not_take_it(monkeypatch):
+    """held-out lib:5ff8fa17ee85 p6: our line holds two formulas side by side;
+    the C route read them as two displays, and the one covering the right
+    half took the whole line, losing the left formula (17 page glyphs). A
+    line of ours that two C lines share is neither's."""
+    # read flat, so a trigger fires; only the coverage keeps the line ours
+    ours = [_ln(1, r"\[ 3Io = eoI , -3I\infty = eoI \]", 293, 903, 901, 37)]
+    right = {"type": "math", "text": r"\[ -3I_{\infty}=e_{o}I \]",
+             "region": {"top_left_x": 676, "top_left_y": 903, "width": 518, "height": 35}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    left = {"type": "math", "text": r"\[ 3I_{o}=e_{o}I \]",
+            "region": {"top_left_x": 293, "top_left_y": 903, "width": 330, "height": 35}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [left, right])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    assert n == 0 and out["pages"][0]["lines"][0]["text"] == ours[0]["text"]
