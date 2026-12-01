@@ -2011,6 +2011,32 @@ class PageNode:
 
 
 # ------------------------------------------------------------------ U2 / U3
+def _is_footnote_rule(r, above, below) -> bool:
+    """TeX's `\\footnoterule`, not a bar: flush (2 pt) with the left edge of
+    the row above, shorter than 0.7 of that row, and that row RUNS ON past
+    the rule's right end (a glyph across it, or one starting within half an
+    em after it) as prose does; a numerator ends at or before its bar's end,
+    and whatever follows on its row is an em or more away. The row below is
+    the footnote, indented or opening with its raised marker."""
+    if not above or not below:
+        return False
+    # A FOOTNOTE IS SET SMALLER than the prose above its rule; a fraction's
+    # parts are one size (a964 p267's `\tfrac{(m+1)(m+2)}{2}` starts flush
+    # with its bar and its numerator row runs on -- without this it read as
+    # a footnote rule, 0.0215 -> 0.0719).
+    if max(g.size for g in below) > 0.9 * max(g.size for g in above):
+        return False
+    ax0 = min(g.rect[0] for g in above)
+    ax1 = max(g.rect[2] for g in above)
+    w = r.rect[2] - r.rect[0]
+    if abs(r.rect[0] - ax0) > 2.0 or w >= 0.7 * (ax1 - ax0):
+        return False
+    em = max((g.size for g in above), default=10.0)
+    end = r.rect[2]
+    return any(g.rect[0] < end < g.rect[2] or end <= g.rect[0] <= end + 0.5 * em
+               for g in above if (g.text or "").strip())
+
+
 def _is_grid_rule(r, rules) -> bool:
     """A table grid's rule: vertical, or horizontal with both ends on a
     vertical rule of the same set (to 1.5 pt). See the `is_math` of the
@@ -6930,6 +6956,14 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             #: denominator, letters interleaved (28 of 28 glyphs charged).
             if _is_grid_rule(r, rules):
                 continue
+            #: A FOOTNOTE RULE IS NO FRACTION BAR. It starts flush with the
+            #: left edge of the lines above and below it and is far shorter
+            #: than both; a bar sits under a numerator it centres. Read as a
+            #: bar, heldout2 sigma26-082 p22's footnote rule joined the last
+            #: prose line and two footnotes into one maths line (82 of the
+            #: page's 188 glyph findings).
+            if _is_footnote_rule(r, groups[up], groups[dn]):
+                continue
             #: A ROW THAT ALREADY STRADDLES THE BAR IS A FINISHED FRACTION.
             #: Merging it joins two complete text rows -- lib:c57ac038ae5f
             #: p293 L4 and L22, found by inkdrill-10.
@@ -7626,6 +7660,17 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # size and face; a second label row does.
                     if (diagrams and _in_diagram(g)
                             and _stacked_twin(g, groups[dest])):
+                        continue
+                    # NOT ACROSS A FOOTNOTE RULE. heldout2 sigma26-082 p22's
+                    # footnote marker `4` stands under the footnote rule; read
+                    # as a script of the last prose line above it, the
+                    # footnote's text followed it into that line.
+                    # (the rule marks the footnote area across the column,
+                    # not only under its own length)
+                    if any(_is_footnote_rule(fr, groups[dest], [g])
+                           and fr.rect[0] - 1 <= (g.rect[0] + g.rect[2]) / 2
+                           and g.baseline < fr.rect[1] < db
+                           for fr in rules if fr.role == "fraction"):
                         continue
                     moved.append((dest, g))
                 # A RUN IS BESIDE ITS BASE WHEN ITS HEAD IS. sigma26-090 p28's

@@ -126,3 +126,34 @@ def test_a_mathtime_glyph_is_spelled_as_what_it_is():
 
 def test_a_letter_of_a_mathtime_font_is_still_a_letter():
     assert tm.project("math-italic", "q", 113, "AIFOKJ+MT2MIT").latex == "q"
+
+
+def _row(x0, x1, base, size=10.0, step=5.0):
+    return [_op(x, base, size=size, ch="a", latex="a") for x in
+            [x0 + step * k for k in range(int((x1 - x0) / step))]]
+
+
+def test_a_footnote_rule_is_no_fraction_bar():
+    """heldout2 sigma26-082 p22: the footnote rule joined the last prose line
+    and the footnotes into one maths line."""
+    rule = _R((86.2, 86.2, 267.6, 86.6))
+    prose = _row(86.2, 385.0, 96.0)
+    note = _row(98.6, 458.0, 76.0, size=8.0)
+    assert dm._is_footnote_rule(rule, prose, note)
+
+
+def test_a_fraction_bar_under_its_numerator_is_no_footnote_rule():
+    bar = _R((100.0, 300.0, 130.0, 300.4))
+    num = _row(100.0, 130.0, 305.0) + _row(160.0, 200.0, 305.0)   # next numerator an em on
+    den = _row(108.0, 122.0, 292.0)
+    assert not dm._is_footnote_rule(bar, num, den)
+
+
+def test_a_tfrac_flush_with_its_bar_is_no_footnote_rule():
+    """lib:a9647f8e368f p267: `\\tfrac{(m+1)(m+2)}{2}`'s numerator starts flush
+    with its bar and its row runs on into the next numerator; its denominator
+    is the numerator's size, a footnote is smaller than the prose."""
+    bar = _R((100.0, 300.0, 160.0, 300.4))
+    num = _row(100.0, 160.0, 305.0, size=7.0) + _row(162.0, 220.0, 305.0, size=7.0)
+    den = _row(126.0, 134.0, 294.0, size=7.0)
+    assert not dm._is_footnote_rule(bar, num, den)
