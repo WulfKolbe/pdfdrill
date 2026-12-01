@@ -82,3 +82,21 @@ def test_numbered_lines_are_a_listing_not_a_table():
     rules, _ = _booktabs()
     rows = [_line(110, 487 - 12 * k, 390, 495 - 12 * k, cells=((0, str(k + 1)), (30, "while"))) for k in range(4)]
     assert pm.table_regions(_page(rules, rows)) == []
+
+
+def test_two_tables_one_under_the_other_split_at_their_double_rule():
+    """lib:d68e0271bd4d p334: six framed tables stacked, each meeting the next
+    at a double rule; read as one band, none matched MathPix's."""
+    upper = [(100, 600, 400, 600.5), (100, 585, 400, 585.4), (100, 560, 400, 560.4), (100, 540, 400, 540.4)]
+    lower = [(100, 537.6, 400, 538.0), (100, 520, 400, 520.4), (100, 500, 400, 500.4), (100, 480, 400, 480.4)]
+    rows = ([_line(110, 588 - 12 * k, 390, 596 - 12 * k) for k in range(4)]
+            + [_line(110, 525 - 12 * k, 390, 533 - 12 * k) for k in range(4)])
+    t = pm.table_regions(_page(upper + lower, rows))
+    assert len(t) == 2
+
+
+def test_a_header_double_rule_stays_inside_its_table():
+    rules = [(100, 600, 400, 600.5), (100, 585, 400, 585.4), (100, 582.6, 400, 583.0),
+             (100, 560, 400, 560.4), (100, 540, 400, 540.4)]
+    rows = [_line(110, 588, 390, 596)] + [_line(110, 565 - 12 * k, 390, 573 - 12 * k) for k in range(2)]
+    assert len(pm.table_regions(_page(rules, rows))) == 1

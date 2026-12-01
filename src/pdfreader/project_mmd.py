@@ -2921,6 +2921,26 @@ def _modal_leading(page: PageNode) -> float:
     return max(set(rounded), key=rounded.count)
 
 
+def _split_at_double_rules(chain: list) -> list:
+    """T-0182 -- tables set one under the other meet at a DOUBLE rule: the
+    bottom rule of one and the top rule of the next, 1-4 pt apart
+    (lib:d68e0271bd4d p334, six tables chained into one band). Split there
+    when both sides keep three distinct rules, so a header's
+    `\\hline\\hline` stays inside its table. `chain` is top first."""
+    ys = []
+    for r in chain:                       # distinct rules: duplicates share a y
+        if not ys or abs(ys[-1][1] - r[1]) > 0.3:
+            ys.append(r)
+    cuts = [i for i in range(1, len(ys)) if 0.8 < ys[i - 1][1] - ys[i][3] < 4.0]
+    pieces, start = [], 0
+    for i in cuts:
+        if i - start >= 3 and len(ys) - i >= 3:
+            pieces.append(ys[start:i])
+            start = i
+    pieces.append(ys[start:])
+    return pieces
+
+
 def _page_rule_bands(page: PageNode) -> list:
     """T-0182 -- the bands of the page's OWN horizontal rules that a table
     draws: rules sharing an x-extent (to 6 pt), at least two, chained in y.
@@ -2949,9 +2969,10 @@ def _page_rule_bands(page: PageNode) -> list:
             if r is not None and cur[-1][1] - r[3] < 0.25 * ph:
                 cur.append(r)
                 continue
-            if len(cur) >= 2:
-                out.append((min(x[0] for x in cur), min(x[1] for x in cur),
-                            max(x[2] for x in cur), max(x[3] for x in cur), len(cur)))
+            for piece in _split_at_double_rules(cur):
+                if len(piece) >= 2:
+                    out.append((min(x[0] for x in piece), min(x[1] for x in piece),
+                                max(x[2] for x in piece), max(x[3] for x in piece), len(piece)))
             cur = [r] if r is not None else []
     # ONE TABLE CUT AT ITS COLUMN RULES: a grid whose horizontal rules stop at
     # each vertical one yields side-by-side bands with the same top and
