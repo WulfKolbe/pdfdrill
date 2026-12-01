@@ -405,7 +405,9 @@ _SMALLCAPS_NAME = re.compile(r"smallcap|small-cap|\bsc\d*$|-sc\b|csc\d*\b",
 _LIBERTINE_ITALIC = re.compile(r"linlibertinet?b?i\d*$", re.I)
 _LIBERTINE_BOLD = re.compile(r"linlibertinet?bi?\d*$", re.I)
 _CM_SANS_ITALIC = re.compile(r"sf(ti|sl)\d*", re.I)
-_CM_SANS_BOLD = re.compile(r"sf(bx|b|sx)\d*", re.I)
+#: cm-super's bold: SFBX, SFBI/SFBO (bold italic/slanted), SFRB, SFSX (sans);
+#: the stem ends there, so CM Bright's regular SFBMR/SFBMO is not bold
+_CM_SANS_BOLD = re.compile(r"sf(bx|b|b[io]|sx|rb)(?=\d|\b)", re.I)
 
 #: B12 -- A SANS-SERIF FACE. lib:6d90e8d27b8b p174 sets its running head in
 #: cm-super sans (SFSS0900, the page number SFSX0900); read as plain text it
@@ -462,7 +464,11 @@ def is_small_caps(fontname: str) -> bool:
 #: family tests belong together; the regex is unchanged.
 _BOLD_NAME = re.compile(
     r"bold|"                          # Times-Bold, Arial,Bold, ...
-    r"\bcm(bx|b|ssbx|bxti|bxsl)\d*|"  # Computer Modern bold family
+    # the bold marker ends the stem (a digit or the name's end follows): CM
+    # BRIGHT's regular `CMBR10` begins `cmb` and is not bold -- held-out
+    # lib:4fe66a01e509 p335's body was read `\textbf` throughout
+    r"\bcm(bx|b|ssbx|bxti|bxsl|bsy)(?=\d|\b)|"  # Computer Modern bold family
+    r"\b(?:cm|hf)brbx\d*|"            # CM Bright's own bold (cmbrbx, hfbrbx)
     r"\bcmssdc\d*|"                   # CM sans demi condensed
     r"-(bd|bold|semibold|black|heavy)\b|"
     # 814 — URW NAMED TIMES' BOLD "MEDIUM". `\textbf` under `times`/`mathptmx`

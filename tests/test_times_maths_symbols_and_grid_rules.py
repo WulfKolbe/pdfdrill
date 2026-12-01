@@ -214,3 +214,14 @@ def test_a_nameless_sign_of_a_cid_font_takes_its_character():
     had no token, and a maths span wrote U+FFFD for it."""
     for ch in "-+=()":
         assert tm.project("text", dm._uni_name(ch), 1162, "X+SourceSansPro-Regular").latex is not None
+
+
+@pytest.mark.parametrize("font,bold", [
+    ("X+CMBR10", False), ("X+SFBMR10", False), ("X+SFBMO10", False), ("X+HFBR10", False),
+    ("X+CMBRBX10", True), ("X+HFBRBX10", True), ("X+CMBX10", True), ("X+CMB10", True),
+    ("X+CMBSY10", True), ("X+SFBX1000", True), ("X+SFBI1000", True), ("X+SFRB1000", True),
+])
+def test_cm_bright_regular_is_not_bold(font, bold):
+    """held-out lib:4fe66a01e509 p335: `cm(b)\\d*` matched CMBR10 (CM Bright's
+    regular) at `cmb`, and the body read `\\textbf` (1200 style findings)."""
+    assert tm.is_bold(font) is bold
