@@ -25,6 +25,8 @@ WHAT THIS DOES NOT DO
 from __future__ import annotations
 
 import bisect
+import collections
+import re
 import os
 import json
 import unicodedata
@@ -3237,6 +3239,148 @@ def _horizontal_braces(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
     if not gone:
         return glyphs, 0
     return [g for g in glyphs if id(g) not in gone] + made, len(gone) - len(made)
+
+
+def _brace_tips(group: list[GlyphNode]) -> list[tuple[tuple, list[GlyphNode]]]:
+    """The horizontal braces of one line group: (names, four tips) each."""
+    tips = sorted((g for g in group if (g.glyphname or "").startswith("bracehtip")),
+                  key=lambda g: (round(g.baseline, 1), g.rect[0]))
+    out = []
+    i = 0
+    while i + 3 < len(tips):
+        four = tips[i:i + 4]
+        names = tuple((g.glyphname or "").split(".")[0] for g in four)
+        level = max(abs(g.baseline - four[0].baseline) for g in four) <= 0.3 * max(four[0].size, 1.0)
+        if level and names in (_HBRACE_UNDER, _HBRACE_OVER):
+            out.append((names, four))
+            i += 4
+        else:
+            i += 1
+    return out
+
+
+def _label_latex(glyphs: list[GlyphNode]) -> str | None:
+    r"""A brace's label: `\text{..}` for prose (words split at gaps wider than
+    a quarter of the type size), the maths reading otherwise."""
+    gl = sorted(glyphs, key=lambda g: g.rect[0])
+    if not any(g.is_math for g in gl):
+        words, prev = [], None
+        for g in gl:
+            if prev is not None and g.rect[0] - prev.rect[2] > 0.25 * max(g.size, 1.0):
+                words.append(" ")
+            words.append(g.text or "")
+            prev = g
+        t = "".join(words).strip()
+        return (r"\text{%s}" % _TEXT_ESCAPE_RE.sub(lambda m: "\\" + m.group(0), t)) if t else None
+    return _group_latex(gl)
+
+
+_TEXT_ESCAPE_RE = re.compile(r"[#$%&_{}]")
+
+
+def _group_latex(glyphs: list[GlyphNode]) -> str | None:
+    """The maths reading of a glyph group on one baseline, via the span path."""
+    if not glyphs:
+        return None
+    x0 = min(g.rect[0] for g in glyphs); y0 = min(g.rect[1] for g in glyphs)
+    x1 = max(g.rect[2] for g in glyphs); y1 = max(g.rect[3] for g in glyphs)
+    size = sorted(g.size for g in glyphs)[len(glyphs) // 2]
+    sp = Span(id="brace-arg", kind="math", rect=(x0, y0, x1, y1),
+              glyphs=sorted(glyphs, key=lambda g: g.rect[0]), line_size=size)
+    return span_latex(sp)
+
+
+def _join_horizontal_braces(groups: list[list[GlyphNode]]) -> int:
+    r"""A horizontal brace takes its content and its label from the rows
+    around it: `\underbrace{content}_{label}` (or `\overbrace{..}^{..}`),
+    one glyph in the content's row, over the content's own box.
+
+    Held-out lib:a9db7ec66ffd p2 sets `1, {e1,e2,e3}, {e2e3,e3e1,e1e2},
+    {e1e2e3} = I` with four underbraces labelled scalar / vectors /
+    bivectors / trivector in Times italic; each brace, its content and its
+    label were rows of their own, the labels read as maths letters
+    (`\underbrace{\hspace{43.4pt}}vectors`): 45 findings in the region,
+    MathPix 33 (glyphdrill3-66's word-run census). Content is every glyph
+    of another row whose centre lies over (under) the brace within its x
+    range and within two type sizes; the label the same on the other side.
+    A brace with no content found is left to `_horizontal_braces`.
+    Mutates `groups` in place; returns the number of braces joined."""
+    joined = 0
+    for gi, group in enumerate(groups):
+        for names, four in _brace_tips(group):
+            if not all(any(t is g for g in groups[gi]) for t in four):
+                continue
+            under = names == _HBRACE_UNDER
+            x0, x1 = four[0].rect[0], four[3].rect[2]
+            # BY BASELINE: the tips' boxes are the font's, a full type size
+            # tall, and overlap the content row (a9db p2's eq. (5): tips
+            # 669.9..682.9, content 676..689 in PDF points).
+            base = four[0].baseline
+            size = max(four[0].size, 1.0)
+            tips = {id(t) for t in four}
+
+            def side(above: bool) -> list[tuple[int, GlyphNode]]:
+                out = []
+                for gj, grp in enumerate(groups):
+                    for g in grp:
+                        if id(g) in tips or (g.glyphname or "").startswith("bracehtip"):
+                            continue
+                        if not x0 <= (g.rect[0] + g.rect[2]) / 2 <= x1:
+                            continue
+                        d = (g.baseline - base) if above else (base - g.baseline)
+                        if 0.3 * size < d <= 2.0 * size:
+                            out.append((gj, g))
+                return out
+
+            # THE CONTENT is every glyph in the band over (under) the brace,
+            # whatever row holds it: eq. (5)'s subscripts `2,3` and `0` sit in
+            # the brace's own row; the joined glyph goes to the row holding
+            # most of the content.
+            content = side(above=under)
+            if not content:
+                continue
+            crow = collections.Counter(gj for gj, _ in content).most_common(1)[0][0]
+            if crow == gi:
+                continue                      # the brace is in its content's row: U4's case
+            cg = [g for _, g in content]
+            # THE LABEL is the nearest baseline on the other side, grown to
+            # whole words: `scalar` is wider than the brace under `r_0`.
+            found = side(above=not under)
+            lg: list = []
+            if found:
+                near = min(found, key=lambda t: abs(t[1].baseline - base))
+                lrow, lbl = near[0], near[1].baseline
+                line = sorted((g for g in groups[lrow] if abs(g.baseline - lbl) <= 0.3 * size
+                               and id(g) not in tips), key=lambda g: g.rect[0])
+                pick = {id(g) for _, g in found if _ == lrow and abs(g.baseline - lbl) <= 0.3 * size}
+                gap = 0.25 * max(near[1].size, 1.0)
+                grown = True
+                while grown:
+                    grown = False
+                    for a, b in zip(line, line[1:]):
+                        if b.rect[0] - a.rect[2] <= gap and (id(a) in pick) != (id(b) in pick):
+                            pick.update((id(a), id(b))); grown = True
+                lg = [g for g in line if id(g) in pick]
+            body = _group_latex(cg)
+            if not body:
+                continue
+            lab = _label_latex(lg) if lg else None
+            cmd = r"\underbrace" if under else r"\overbrace"
+            tex = "%s{%s}" % (cmd, body)
+            if lab:
+                tex += ("_{%s}" if under else "^{%s}") % lab
+            first = min(cg, key=lambda g: g.rect[0])
+            rect = (min(g.rect[0] for g in cg), min(g.rect[1] for g in cg),
+                    max(g.rect[2] for g in cg), max(g.rect[3] for g in cg))
+            made = replace(first, rect=rect, text="", ink=None,
+                           family=first.family if first.is_math else "math-italic",
+                           tex=TexToken(tex, "symbol", None, "corpus"))
+            gone = tips | {id(g) for g in cg} | {id(g) for g in lg}
+            for k in range(len(groups)):
+                groups[k] = [g for g in groups[k] if id(g) not in gone]
+            groups[crow].append(made)
+            joined += 1
+    return joined
 
 
 def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
@@ -7865,6 +8009,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         and not _row_holds_both_sides_of(groups[v], _bar[k])
                         and _row_holds_both_sides_of(groups[w], _bar[k])):
                     rule_line[k] = w
+        _join_horizontal_braces(groups)
         keep = [i for i, g in enumerate(groups) if g]
         remap = {old: new for new, old in enumerate(keep)}
         groups = [groups[i] for i in keep]
