@@ -128,3 +128,17 @@ def test_a_c_display_over_half_of_our_line_does_not_take_it(monkeypatch):
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
     out, n, _ = C.splice("x.pdf", data)
     assert n == 0 and out["pages"][0]["lines"][0]["text"] == ours[0]["text"]
+
+
+def test_a_c_reading_that_drops_the_display_is_not_taken(monkeypatch):
+    """held-out Chats-5 p6: ours split the display into its `\\infty` row and
+    the rest; the C route read the box as `-`, and taking it lost the
+    formula."""
+    rows = [_ln(1, r"\[ \infty \]", 300, 790, 40, 20),
+            _ln(2, r"\[ \sum_{n=1}(-1)^{n} \ln (1 + \frac{1}{n} ) . \]", 300, 812, 400, 40)]
+    c = {"type": "math", "text": r"\[ - \]",
+         "region": {"top_left_x": 290, "top_left_y": 785, "width": 420, "height": 70}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in rows]}]}
+    assert C.splice("x.pdf", data)[1] == 0

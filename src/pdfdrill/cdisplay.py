@@ -43,6 +43,18 @@ _CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\
                     r"|\\[bB]igg?r(?:\)|\]|\\\}|\\rangle)|(?<!\\)\)|(?<!\\)\]|\\\}")
 
 
+#: A C reading must carry at least this share of the symbols of the lines it
+#: replaces (see `splice`).
+_SYMBOLS_KEPT = 0.5
+_COMMAND = re.compile(r"\\[A-Za-z]+|\\.|[{}\s$&^_]")
+
+
+def _symbols(text) -> int:
+    """How many symbols a reading sets: its text without commands, braces,
+    spaces, script marks and maths delimiters."""
+    return len(_COMMAND.sub("", text or ""))
+
+
 def fence_balance(text: str) -> int:
     """Fences opened minus fences closed, by their spellings in a reading."""
     t = text or ""
@@ -257,6 +269,12 @@ def splice(pdf: Path, data: dict) -> tuple:
                         if _is_maths(lines[i]))
                     and bool(_STRUCT.search(c.get("text") or "")))
             if not split and not rows_split and not flat:
+                continue
+            # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
+            # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`
+            # into its `\infty` row and the rest, and the C route read the
+            # box as `-`: the splice took it and the whole formula was lost.
+            if _symbols(c.get("text")) < _SYMBOLS_KEPT * sum(_symbols(lines[i].get("text")) for i in mine):
                 continue
             if who is None:
                 who = identity(cfg[:2])
