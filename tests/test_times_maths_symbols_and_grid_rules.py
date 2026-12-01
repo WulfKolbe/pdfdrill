@@ -245,3 +245,14 @@ def test_newpx_equalx_is_an_equals_sign():
     text) had no character and no token; `X = {...}` printed U+FFFD."""
     assert tm.tex_name_char("equalx") == "="
     assert tm.project(tm.family_of("X+zplx-regular"), "equalx", 3, "X+zplx-regular").latex == "="
+
+
+def test_the_two_epsilons_the_right_way_round():
+    """cmmi's `epsilon1` (code 15) is the lunate \\epsilon, its `epsilon` (code
+    34) \\varepsilon (held-out lib:6f8e6028000c p2, lib:45f88c7592a6 p159)."""
+    f = "X+CMMI10"
+    assert tm.project(tm.family_of(f), "epsilon1", 15, f).latex == r"\epsilon"
+    assert tm.project(tm.family_of(f), "epsilon", 34, f).latex == r"\varepsilon"
+    assert tm.tex_name_char("epsilon1") == "ϵ"
+    assert tm._alphanumeric(0x1D700) == r"\varepsilon" and tm._alphanumeric(0x1D716) == r"\epsilon"
+    assert tm._alphanumeric(0x1D711) == r"\varphi" and tm._alphanumeric(0x1D719) == r"\phi"

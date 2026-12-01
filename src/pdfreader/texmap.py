@@ -221,11 +221,13 @@ def greek_latex(glyphname: str | None) -> str | None:
     was set in. Returns None for anything else."""
     if not glyphname:
         return None
+    if glyphname in _VARIANTS:
+        return _VARIANTS[glyphname]
     if glyphname in _UPPER_GREEK:
         return "\\" + glyphname
     if glyphname in _GREEK:
         return "\\" + glyphname
-    return _VARIANTS.get(glyphname)
+    return None
 
 
 def is_drawing(fontname: str) -> bool:
@@ -672,9 +674,15 @@ _GREEK = {
     "iota", "kappa", "lambda", "mu", "nu", "xi", "pi", "rho", "sigma", "tau",
     "upsilon", "phi", "chi", "psi", "omega",
 }
-# TeX's "variant" glyph names, where the name carries the \var prefix
+# TeX's "variant" glyph names, where the name carries the \var prefix --
+# EXCEPT EPSILON, which runs the other way: cmmi's `epsilon1` (code 15) is the
+# lunate \epsilon and its `epsilon` (code 34) is \varepsilon (Adobe: epsilon is
+# U+03B5 ε, epsilon1 U+03F5 ϵ). Held-out lib:6f8e6028000c p2 sets code 15 and
+# read \varepsilon, 7 formula regions not exact for that alone; lib:45f88c7592a6
+# p159 sets code 34 and read \epsilon (wkolbe-97, glyphdrill3-66's census).
 _VARIANTS = {
-    "epsilon1": r"\varepsilon",
+    "epsilon": r"\varepsilon",
+    "epsilon1": r"\epsilon",
     "theta1": r"\vartheta",
     "rho1": r"\varrho",
     "phi1": r"\varphi",
@@ -1755,10 +1763,12 @@ def _alphanumeric(cp: int) -> str | None:
     """LaTeX for a Mathematical Alphanumeric Symbols codepoint."""
     # Greek italic run: U+1D6FC is alpha, and the Greek names follow in order
     if 0x1D6FC <= cp <= 0x1D71B:
-        greek = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta",
+        # U+1D700 is ε and U+1D711 φ: \varepsilon and \varphi (the symbol
+        # forms ϵ U+1D716 and ϕ U+1D719 are \epsilon and \phi, in `tail`)
+        greek = ["alpha", "beta", "gamma", "delta", "varepsilon", "zeta", "eta",
                  "theta", "iota", "kappa", "lambda", "mu", "nu", "xi",
                  "omicron", "pi", "rho", "varsigma", "sigma", "tau",
-                 "upsilon", "phi", "chi", "psi", "omega"]
+                 "upsilon", "varphi", "chi", "psi", "omega"]
         idx = cp - 0x1D6FC
         if idx < len(greek):
             name = greek[idx]

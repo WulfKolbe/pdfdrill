@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "897a5fdd2f9cb09dd0d2963656ba1efc32be266ca507eb26201ed169b2b3c22f",
+"texmap_sha256": "984c68570032e05ac91ecf6470be334954b92c11d4473b30d0acf223cca3e1c3",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -3530,12 +3530,12 @@ null
 null
 ],
 "epsilon": [
-"\\epsilon",
+"\\varepsilon",
 "atom",
 null
 ],
 "epsilon1": [
-"\\varepsilon",
+"\\epsilon",
 "atom",
 null
 ],

@@ -45,7 +45,10 @@ class TestGreekAndVariants:
 
     def test_variant_names_carry_the_var_prefix(self):
         assert project("math-italic", "theta1").latex == r"\vartheta"
-        assert project("math-italic", "epsilon1").latex == r"\varepsilon"
+        # epsilon runs the other way: cmmi code 15 `epsilon1` is the lunate
+        # \epsilon, code 34 `epsilon` is \varepsilon (wkolbe-97, 2026-12-01)
+        assert project("math-italic", "epsilon1").latex == r"\epsilon"
+        assert project("math-italic", "epsilon").latex == r"\varepsilon"
         assert project("math-italic", "rho1").latex == r"\varrho"
 
     def test_named_latin_symbols(self):
