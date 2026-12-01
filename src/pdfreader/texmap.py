@@ -903,6 +903,13 @@ _AMS_UNVERIFIED = {"anticlockwise", "epsiloninv", "triangleinv", "notbar",
 #   \bigodot "4A   \bigoplus "4C   \bigotimes "4E
 #   \sum "50  \prod "51  \intop "52  \bigcup "53  \bigcap "54
 #   \biguplus "55  \bigwedge "56  \bigvee "57  \coprod "60
+#: The big operators a Unicode maths font names by codepoint (see
+#: `_project_name`).
+_UNICODE_BIGOPS = frozenset({r"\sum", r"\prod", r"\coprod", r"\int", r"\oint", r"\iint",
+                             r"\iiint", r"\bigcup", r"\bigcap", r"\bigoplus", r"\bigotimes",
+                             r"\bigodot", r"\bigvee", r"\bigwedge", r"\biguplus", r"\bigsqcup"})
+
+
 _BIGOP_BASE = {
     "summation": r"\sum",
     "product": r"\prod",
@@ -1538,6 +1545,11 @@ def _project_name(family: str, glyphname: str | None,
         # literal string would be answering a different question.
         _u = unicode_latex(glyphname)
         if _u is not None:
+            # A UNICODE MATHS FONT'S BIG OPERATOR IS A BIG OPERATOR: held-out
+            # Chats-5 p6's LatinModernMath sums came as atoms, and their
+            # limits never stacked (`\sum n\infty=1`)
+            if family == "unicode-math" and _u in _UNICODE_BIGOPS:
+                return TexToken(_u, "bigop", None, "unicode")
             return TexToken(_u, "atom", None, "unicode")
     if not glyphname:
         # One identity survives a missing glyph name: MSBM10's blackboard

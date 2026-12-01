@@ -199,3 +199,11 @@ def test_a_letter_of_a_unicode_maths_font_is_a_figure_label():
     arrow = _op(10.0, 100.0, ch="→", latex=r"\rightarrow")
     arrow.family = "unicode-math"
     assert not dm._figure_label_glyph(arrow)
+
+
+def test_a_unicode_maths_sum_is_a_big_operator():
+    """held-out Chats-5 p6: LatinModernMath sums came as atoms and their
+    limits never stacked; as big operators they read `\\sum_{n=1}^{\\infty}`."""
+    assert tm.project("unicode-math", "uni2211", -1, "X+LatinModernMath-Regular").kind == "bigop"
+    assert tm.project("unicode-math", "uni222B", -1, "X+LatinModernMath-Regular").kind == "bigop"
+    assert tm.project("text", "uni2211", -1, "X+SomeText").kind == "atom"
