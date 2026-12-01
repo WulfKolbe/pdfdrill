@@ -187,3 +187,15 @@ def test_a_unicode_maths_glyph_takes_its_token_from_its_character():
     assert dm._uni_name("\U0001d45b") == "u1D45B"
     assert tm.project("unicode-math", dm._uni_name("\U0001d45b"), -1, "X+LatinModernMath-Regular").latex == "n"
     assert tm.project("unicode-math", dm._uni_name("∑"), -1, "X+LatinModernMath-Regular").latex == r"\sum"
+
+
+def test_a_letter_of_a_unicode_maths_font_is_a_figure_label():
+    """held-out lib:6e29eb223a57 p8 labels its figure in Cambria Math; left to
+    the region as drawing ink, the labels were dropped and the figure lost
+    its `diagram` line."""
+    g = _op(10.0, 100.0, ch="\U0001d472", latex="K")
+    g.family = "unicode-math"
+    assert dm._figure_label_glyph(g)
+    arrow = _op(10.0, 100.0, ch="→", latex=r"\rightarrow")
+    arrow.family = "unicode-math"
+    assert not dm._figure_label_glyph(arrow)

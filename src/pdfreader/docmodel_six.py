@@ -3560,8 +3560,13 @@ def _figure_label_glyph(g) -> bool:
     filter is FOR -- arrowheads and marks a drawing stamps as glyphs -- comes
     from symbol and maths fonts, which this leaves to the region.
     """
+    # ...and a letter or digit of a UNICODE MATHS font: held-out
+    # lib:6e29eb223a57 p8 labels its figure `\bar{K}_{doc4}; K_q` in Cambria
+    # Math, a `unicode-math` family since b969fed7; left to the region, the
+    # labels were dropped and the figure lost its `diagram` line. Its arrows
+    # and marks stay the figure's.
     t = g.text or ""
-    return (g.family in ("text", "text-cm") and len(t) == 1
+    return (g.family in ("text", "text-cm", "unicode-math") and len(t) == 1
             and (t.isalnum() or t in _LABEL_SIGNS))
 
 
@@ -9419,13 +9424,20 @@ def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> Non
         recs = page_rec["lines"]
         kids: dict = {}
         for rec in recs:
-            if rec.get("children_ids") or rec.get("type") not in ("text", "rotated_text", "list_item"):
+            # a LABEL SET IN A MATHS FONT is a label too: held-out
+            # lib:6e29eb223a57 p8's `\bar{K}_{doc4}; K_q` are Cambria Math
+            # (a `unicode-math` family since b969fed7); read as maths lines,
+            # the figure kept no child and lost its `diagram` line
+            if rec.get("children_ids") or rec.get("type") not in (
+                    "text", "rotated_text", "list_item", "math"):
                 continue
             i = rec.get("_i")
             if i is None or not (0 <= i < len(p.lines)) or not p.lines[i].glyphs:
                 continue
             ln = p.lines[i]
             words = _re.sub(r"\$[^$]*\$", "x", rec.get("text") or "").strip()
+            if rec.get("type") == "math":     # a maths label: its own glyphs
+                words = "".join(g.text or "" for g in ln.glyphs).strip()
             if _re.match(r"^\(?[a-z]\)\s", words):
                 continue
             if not (rec.get("type") == "rotated_text" or len(words) <= 12):
@@ -9450,6 +9462,10 @@ def _add_diagram_containers(out: dict, pages: list["PageNode"], k: float) -> Non
                 x1 = max(x1, ln.rect[2]); y1 = max(y1, ln.rect[3])
             did = f"{page_rec.get('image_id') or p.page}-dia{n}"
             for rec, _ in kids[n]:
+                if rec.get("type") == "math":
+                    # a label is set at its own size, inline, not as a display
+                    _t = _re.sub(r"^\s*\\\[\s*|\s*\\\]\s*$", "", rec.get("text") or "")
+                    rec["text"] = rec["text_display"] = "$%s$" % _t.strip()
                 rec["type"] = "diagram_info"
                 rec["parent_id"] = did
                 moved.add(rec["id"])
