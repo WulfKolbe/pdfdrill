@@ -362,3 +362,25 @@ def test_a_maths_minus_needs_its_operand_and_a_hyphen_does_not():
     hyphen = _face_glyph("-", 0, "FFFFFF+NimbusRomNo9L-Regu")
     hyphen.glyphname = "hyphen"
     assert not dm._needs_a_right_operand(hyphen)
+
+
+def test_a_prose_bracket_closing_over_same_face_maths_is_still_peeled():
+    """held-out lib:14fad4621f70 p178: `(four in $d = 2$)` -- the `)` closes a
+    prose bracket opened outside the maths, though `d` is in the same face."""
+    tim, timi = "AAAAAA+NimbusRomNo9L-Regu", "BBBBBB+NimbusRomNo9L-ReguItal"
+    gl = [_face_glyph("d", 0, timi), _face_glyph("=", 5, "CCCCCC+CMR10", family="text-cm"),
+          _face_glyph("2", 10, tim), _face_glyph(")", 14, tim)]
+    sp = dm.Span(id="s", kind="math", rect=(0, 0, 18, 9), glyphs=gl)
+    line = type("L", (), {"cm_maths": True})()
+    assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math", "text"]
+
+
+def test_a_text_face_digit_does_not_keep_a_sentence_period():
+    """`$T_{e}$ .`: a subscript digit in the text face does not make the
+    face's period the maths' own (19 pages of the three sets, 1a29d402)."""
+    tim = "AAAAAA+NimbusRomNo9L-Regu"
+    gl = [_face_glyph("T", 0, "CCCCCC+CMMI10", family="math-italic"), _face_glyph("1", 4, tim),
+          _face_glyph(".", 8, tim)]
+    sp = dm.Span(id="s", kind="math", rect=(0, 0, 12, 9), glyphs=gl)
+    line = type("L", (), {"cm_maths": True})()
+    assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math", "text"]

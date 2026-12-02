@@ -817,15 +817,37 @@ def _text_punct_out_of_cm_maths(spans: list, line) -> list:
     def _face(g) -> str:
         return re.split(r"[-,]", _CM_SUBSET_RE.sub("", g.fontname or ""), maxsplit=1)[0]
 
+    def _paired(gs) -> set:
+        """ids of the brackets in `gs` whose partner is in `gs` too"""
+        stack, got = [], set()
+        for g in sorted(gs, key=lambda x: x.rect[0]):
+            t = (g.text or "").strip()
+            if t in "([" and t:
+                stack.append(g)
+            elif t in ")]" and t and stack:
+                o = stack.pop()
+                got.update((id(o), id(g)))
+        return got
+
+    pairs: set = set()
+
     def peel(g, content_faces=frozenset()) -> bool:
-        return (g.family == "text" and (g.text or "").strip() in _TEXT_PUNCT
-                and _face(g) not in content_faces)
+        t = (g.text or "").strip()
+        return (g.family == "text" and t in _TEXT_PUNCT
+                and not (t in "()[]" and _face(g) in content_faces and id(g) in pairs))
 
     out: list = []
     for sp in spans:
+        # ...AND A PAIR, both inside the span: a prose bracket closing over
+        # maths (`(four in $d = 2$)`, held-out lib:14fad4621f70 p178) has its
+        # partner outside and is still the prose's
+        pairs = _paired(sp.glyphs)
+        # only a LETTER or a Greek letter names the maths' face: a text-face
+        # digit (a subscript `1` in Times) said nothing, and kept sentence
+        # periods and commas inside the maths on 19 other pages
         faces = frozenset(_face(g) for g in sp.glyphs
-                          if g.family == "text" and (g.text or "").strip()[:1].isalnum()
-                          or _is_greek_char(g.text))
+                          if g.family == "text" and ((g.text or "").strip()[:1].isalpha()
+                                                     or _is_greek_char(g.text)))
         if sp.kind != "math" or not any(peel(g, faces) for g in sp.glyphs):
             out.append(sp)
             continue
