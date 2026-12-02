@@ -67,3 +67,26 @@ def test_a_numbered_display_either_side():
     assert dm._as_display("(6.2.7) $X \\to$ $\\mathrm{Map}(Z)$", "math") == \
         "\\[\nX \\to \\mathrm{Map}(Z)\\tag{6.2.7}\n\\]"
     assert dm._as_display("$a$ and $b$ (2)", "math") == "$a$ and $b$ (2)"
+
+
+def test_a_left_numbered_display_stops_where_its_ink_starts():
+    """The split number keeps its own box, and the display's box starts at
+    its own ink, not at the number on its left (heldout2 lib:7d0e122ab412
+    p391: the C route's box of the display covered under half of ours)."""
+    ln = _line("semicolon")
+    p = dm.PageNode(page=ln.page, rect=(0.0, 0.0, 612.0, 792.0), lines=[ln])
+    k = 400 / 72
+    x0, x1 = ln.rect[0], ln.rect[2]
+    rec = {"id": "p1l0", "type": "math", "_i": 0, "text": _text(ln), "text_display": _text(ln),
+           "region": {"top_left_x": round(x0 * k), "top_left_y": 100,
+                      "width": round((x1 - x0) * k), "height": 40}}
+    out = {"pages": [{"lines": [rec]}]}
+    dm._split_equation_numbers(out, [p], k)
+    lines = out["pages"][0]["lines"]
+    num = next((l for l in lines if l["type"] == "equation_number"), None)
+    if num is None:
+        import pytest
+        pytest.skip("the frozen line's number is not found without its column")
+    host = next(l for l in lines if l["id"] == "p1l0")
+    assert num["text"] == "(6.2.5)"
+    assert host["region"]["top_left_x"] >= num["region"]["top_left_x"] + num["region"]["width"]

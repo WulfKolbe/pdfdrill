@@ -9395,10 +9395,17 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
                     rec[_key] = _t.replace(_tg, "")
                 elif _at >= 0:
                     rec[_key] = (_t[:_at] + _t[_at + len(_tagtext):]).strip()
-            # …and the display stops where its own ink stops.
+            # …and the display stops where its own ink stops, ON BOTH SIDES:
+            # a number at the LEFT margin (heldout2 lib:7d0e122ab412 p391's
+            # `(3) a\wedge B := ..`) left the display's box starting at the
+            # number, so the C route's box of the same display covered under
+            # half of it and the splice never compared them.
+            _bl = min(g.rect[0] for g in body)
+            bx0 = _bl if tx1 <= _bl else ln.rect[0]
+            rec["region"]["top_left_x"] = round((bx0 - p.rect[0]) * k)
             rec["region"]["width"] = max(
-                1, round((bx1 - ln.rect[0]) * k))
-            rec["cnt"] = _contour((ln.rect[0], ln.rect[1], bx1, ln.rect[3]),
+                1, round((bx1 - bx0) * k))
+            rec["cnt"] = _contour((bx0, ln.rect[1], bx1, ln.rect[3]),
                                   p, k)
             made.append((rec, num))
         for host, num in made:
