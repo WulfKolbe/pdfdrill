@@ -239,6 +239,10 @@ def is_drawing(fontname: str) -> bool:
 # the maths font because OT1 has no angle brackets, and projecting them as
 # mathematics turns `<omtext xml:id="foo">` into `$<$ omtext xml:id="foo" $>$`.
 _MONO_NAME = re.compile(
+    # txfonts' and newtx's typewriter faces carry no size digit: txtt,
+    # txbtt, t1xtt, t1xbtt (held-out lib:840d3e7b6fef p242's code read
+    # `\mathrm`; agreed with inkdrill-11, whose style() takes the same names)
+    r"^t1?xb?tt$|"
     r"\bcm(tt|sltt|itt|tex|vtt)\d*|"
     # 781 -- SFTT is TeX's OWN typewriter in T1 (cm-super), and the measured
     # route cannot see it on a short document: `measure_monospace` needs 100

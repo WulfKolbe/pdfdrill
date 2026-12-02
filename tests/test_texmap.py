@@ -992,3 +992,13 @@ def test_a_cm_maths_italic_capital_greek_is_var():
     assert project(family_of(f), "gamma", 13, f).latex == r"\gamma"
     m = "ABCDEF+MTMI"
     assert project(family_of(m), "Gamma", 0, m).latex == r"\Gamma"
+
+
+def test_txfonts_typewriter_faces_are_monospace():
+    """held-out lib:840d3e7b6fef p242 sets its code in newtx's t1xtt; the name
+    carries no size digit and read as a text face (`\\mathrm{true}`)."""
+    from pdfreader import texmap as tm
+    for f in ("ABCDEF+txtt", "ABCDEF+txbtt", "ABCDEF+t1xtt", "ABCDEF+t1xbtt"):
+        assert tm.is_monospace(f), f
+    for f in ("ABCDEF+txr", "ABCDEF+t1xr"):
+        assert not tm.is_monospace(f), f
