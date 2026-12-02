@@ -39,3 +39,17 @@ def test_a_brace_in_its_contents_own_row_is_left_to_the_tip_merge():
     a = _g("a", 100.0, 5.0, 673.9, "a")
     groups = [_tips(99.7, 117.6, 673.9) + [a]]
     assert dm._join_horizontal_braces(groups) == 0
+
+
+def test_the_joined_brace_owns_the_whole_drawing():
+    """a9db p2 (8a489776): the joined glyph took the first content glyph's
+    stream and ink, and the line's region lost the brace and its label."""
+    r = _g("r", 104.6, 3.9, 679.5, "r")
+    r.stream = 7
+    label = [_g("l%d" % i, 99.0 + 3.5 * i, 3.4, 664.1, ch, size=7.6, family="text")
+             for i, ch in enumerate("scalar")]
+    groups = [[r], _tips(99.7, 117.6, 673.9), label]
+    assert dm._join_horizontal_braces(groups) == 1
+    made = groups[0][0]
+    assert made.stream == -1 and made.id != r.id
+    assert dm.glyph_box(made)[1] <= min(g.rect[1] for g in label)

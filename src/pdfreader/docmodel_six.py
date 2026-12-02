@@ -3372,7 +3372,16 @@ def _join_horizontal_braces(groups: list[list[GlyphNode]]) -> int:
             first = min(cg, key=lambda g: g.rect[0])
             rect = (min(g.rect[0] for g in cg), min(g.rect[1] for g in cg),
                     max(g.rect[2] for g in cg), max(g.rect[3] for g in cg))
-            made = replace(first, rect=rect, text="", ink=None,
+            box = [glyph_box(g) for g in cg + list(four) + lg]
+            ink = (min(b[0] for b in box), min(b[1] for b in box),
+                   max(b[2] for b in box), max(b[3] for b in box))
+            # ITS OWN id and NO stream position, and the whole drawing
+            # (content, brace, label) as its ink: `attach_ink` matches by
+            # stream and gave it the first content glyph's ink, so the line's
+            # region left out the brace and the label it draws below; a9db p2's
+            # 16 brace pieces and 31 label letters went unpaired (0.0368 ->
+            # 0.0470 on the full sets, 8a489776).
+            made = replace(first, id=first.id + "-brace", stream=-1, rect=rect, text="", ink=ink,
                            family=first.family if first.is_math else "math-italic",
                            tex=TexToken(tex, "symbol", None, "corpus"))
             gone = tips | {id(g) for g in cg} | {id(g) for g in lg}
