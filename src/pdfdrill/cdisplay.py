@@ -221,6 +221,19 @@ def _rows(lines, idx) -> int:
     return rows
 
 
+#: an equation tag at a line's end: `(3.13)`, `(12a)`, `(A.4)`
+_EQ_TAG = re.compile(r"\(\s*[A-Z]?\.?\d+(?:\.\d+)*[a-z]?\s*\)\s*$")
+
+
+def _no_formula(text) -> bool:
+    """A line holding no formula: blank, or an equation tag alone. Held-out
+    lib:2ffb2566c9f4 p78: a line of ours across the whole row of `J_x = ..`
+    held only `(3.13)` at its right end, and the same-row guard refused
+    the C reading of the display."""
+    t = _EQ_TAG.sub("", (text or "").replace("\\(", "").replace("\\)", "")).strip()
+    return not t
+
+
 def _same_row_overlap(a, b) -> bool:
     """Do boxes a and b overlap in x and share at least half of the shorter
     one's height (one row)?"""
@@ -288,6 +301,7 @@ def splice(pdf: Path, data: dict) -> tuple:
             if any(i not in mine and i not in taken and isinstance(ln.get("region"), dict)
                    and not ln.get("children_ids") and ln.get("type") not in _KEEP
                    and _same_row_overlap(cb, _box(ln["region"]))
+                   and not _no_formula(ln.get("text"))
                    for i, ln in enumerate(lines)):
                 continue
             split = any(_is_maths(lines[i]) and fence_balance(lines[i].get("text")) != 0 for i in mine)

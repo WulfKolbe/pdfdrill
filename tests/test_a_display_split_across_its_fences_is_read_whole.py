@@ -232,3 +232,27 @@ def test_the_null_fence_balances():
     `\\left.\\begin{pmatrix}..\\end{pmatrix}\\right|`: it must count 0."""
     assert C.fence_balance(r"\biggl\{\left.\begin{pmatrix}a\end{pmatrix}\right|x\biggr\}") == 0
     assert C.fence_balance(r"\left( x \right.") == 0
+
+
+def test_a_line_holding_no_formula_does_not_block_the_c_reading(monkeypatch):
+    """held-out lib:2ffb2566c9f4 p78: a line of ours across the whole row of
+    `J_x = ..` held only blanks (the tag `(3.13)` stood apart); the same-row
+    guard must not count it."""
+    disp = _ln(1, r"\[ J_{x} = ( -i) \]", 530, 935, 444, 89)
+    rows = dict(_ln(2, r"⎛ ⎞0 0 0", 794, 896, 180, 47), type="text")
+    blank = dict(_ln(3, "   ", 125, 1032, 1270, 38), type="text")
+    c = {"type": "math", "text": r"\[ J_{x}=-i\frac{dR_{x}}{d\varsigma}=\begin{pmatrix}0&0&0\\0&0&-i\\0&i&0\end{pmatrix} \]",
+         "region": {"top_left_x": 125, "top_left_y": 896, "width": 849, "height": 158}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(disp), rows, blank]}]}
+    assert C.splice("x.pdf", data)[1] == 1
+
+
+def test_a_line_with_a_formula_and_its_tag_still_counts():
+    """Only a blank line or a tag alone is formula-free; `x = 1 (3.13)` and
+    `$J_{x}$ (3.13)` still hold a formula."""
+    assert C._no_formula("   ") and C._no_formula("  (3.13)") and C._no_formula("(A.4)")
+    assert not C._no_formula("x = 1   (3.13)")
+    assert not C._no_formula(r"$J_{x} = -i$  (3.13)")
