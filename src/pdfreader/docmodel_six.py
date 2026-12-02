@@ -195,6 +195,13 @@ def _needs_a_right_operand(g) -> bool:
         return False
     t = (getattr(g, "text", "") or "").strip()
     n = str(getattr(g, "glyphname", "") or "").strip().lower()
+    # AND THE MINUS, which needs no entry in MATH_RELATIONS for `is_math`
+    # (TeX's minus is a maths-font glyph) and so never asked for its operand
+    # here: held-out lib:265db6b0a169 p110's `1 + a - c,` kept `c,` in the
+    # prose. Only a maths minus: U+2212, or `minus` in a maths family. A
+    # text font's ASCII hyphen is not one.
+    if t == "\u2212" or (n == "minus" and getattr(g, "is_math", False)):
+        return True
     return t in MATH_RELATIONS or n in MATH_RELATION_NAMES
 
 

@@ -350,3 +350,15 @@ def test_an_upright_article_after_a_relation_stays_prose():
     line = dm.LineNode(id="L", page=1, rect=(100.0, 0, 158.0, 9), type="text", glyphs=gl, cm_maths=True)
     maths = [g.text for s in dm._spans(line) if s.kind == "math" for g in s.glyphs]
     assert "a" not in maths, maths
+
+
+def test_a_maths_minus_needs_its_operand_and_a_hyphen_does_not():
+    """held-out lib:265db6b0a169 p110: `1 + a - c,` kept `c,` in the prose."""
+    minus = _face_glyph("−", 0, "VSHCUX+CMBSY10", family="math-symbol")
+    assert dm._needs_a_right_operand(minus)
+    named = _face_glyph("-", 0, "X+CMSY10", family="math-symbol")
+    named.glyphname = "minus"
+    assert dm._needs_a_right_operand(named)
+    hyphen = _face_glyph("-", 0, "FFFFFF+NimbusRomNo9L-Regu")
+    hyphen.glyphname = "hyphen"
+    assert not dm._needs_a_right_operand(hyphen)
