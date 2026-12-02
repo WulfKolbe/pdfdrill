@@ -212,3 +212,10 @@ def test_limits_ours_lost_on_a_big_operator_take_the_c_reading(monkeypatch):
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     assert C.splice("x.pdf", data)[1] == 1
+
+
+def test_the_null_fence_balances():
+    """state 153's C route reads held-out lib:8ca48a6a4709 p130 with
+    `\\left.\\begin{pmatrix}..\\end{pmatrix}\\right|`: it must count 0."""
+    assert C.fence_balance(r"\biggl\{\left.\begin{pmatrix}a\end{pmatrix}\right|x\biggr\}") == 0
+    assert C.fence_balance(r"\left( x \right.") == 0

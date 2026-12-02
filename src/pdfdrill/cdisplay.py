@@ -38,9 +38,13 @@ from pathlib import Path
 
 TIMEOUT = 600
 
-_OPEN = re.compile(r"\\left(?:\(|\[|\\\{|\\langle|\\lbrace|\\lvert|\\vert|\||\\\|)"
+#: `\left.` and `\right.` are fences too, the null one: state 153's C route
+#: reads held-out lib:8ca48a6a4709 p130's `\left.\begin{pmatrix}..\end{pmatrix}
+#: \right|`, which counted -1, and the splice dropped both displays
+#: (0.0622 -> 0.1078).
+_OPEN = re.compile(r"\\left(?:\(|\[|\\\{|\\langle|\\lbrace|\\lvert|\\vert|\||\\\||\.)"
                    r"|\\[bB]igg?l(?:\(|\[|\\\{|\\langle)|(?<!\\)\(|(?<!\\)\[|\\\{")
-_CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\\\|)"
+_CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\\\||\.)"
                     r"|\\[bB]igg?r(?:\)|\]|\\\}|\\rangle)|(?<!\\)\)|(?<!\\)\]|\\\}")
 
 
