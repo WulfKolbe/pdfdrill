@@ -845,6 +845,16 @@ class TestTheSubstituteFontsSpellItalicShort:
                      "AAAAAA+URWPalladioL-BoldItal"):
             assert texmap.is_italic(name), name
 
+    def test_a_weight_then_it_is_italic(self):
+        """lib:a9db7ec66ffd p2 sets its labels in FormataOTFMdIt: a weight
+        code, then `It`, with no hyphen before it."""
+        for name in ("AAAAAA+FormataOTFMdIt", "AAAAAA+FormataOTFBdIt",
+                     "AAAAAA+MinionPro-BoldIt", "AAAAAA+HelveticaNeueLTStd-MdIt",
+                     "AAAAAA+SourceSansPro-SemiboldIt"):
+            assert texmap.is_italic(name), name
+        for name in ("AAAAAA+FormataOTFMd", "AAAAAA+Bandit", "AAAAAA+Arial-BoldMT"):
+            assert not texmap.is_italic(name), name
+
     def test_a_slanted_instance_is_italic_here(self):
         """`Slant_167` is a slanted instance: italic for every purpose this
         flag is used for."""

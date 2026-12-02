@@ -200,6 +200,10 @@ _ITALIC_NAME = re.compile(
     # HFBRSL / CMBRSL, HFBRMI (4fe6 p335's oblique prose read upright)
     r"\bsfbm(o|bo)\d*|\b(?:hf|cm)br(sl|mi)\d*|"
     r"-(it|ital|italic|oblique)\b|"
+    # a weight code or word, then `It`, at the name's end: FormataOTFMdIt
+    # (held-out lib:a9db7ec66ffd p2's labels, 63 style findings),
+    # MinionPro-BoldIt, HelveticaNeueLTStd-MdIt
+    r"(?:md|bd|lt|bk|hv|blk|th|bold|semibold|medium|light|book|black|heavy|demi)it$|"
     r"ital\w*$|obli\w*$|slant",
     re.I,
 )
