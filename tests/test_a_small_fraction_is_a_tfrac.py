@@ -127,3 +127,20 @@ def test_an_inline_text_style_fraction_is_not_a_marker():
                 rules=[bar], line_size=9.96, line_size_plain=9.96)
     out = S.span_to_tex(sp)
     assert out is not None and not out.startswith("{}^"), out
+
+
+def _acc_glyph(text, name, x0, x1, base, stream, kind="atom", latex=None):
+    return D.GlyphNode(id="a%s" % stream, page=1, rect=(x0, base - 1.9, x1, base + 8.0), text=text, cid=0,
+                       glyphname=name, fontname="ABC+CMMI10", family="math-italic", size=10.0,
+                       tex=D.TexToken(latex if latex is not None else text, kind, None, "corpus"),
+                       matrix=(10.0, 0, 0, 10.0, x0, base), stream=stream)
+
+
+def test_a_narrow_accent_covers_the_glyph_after_it():
+    """aflb472m968 p3: `x'(t)\\vec{i}` read `(t\\vec{)i}`, the arrow overlapping
+    the `)` by 1.5 pt; a narrow accent covers one glyph, the next in the stream."""
+    close = _acc_glyph(")", "parenright", 146.4, 150.2, 443.9, 1424)
+    arrow = _acc_glyph("~", "vector", 148.7, 153.7, 446.2, 1425, kind="accent", latex=r"\vec")
+    i = _acc_glyph("i", "i", 150.2, 153.7, 443.9, 1426)
+    out = S._merge_accents([close, arrow, i])
+    assert [g.tex.latex for g in out] == [")", r"\vec{i}"]

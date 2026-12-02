@@ -1327,6 +1327,10 @@ def _merge_mapsto(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     return out
 
 
+#: accents that stretch over several glyphs; every other accent covers one
+_WIDE_ACCENT = re.compile(r"\\(?:wide|over|under)")
+
+
 def _merge_accents(glyphs: list[GlyphNode],
                    depth: int = 0) -> list[GlyphNode]:
     """Wrap the glyphs an accent sits over.
@@ -1408,6 +1412,16 @@ def _merge_accents(glyphs: list[GlyphNode],
                     break
         if not under:
             continue
+        # A NARROW ACCENT COVERS WHAT IT IS OVER, not what it touches: `\vec`,
+        # `\tilde`, `\bar` keep a glyph only if they overlap at least half
+        # of its width. aflb472m968 p3's arrow overlapped the `)` of `(t)`
+        # by 1.5 of its 3.8 pt and read `(t\vec{)i}`; a macron drawn over
+        # `xy` overlaps both whole and still reads `\bar{xy}`.
+        if len(under) > 1 and not _WIDE_ACCENT.match(a.tex.latex or ""):
+            kept = [j for j in under
+                    if (min(glyphs[j].rect[2], a.rect[2]) - max(glyphs[j].rect[0], a.rect[0]))
+                    >= 0.5 * max(glyphs[j].rect[2] - glyphs[j].rect[0], 1e-6)]
+            under = kept or under
         consumed.update(under)
         consumed.add(i)
         wrapped[min(under)] = (a.tex.latex, sorted(under))
