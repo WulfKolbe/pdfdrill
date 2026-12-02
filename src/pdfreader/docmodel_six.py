@@ -174,6 +174,11 @@ def _is_relation(g) -> bool:
     return t in MATH_RELATIONS or n in MATH_RELATION_NAMES
 
 
+#: a weight then `It`: Source Sans' `SemiboldIt`, which `texmap.is_italic`
+#: does not take (it reads `-It`, `Italic`, `Oblique`)
+_WEIGHT_ITALIC = re.compile(r"(?:Semibold|Bold|Medium|Light|Black|Heavy|Book)It\b")
+
+
 def _needs_a_right_operand(g) -> bool:
     r"""Can this glyph NOT end a well-formed expression?
 
@@ -1482,6 +1487,24 @@ def _spans_of(line: "LineNode") -> list[Span]:
                         and _needs_a_right_operand(runs[i - 1][-1])):
                     absorb = True
                     take_left, take_right = True, False
+                # ...AND A ONE-LETTER ITALIC OPERAND: held-out
+                # lib:265db6b0a169 p110 sets its variables in Source Sans
+                # SemiboldIt, a text face, and `\Gamma(a + n)` kept its `n`
+                # in the prose. One italic letter right of a relation or a
+                # binary, followed by maths, a closer, a comma or nothing,
+                # is the operand. A prose article (`$x =$ a constant`) is
+                # upright and stays prose.
+                if (not absorb and left_any and run
+                        and run[0].text.strip().isalpha() and len(run[0].text.strip()) == 1
+                        and all((g.text or "").strip() in (")", "]", ",", ";") for g in run[1:])
+                        and (texmap.is_italic(run[0].fontname)
+                             or _WEIGHT_ITALIC.search(run[0].fontname or ""))
+                        and _needs_a_right_operand(runs[i - 1][-1])):
+                    nxt = runs[i + 1] if i + 1 < len(runs) else None
+                    if (nxt is None or _ismath(nxt[0])
+                            or (nxt[0].text or "").strip()[:1] in (")", "]", ",", ";")):
+                        absorb = True
+                        take_left, take_right = True, False
             else:
                 # Only absorb into a maths run that can actually be PROJECTED.
                 # A radical, a fence piece or a bare accent is not a symbol a

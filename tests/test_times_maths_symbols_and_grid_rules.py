@@ -325,3 +325,28 @@ def test_a_text_face_bracket_beside_cm_maths_is_still_peeled():
     sp = dm.Span(id="s", kind="math", rect=(0, 0, 8, 9), glyphs=gl)
     line = type("L", (), {"cm_maths": True})()
     assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math", "text"]
+
+
+def test_a_one_letter_italic_operand_of_a_text_face_joins_its_maths():
+    """held-out lib:265db6b0a169 p110: `\\Gamma(a + n)` in Source Sans kept
+    `n)` in the prose; one italic letter right of a binary is its operand."""
+    reg, it = "BBBBBB+SourceSansPro-Regular", "EEEEEE+SourceSansPro-SemiboldIt"
+    gl = [_face_glyph("Γ", 100.0, reg), _face_glyph("(", 104.1, "AAAAAA+SourceSansPro-Semibold"),
+          _face_glyph("a", 108.2, it), _face_glyph("+", 117.0, "CCCCCC+CMBX10", family="text-cm"),
+          _face_glyph("n", 126.0, it), _face_glyph(")", 130.1, "AAAAAA+SourceSansPro-Semibold")]
+    gl[3].tex = dm.TexToken("+", "atom", None, "corpus")
+    line = dm.LineNode(id="L", page=1, rect=(100.0, 0, 134.1, 9), type="text", glyphs=gl, cm_maths=True)
+    spans = dm._spans(line)
+    assert [s.kind for s in spans] == ["math"], [(s.kind, [g.text for g in s.glyphs]) for s in spans]
+
+
+def test_an_upright_article_after_a_relation_stays_prose():
+    """`where $x =$ a constant`: the article is upright, not an operand."""
+    rom = "FFFFFF+NimbusRomNo9L-Regu"
+    gl = [_face_glyph("x", 100.0, "CCCCCC+CMMI10", family="math-italic"),
+          _face_glyph("=", 107.0, "CCCCCC+CMR10", family="text-cm"), _face_glyph("a", 116.0, rom)]
+    gl += [_face_glyph(ch, 124.0 + 4.2 * k, rom) for k, ch in enumerate("constant")]
+    gl[1].tex = dm.TexToken("=", "atom", None, "corpus")
+    line = dm.LineNode(id="L", page=1, rect=(100.0, 0, 158.0, 9), type="text", glyphs=gl, cm_maths=True)
+    maths = [g.text for s in dm._spans(line) if s.kind == "math" for g in s.glyphs]
+    assert "a" not in maths, maths
