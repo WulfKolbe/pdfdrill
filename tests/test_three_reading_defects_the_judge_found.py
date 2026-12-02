@@ -465,3 +465,24 @@ def test_a_one_em_gutter_is_found_in_rows_merged_across_it():
     # a monospace row's run of spaces is no gutter (board RE4B-DE p559's hex dump)
     mono = [merged_row(700.0 - 11 * k, "AAAAAA+CourierNewPSMT") for k in range(20)]
     assert docmodel._column_edge(mono, (0.0, 0.0, 595.0, 791.0)) is None
+
+
+def test_a_row_with_citation_superscripts_is_cut_at_its_gutter():
+    # held-out s42256-022-00556-7 p2: `problem13, using regularization` |
+    # `on the basis of ..`, a 9.9 pt gutter, and superscripts leaving gaps of
+    # a few tenths; the median gap fell on the gutter and the row stayed whole.
+    def word_run(text, x, size=8.2, base=423.6):
+        out = []
+        for c in text:
+            g = _g(c, x, x + 4.0, size=size, baseline=base, family="text")
+            g.fontname = "AAAAAA+Times-Roman"
+            out.append(g)
+            x += 4.0
+        return out, x
+    left, x = word_run("problem ", 40.0)
+    sup = _g("1", x + 0.4, x + 2.4, size=4.9, baseline=427.1, family="text")
+    more, x = word_run(" using regularization ", x + 2.4)    # flush: one small gap only
+    right, _ = word_run("on the basis of these mechanisms", x + 9.9)
+    row = left + [sup] + more + right
+    out = docmodel._split_at_columns([row], x + 5.0)
+    assert len(out) == 2, [("".join(g.text for g in p))[:20] for p in out]

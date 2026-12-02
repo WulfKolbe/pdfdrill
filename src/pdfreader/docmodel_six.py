@@ -6043,13 +6043,18 @@ def _split_at_columns(rows: list[list["GlyphNode"]],
         # glyphs in the row and eight glyphs or more on each side. Without
         # that, a display's single gap (`\biggl(1 + \frac1{n^2-1}` |
         # `\biggr)^{n-1}`), a table's cells and a figure's labels were cut.
+        # A CITATION'S SMALL GAPS ARE NO WORD SPACES either: held-out
+        # s42256-022-00556-7 p2's `problem13, ... schemes14-16` leaves gaps
+        # of a few tenths around its superscripts, the median then fell on
+        # the 9.9 pt gutter itself, and the row was not cut. Other gaps under
+        # 0.3 em are kerning; a table's cells stand a word space or more apart.
+        size = _dominant_size(row) or 10.0
         if (sum(1 for g in row if (g.text or "").isspace()) >= 3
                 and best_i >= 8 and len(row) - best_i >= 8
-                and not any(x > 0.2 for j, x in enumerate(
+                and not any(x > max(0.2, 0.3 * size) for j, x in enumerate(
                     row[i + 1].rect[0] - row[i].rect[2] for i in range(len(row) - 1))
                     if j + 1 != best_i)):
             typical = 0.0
-        size = _dominant_size(row) or 10.0
         if best_gap >= 0.45 * size and (typical <= 0.0
                                         or best_gap >= 1.6 * typical):
             out.append(row[:best_i])
@@ -8176,6 +8181,29 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         and not _row_holds_both_sides_of(groups[v], _bar[k])
                         and _row_holds_both_sides_of(groups[w], _bar[k])):
                     rule_line[k] = w
+        # THE GUTTER CUTS AT THE END TOO. `_group_lines` cuts at its own edge,
+        # found from rows still merged; the merges above only refuse to join
+        # MORE across this one, and absorbing a row of superscripts that spans
+        # both columns (citations at one raised baseline) carries its host
+        # across the gutter. Held-out s42256-022-00556-7 p2 came out with 11
+        # rows across a 9.9 pt gutter (inkdrill-11). The same cut, the same
+        # tests as `_split_at_columns`.
+        # IN PLACE: `rule_line` names rows by index, so a cut row keeps its
+        # index for its left piece, the right piece goes to the end, and a
+        # rule right of the gutter follows it.
+        if _gutter is not None:
+            _rule_of = {id(r): r for r in rules}        # rule_line is keyed by id(rule)
+            for _i in range(len(groups)):
+                if not groups[_i]:
+                    continue
+                _pieces = _split_at_columns([groups[_i]], _gutter)
+                if len(_pieces) == 2:
+                    groups[_i] = _pieces[0]
+                    groups.append(_pieces[1])
+                    for _k, _v in list(rule_line.items()):
+                        if (_v == _i and _k in _rule_of
+                                and _rule_of[_k].rect[0] >= _gutter):
+                            rule_line[_k] = len(groups) - 1
         _join_horizontal_braces(groups)
         keep = [i for i, g in enumerate(groups) if g]
         remap = {old: new for new, old in enumerate(keep)}
