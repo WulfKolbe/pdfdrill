@@ -290,6 +290,7 @@ class GlyphNode:
             v = _IS_MATH[k] = (
                 self.family in MATH_FAMILIES
                 or greek_latex(self.glyphname) is not None
+                or _is_greek_char(self.text)
                 or (self.text or "").strip() in MATH_RELATIONS
                 or str(self.glyphname or "").strip().lower()
                 in MATH_RELATION_NAMES)
@@ -519,6 +520,17 @@ class RuleNode:
 _SAFE_LITERAL = set("0123456789+-=()[]/.,;:<>!|*?'")
 
 
+def _is_greek_char(text) -> bool:
+    """One Greek letter by its CHARACTER (U+0391..U+03C9 and the symbol
+    forms ϑ ϕ ϖ ϱ ϵ): a CID text face has no glyph name to say so. Held-out
+    lib:265db6b0a169 p110 sets Γ and α in Source Sans (CID, no names), so
+    `is_math` held them prose, the line was not "mostly maths", and the
+    display came out in `\\textsf` pieces (glyphdrill3-66's census,
+    fragments class). No page of the three sets has a Greek word in prose."""
+    t = (text or "").strip()
+    return len(t) == 1 and ("\u0391" <= t <= "\u03c9" or t in "\u03d1\u03d5\u03d6\u03f1\u03f5")
+
+
 def glyph_latex(g: "GlyphNode") -> str | None:
     """LaTeX for one glyph inside a maths span, or None to defer."""
     if g.tex.kind in ("fragment", "overlay", "accent", "rule"):
@@ -532,6 +544,8 @@ def glyph_latex(g: "GlyphNode") -> str | None:
     greek = greek_latex(g.glyphname)
     if greek:
         return greek
+    if _is_greek_char(g.text):
+        return _maths_char(g.text.strip())
     # A publisher's maths font names its glyphs by CODEPOINT -- STIXMath
     # emits `u1D460` and `uni2032` where Computer Modern emits `s` and
     # `prime`. Measured across three journal papers, that dialect was the

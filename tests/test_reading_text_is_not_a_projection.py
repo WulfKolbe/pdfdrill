@@ -68,7 +68,10 @@ def test_the_reading_keeps_the_characters_the_page_carries():
 
 def test_the_markdown_projection_still_says_where_it_gave_up():
     # span_text is the projection for people; it must NOT change.
-    out = docmodel.span_text(_untypeable())
+    # (Not Greek: a nameless Greek letter is typeable since 265d p110 --
+    # `\alpha \beta` -- so the span that cannot be typed holds characters
+    # nothing maps.)
+    out = docmodel.span_text(_span("math", [_glyph("\u265e", 0, 6), _glyph("\u265c", 13, 19)]))
     assert out.startswith("<!-- DEFERRED "), out
     assert "reason=" in out
 

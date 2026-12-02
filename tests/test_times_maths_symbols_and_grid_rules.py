@@ -286,3 +286,15 @@ def test_an_operator_name_with_its_argument_in_a_script_stays_an_operator():
     sinx[3].rect = (115.0, 302.6, 118.5, 308.9)
     out = dm._merge_operator_names([e] + sinx)
     assert r"\sin" in [g.tex.latex for g in out]
+
+
+def test_a_nameless_greek_letter_of_a_text_face_is_maths():
+    """held-out lib:265db6b0a169 p110: Γ and α in Source Sans (CID, no glyph
+    name) were prose; a Greek letter is maths whatever font carries it."""
+    g = dm.GlyphNode(id="g", page=1, rect=(0, 0, 6, 9), text="Γ", cid=3, glyphname=None,
+                     fontname="X+SourceSansPro-Regular", family="text", size=10.9,
+                     tex=dm.TexToken(None, "unknown", None, "none"), matrix=(10.9, 0, 0, 10.9, 0, 0))
+    assert g.is_math and dm.glyph_latex(g) == r"\Gamma"
+    a = dm.replace(g, text="α")
+    assert a.is_math and dm.glyph_latex(a) == r"\alpha"
+    assert not dm.replace(g, text="a").is_math
