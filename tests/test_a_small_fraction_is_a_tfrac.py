@@ -160,3 +160,24 @@ def test_sentence_punctuation_on_the_baseline_is_not_a_script():
           _sz_glyph("k", 131.0, 9.2, 88.42),
           _sz_glyph(".", 137.0, 10.91, 83.65, font="ABC+DejaVuSerif", family="text")]
     assert S.to_tex(gl, []) is not None
+
+
+def _ti(text, x0, base=100.0, size=10.0, font="ABC+CMTI10", family="text-cm"):
+    return D.GlyphNode(id="t%s" % x0, page=1, rect=(x0, base - 2, x0 + 4.0, base + 7), text=text, cid=0,
+                       glyphname=text, fontname=font, family=family, size=size,
+                       tex=D.TexToken(None, "unknown", None, "none"), matrix=(size, 0, 0, size, x0, base))
+
+
+def test_two_cm_text_italic_letters_before_a_paren_are_a_word():
+    """ldow2014_paper_03 p6: `Tok (E_{i,j})` in CMTI read as maths letters."""
+    out = S._merge_function_names([_ti("T", 0.0), _ti("o", 4.0), _ti("k", 8.0), _ti("(", 14.0, font="ABC+CMR10")])
+    assert out[0].tex.latex == r"\mathit{Tok}"
+
+
+def test_a_word_does_not_run_across_baselines():
+    """ldow p6's `T\\mathit{oTko}`: numerator and denominator letters
+    interleave in x; a word's letters share a baseline."""
+    gl = [_ti("T", 0.0), _ti("o", 4.0), _ti("T", 6.0, base=88.0), _ti("k", 8.0), _ti("o", 10.0, base=88.0),
+          _ti("(", 14.0, font="ABC+CMR10")]
+    out = S._merge_function_names(gl)
+    assert not any("oT" in (g.tex.latex or "") for g in out)

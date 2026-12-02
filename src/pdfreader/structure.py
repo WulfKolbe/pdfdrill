@@ -1588,13 +1588,25 @@ def _merge_function_names(glyphs: list[GlyphNode]) -> list[GlyphNode]:
         j = i
         while (j + 1 < len(glyphs) and letter(glyphs[i]) and letter(glyphs[j + 1])
                and glyphs[j + 1].fontname == glyphs[i].fontname
+               # a word's letters share a BASELINE: a fraction's numerator
+               # and denominator interleave in x (ldow p6's `T\mathit{oTko}`)
+               and abs(glyphs[j + 1].baseline - glyphs[i].baseline) <= 0.1 * glyphs[i].size
                and glyphs[j + 1].rect[0] - glyphs[j].rect[2]
                < 0.12 * glyphs[i].size):
             j += 1
         nxt = glyphs[j + 1] if j + 1 < len(glyphs) else None
-        if (letter(glyphs[i]) and j - i + 1 >= 4 and nxt is not None
-                and nxt.text == "("
-                and nxt.rect[0] - glyphs[j].rect[2] < 0.12 * glyphs[i].size):
+        # ...AND ON A CM PAGE TWO LETTERS ARE ENOUGH: CM sets maths letters
+        # in CMMI, so letters of its TEXT italic inside maths are a word, not
+        # variables. ldow2014_paper_03 p6's `Cat (E_{i,j})`, `Tok (E_{i,j})`
+        # in CMTI read as maths letters (judge: page text italic, ours maths
+        # italic, 36 style findings).
+        cm_word = (letter(glyphs[i]) and glyphs[i].family == "text-cm"
+                   and is_italic(glyphs[i].fontname) and j - i + 1 >= 2)
+        if (letter(glyphs[i]) and nxt is not None and nxt.text == "("
+                and ((j - i + 1 >= 4
+                      and nxt.rect[0] - glyphs[j].rect[2] < 0.12 * glyphs[i].size)
+                     or (cm_word
+                         and nxt.rect[0] - glyphs[j].rect[2] < 0.4 * glyphs[i].size))):
             run = glyphs[i:j + 1]
             word = "".join(g.text for g in run)
             cmd = "mathit" if is_italic(run[0].fontname) else "mathrm"
