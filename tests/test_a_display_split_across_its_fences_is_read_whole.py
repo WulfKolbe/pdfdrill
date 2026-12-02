@@ -256,3 +256,31 @@ def test_a_line_with_a_formula_and_its_tag_still_counts():
     assert C._no_formula("   ") and C._no_formula("  (3.13)") and C._no_formula("(A.4)")
     assert not C._no_formula("x = 1   (3.13)")
     assert not C._no_formula(r"$J_{x} = -i$  (3.13)")
+
+
+
+def _g1(monkeypatch, ours, ctext):
+    mine = [dict(_ln(1, ours, 700, 100, 300, 40), type="text")]
+    c = {"type": "math", "text": ctext,
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 50}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    return C.splice("x.pdf", data)[1]
+
+
+def test_text_lines_that_are_a_display_take_a_better_c_reading(monkeypatch):
+    """G1: a text line holding inline maths is ELIGIBLE; the C reading is taken
+    where the evidence says it is better (here, a fraction ours read flat)."""
+    assert _g1(monkeypatch, r"$X = 1/2$ oder $X = Y$", r"\[ X=\frac{1}{2}\quad\text{oder}\quad X=Y \]") == 1
+
+
+def test_a_text_line_ours_read_well_is_not_replaced(monkeypatch):
+    """board lib:b21e554b9232 p201: ours read the inline line exactly; G1 as a
+    trigger of its own replaced it with a C display (0 -> 0.0037)."""
+    assert _g1(monkeypatch, r"$f_{T}(t) f_{a}(u_{a}) = f_{a}(t u_{a})$, $h_{a} = s_{a}(t)$",
+               r"\[ f_{T}(t)f_{a}(u_{a})=f_{a}(tu_{a}),h_{a}=s_{a}(t) \]") == 0
+
+def test_a_prose_line_with_a_formula_is_not_g1():
+    assert not C._mostly_inline_maths({"type": "text", "text": "The value $x$ is shown in the table above."})

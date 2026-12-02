@@ -112,6 +112,22 @@ def _is_maths(ln) -> bool:
     return ln.get("type") in ("math", "equation") or t.startswith("\\[")
 
 
+_INLINE = re.compile(r"\$[^$]*\$")
+
+
+def _mostly_inline_maths(ln) -> bool:
+    """A text line holding inline maths with at most two words outside its
+    `$..$` (`\\textit{Overlap}`, `oder`): a display ours typed as text, not
+    prose with a formula in it."""
+    if ln.get("type") != "text":
+        return False
+    t = ln.get("text") or ""
+    if "$" not in t:
+        return False
+    out = re.sub(r"\\[A-Za-z]+", " ", _INLINE.sub(" ", t))
+    return len(re.findall(r"[^\W\d_]{2,}", out)) <= 2
+
+
 def split_groups(lines: list) -> list:
     """Indices of neighbouring maths lines whose fence imbalances cancel."""
     cand = sorted((i for i, ln in enumerate(lines)
@@ -273,7 +289,8 @@ def splice(pdf: Path, data: dict) -> tuple:
     done = 0
     for pg in data.get("pages") or []:
         lines = pg.get("lines") or []
-        if not any(_is_maths(ln) for ln in lines if isinstance(ln.get("region"), dict)):
+        if not any(_is_maths(ln) or _mostly_inline_maths(ln)
+                   for ln in lines if isinstance(ln.get("region"), dict)):
             continue
         page_c = _c_page(cfg, Path(pdf), int(pg.get("page") or 1))
         cl = [ln for ln in page_c
@@ -291,7 +308,13 @@ def splice(pdf: Path, data: dict) -> tuple:
                     and _inside_frac(_box(ln["region"]), cb) >= _COVER
                     and not any(o is not c and _inside_frac(_box(ln["region"]), _box(o["region"]))
                                 >= _SHARED for o in cl)]
-            if not mine or not any(_is_maths(lines[i]) for i in mine):
+            # G1 (glyphdrill3-66's census of held-out regions the C route reads
+            # exactly and the splice did not take): ours typed the display as
+            # TEXT lines holding inline maths (ldow2014_paper_03 p6 `f_6(..) :=
+            # Overlap(..)`, ws2526ueb00 p2 `X \cup Y := {..} oder ..`). Every
+            # line of ours in the box is such a line, and each is mostly maths.
+            inline = bool(mine) and all(_mostly_inline_maths(lines[i]) for i in mine)
+            if not mine or not (any(_is_maths(lines[i]) for i in mine) or inline):
                 continue
             # A C LINE NEVER STANDS BESIDE A KEPT LINE OF OURS THAT OVERLAPS IT
             # ON ITS OWN ROW (coordinator's guard, every trigger): held-out lib:a30b60dd1ebb p16's
@@ -318,8 +341,9 @@ def splice(pdf: Path, data: dict) -> tuple:
             # ...OR A DISPLAY OURS READ FLAT: no script, no fraction, where the
             # C route's reading of the same box has them (8fb4's
             # `\theta\ast n+12` for `\theta^{\ast n+\frac{1}{2}}`).
-            flat = (all(not _STRUCT.search(lines[i].get("text") or "") for i in mine
-                        if _is_maths(lines[i]))
+            flat = (any(_is_maths(lines[i]) for i in mine)
+                    and all(not _STRUCT.search(lines[i].get("text") or "") for i in mine
+                            if _is_maths(lines[i]))
                     and bool(_STRUCT.search(c.get("text") or "")))
             # ...OR BRACKETS OURS LEFT UNSIZED around a fraction, where the
             # C reading sizes them (held-out Chats-5 p6: ours
@@ -343,6 +367,10 @@ def splice(pdf: Path, data: dict) -> tuple:
             # `v\in\prod V` for `\prod_{v\in V(\Gamma)}`)
             more_limits = (len(_OPLIM.findall(c.get("text") or ""))
                            > sum(len(_OPLIM.findall(lines[i].get("text") or "")) for i in mine))
+            # G1 MAKES A TEXT LINE ELIGIBLE, IT DOES NOT TRIGGER: as its own
+            # trigger it replaced board lib:b21e554b9232 p201's inline line,
+            # which ours read exactly, with a C display (0 -> 0.0037). The
+            # evidence below still has to say the C reading is better.
             if (not split and not rows_split and not flat and not unsized and not more_fracs
                     and not more_limits):
                 continue
