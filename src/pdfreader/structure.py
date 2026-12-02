@@ -753,6 +753,17 @@ def _attach_scripts(glyphs: list[GlyphNode]):
               if g.tex.kind in ("bigop", "delimiter")}
     main_idx = [i for i, g in enumerate(glyphs)
                 if g.size >= SCRIPT_SIZE_RATIO * size or i in bigops]
+    # PUNCTUATION ON A BASE'S BASELINE is the sentence's, whatever its size:
+    # held-out Chats-5 p6 sets its maths in LatinModernMath at 13.14 pt and
+    # its prose in DejaVuSerif at 10.91, so the period ending `J_k = [q^k,
+    # q^{k-1})` was smaller than a base and taken for a script; one on the
+    # baseline has no base to hang from, and the span deferred. A lowered
+    # subscript comma is off the baseline and stays a script.
+    _bases = {round(glyphs[i].baseline, 1) for i in main_idx}
+    main_idx += [i for i, g in enumerate(glyphs)
+                 if i not in main_idx and (g.text or "").strip() in (".", ",", ";", ":")
+                 and any(abs(g.baseline - b) <= 0.05 * size for b in _bases)]
+    main_idx.sort()
     if not main_idx:
         # Every glyph is a script and there is no base -- a marker group that
         # follows a WORD, whose last letter belongs to the prose. LaTeX spells

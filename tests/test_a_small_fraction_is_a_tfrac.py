@@ -144,3 +144,19 @@ def test_a_narrow_accent_covers_the_glyph_after_it():
     i = _acc_glyph("i", "i", 150.2, 153.7, 443.9, 1426)
     out = S._merge_accents([close, arrow, i])
     assert [g.tex.latex for g in out] == [")", r"\vec{i}"]
+
+
+def _sz_glyph(text, x0, size, base, font="ABC+LatinModernMath-Regular", family="unicode-math"):
+    return D.GlyphNode(id="p%s" % x0, page=1, rect=(x0, base - 0.2 * size, x0 + 0.5 * size, base + 0.7 * size),
+                       text=text, cid=0, glyphname=None, fontname=font, family=family, size=size,
+                       tex=D.TexToken(text, "atom", None, "corpus"), matrix=(size, 0, 0, size, x0, base))
+
+
+def test_sentence_punctuation_on_the_baseline_is_not_a_script():
+    """held-out Chats-5 p6: maths at 13.14 pt, prose at 10.91; the period
+    ending `J_k = q^k.` was smaller than a base and the span deferred."""
+    gl = [_sz_glyph("J", 100.0, 13.14, 83.65), _sz_glyph("k", 107.0, 9.2, 80.41),
+          _sz_glyph("=", 113.0, 13.14, 83.65), _sz_glyph("q", 124.0, 13.14, 83.65),
+          _sz_glyph("k", 131.0, 9.2, 88.42),
+          _sz_glyph(".", 137.0, 10.91, 83.65, font="ABC+DejaVuSerif", family="text")]
+    assert S.to_tex(gl, []) is not None
