@@ -1067,6 +1067,9 @@ _DOUBLESTROKE_CHAR = {
 #: Computer Modern BOLD EXTENDED, the font `\bf` selects. `CMB10` is the
 #: unextended bold roman; both are used the same way.
 _BOLD_CM = re.compile(r"CM(BX|B)\d*$", re.I)
+#: Latin Modern's upright bold, and the bold italics of CM and Latin Modern
+_BOLD_LM = re.compile(r"LMRoman\d*-(?:Bold|Demi)$", re.I)
+_BOLD_ITALIC_CM = re.compile(r"CMBXTI\d*$|LMRoman\d*-(?:BoldItalic|BoldOblique|DemiOblique)$", re.I)
 
 
 #: Glyph names of the digits.
@@ -1099,11 +1102,19 @@ def _bold_math_glyph(name: str, fontname: str | None) -> "TexToken | None":
     """
     if not name or not fontname:
         return None
-    if not _BOLD_CM.match(_CM_SUBSET.sub("", fontname)):
+    base = _CM_SUBSET.sub("", fontname)
+    # ...AND LATIN MODERN'S BOLD FACES, and a bold ITALIC is `\boldsymbol`
+    # (the letter stays italic, as the page sets it): held-out
+    # lib:477e5c4130b0 p407 sets `\boldsymbol{b}_{0}` in LMRoman10-BoldItalic
+    # and read a plain `b` four times (glyphdrill3-66's census).
+    bold_italic = bool(_BOLD_ITALIC_CM.match(base))
+    if not (bold_italic or _BOLD_CM.match(base) or _BOLD_LM.match(base)):
         return None
     # J10 -- a digit arrives by its glyph NAME (`one`), and was refused
     # here: 1511 p2709's bold table numbers came out plain inside maths.
     name = _DIGIT_NAMES.get(name, name)
+    if bold_italic and len(name) == 1 and name.isalpha():
+        return TexToken(rf"\boldsymbol{{{name}}}", "atom", "amsmath", "corpus")
     if len(name) == 1 and (name.isalpha() or name.isdigit()):
         return TexToken(rf"\mathbf{{{name}}}", "atom", None, "corpus")
     if name in _UPPER_GREEK:
@@ -1129,7 +1140,7 @@ def _bold_math_italic(tok: "TexToken", fontname: str | None) -> "TexToken | None
     lib:c57ac038ae5f p293 sets its vectors `r_k`, `p_k`, `x_k` in MathTime's
     MTMIB; read as plain `r` they were 90 style findings, and the narrower
     `r` moved each `r_k^T`'s subscript a point to the left, where the judge
-    no longer paired it (B13). `oldsymbol` (amsmath's bm-free form), not
+    no longer paired it (B13). `\boldsymbol` (amsmath's bm-free form), not
     `\mathbf`: the letter stays italic, as the page has it.
     """
     if tok.latex is None or not fontname:

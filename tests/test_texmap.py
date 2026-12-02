@@ -970,3 +970,14 @@ def test_a_bold_cm_maths_font_has_its_regular_layout():
     from pdfreader.texmap import cm_glyphname
     assert cm_glyphname("VSHCUX+CMBSY10", 0) == "minus"
     assert cm_glyphname("ABCDEF+CMMIB10", 11) == "alpha"
+
+
+def test_latin_modern_bold_faces_in_maths():
+    """held-out lib:477e5c4130b0 p407: `\\boldsymbol{b}_{0}` set in
+    LMRoman10-BoldItalic read a plain `b`; a bold italic stays italic."""
+    from pdfreader.texmap import _bold_math_glyph
+    assert _bold_math_glyph("b", "AHTPZX+LMRoman10-BoldItalic").latex == r"\boldsymbol{b}"
+    assert _bold_math_glyph("x", "ABCDEF+CMBXTI10").latex == r"\boldsymbol{x}"
+    assert _bold_math_glyph("b", "ABCDEF+LMRoman10-Bold").latex == r"\mathbf{b}"
+    assert _bold_math_glyph("b", "ABCDEF+CMBX10").latex == r"\mathbf{b}"
+    assert _bold_math_glyph("b", "ABCDEF+LMRoman10-Regular") is None
