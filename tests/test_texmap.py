@@ -1014,3 +1014,12 @@ def test_cm_bright_maths_and_oblique_faces():
     for f in ("ABCDEF+SFBMO10", "ABCDEF+SFBMBO10", "ABCDEF+HFBRSL10"):
         assert tm.is_italic(f), f
     assert not tm.is_italic("ABCDEF+SFBMR10")
+
+
+def test_zapf_chancery_is_mathptmx_calligraphic():
+    """held-out lib:81173ff3c8a2 p219: mathptmx sets \\mathcal in Zapf
+    Chancery; the page's `\\mathcal{H}` read a plain text `H`."""
+    from pdfreader import texmap as tm
+    for f in ("ABCDEF+ZapfChancery-MediumItalic", "ABCDEF+URWChanceryL-MediItal"):
+        assert tm.family_of(f) == "script"
+        assert tm.project(tm.family_of(f), "H", 72, f).latex == r"\mathcal{H}"

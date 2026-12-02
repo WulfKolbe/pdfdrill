@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "3835a3424c5b979f5035cf66f52fbd640a8e160f2c60f1f92f3295ca42e4b2f6",
+"texmap_sha256": "5cdf9dd6764a156bcbd8181160fb20391e2e64739b75a9f4fad3d4ee7f2fe621",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -7939,6 +7939,14 @@ null
 "script",
 [
 "rsfs"
+]
+],
+[
+"ZapfChancery|URWChanceryL",
+"script",
+[
+"urwchanceryl",
+"zapfchancery"
 ]
 ],
 [
@@ -20175,7 +20183,7 @@ null
 "lxpksyvstndmjgxkbdtimes-bolditalic": "text",
 "lxpqmvmtmi": "math-italic",
 "lxqfsqjklpdnbvkmfmcourier": "text",
-"lxqjbrjhhbbbvrjkpnzapfchancery-mediumitalic": "text",
+"lxqjbrjhhbbbvrjkpnzapfchancery-mediumitalic": "script",
 "lxqyxwykgrnvjwpfbnadvtt5ada87cc": "text",
 "lxxhqgvdsthmdvbwccxhqfryksrddnmtmi": "math-italic",
 "lybthhvcvqgyjhxjlqmtsyn": "math-symbol",
@@ -30923,7 +30931,7 @@ null
 "urwbookmanl-demibold~": "text",
 "urwbookmanl-ligh": "text",
 "urwbookmanl-lighital": "text",
-"urwchanceryl-mediital": "text",
+"urwchanceryl-mediital": "script",
 "urwclassico-bol": "text",
 "urwgothicl-book": "text",
 "urwgothicl-bookobli": "text",
@@ -31689,9 +31697,9 @@ null
 "yypmpybslmtdarialmt-bold": "text",
 "yyrfbscmex": "math-extension",
 "yyrtxktymqrtkpcsmhmtmi": "math-italic",
-"zapfchancery-mediumitalic": "text",
-"zapfchancery-mediumitalic~": "text",
-"zapfchancerystd-italic": "text",
+"zapfchancery-mediumitalic": "script",
+"zapfchancery-mediumitalic~": "script",
+"zapfchancerystd-italic": "script",
 "zapfdingbats": "text",
 "zapfdingbats cid": "text",
 "zapfdingbatsitc": "text",

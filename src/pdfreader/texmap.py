@@ -85,6 +85,11 @@ FAMILY_RULES = [
     # `_ESINT_FONT`: the font holds integral signs and nothing else.
     (re.compile(r"esint\d*", re.I), "math-extension"),
     (re.compile(r"RSFS\d*", re.I), "script"),
+    # mathptmx sets `\mathcal` in Zapf Chancery (URW's clone is
+    # URWChanceryL-MediItal): held-out lib:81173ff3c8a2 p219's
+    # `\chi(\mathcal{H})` read a plain text `H` (MathPix: \mathcal{H}, 106
+    # times on the page)
+    (re.compile(r"ZapfChancery|URWChanceryL", re.I), "script"),
     # LATIN MODERN: Computer Modern's successor, and what every
     # lualatex/xelatex document ships. Its maths fonts were falling through
     # to "text", so none of their glyph names were projected -- measured, 81
