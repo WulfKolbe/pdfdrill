@@ -2276,7 +2276,12 @@ def span_to_tex(span) -> str | None:
     # full size relative to EACH OTHER; the raise is only visible against the
     # LINE. LaTeX spells a script with no base as an empty group.
     size = getattr(span, "line_size", 0.0) or 0.0
-    if size > 0 and len(span.glyphs) <= 4:
+    # ...but NOT A FRACTION: its parts are small and its bar sits above the
+    # baseline, and held-out lib:a9647f8e368f p267's inline text-style
+    # `\frac{f}{\ell^{m}}` (parts 6.97 pt in a 9.96 pt line) read as a marker,
+    # `{}^{\frac{f}{\ell^{m}}}`.
+    fraction = any(getattr(r, "role", "") == "fraction" for r in (span.rules or ()))
+    if size > 0 and len(span.glyphs) <= 4 and not fraction:
         base = min(g.baseline for g in span.glyphs)
         # ...against the line's TYPE, not its brackets: lib:4333fb33b38b
         # p51's `V \cong (u + S \cdot v)` stands beside a 12.9 pt

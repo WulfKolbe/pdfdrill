@@ -110,3 +110,20 @@ def test_an_inner_fraction_at_script_size_stays_a_frac():
 def test_an_outermost_full_size_fraction_stays_a_frac():
     assert S._fraction_command([_g(10.0, 9.96)], [_g(10.0, 9.96)],
                                [_g(0.0, 9.96)], 9.96, 0) == "frac"
+
+
+def test_an_inline_text_style_fraction_is_not_a_marker():
+    """held-out lib:a9647f8e368f p267: `\\frac{f}{\\ell^{m}}` with 6.97 pt parts in
+    a 9.96 pt line read `{}^{\\frac{f}{\\ell^{m}}}`: small glyphs above the
+    baseline, taken for a footnote-style marker."""
+    num = D.GlyphNode(id="n", page=1, rect=(130.5, 557.9, 134.4, 564.8), text="f", cid=0,
+                      glyphname="f", fontname="ABC+CMMI7", family="math-italic", size=6.97,
+                      tex=D.TexToken("f", "atom", None, "corpus"), matrix=(6.97, 0, 0, 6.97, 130.5, 559.6))
+    den = D.GlyphNode(id="d", page=1, rect=(128.0, 550.0, 131.3, 557.0), text="x", cid=0,
+                      glyphname="x", fontname="ABC+CMMI7", family="math-italic", size=6.97,
+                      tex=D.TexToken("x", "atom", None, "corpus"), matrix=(6.97, 0, 0, 6.97, 128.0, 551.7))
+    bar = D.RuleNode(id="r", page=1, rect=(127.9, 557.7, 137.8, 557.7), role="fraction")
+    sp = D.Span(id="s", kind="math", rect=(127.9, 550.0, 137.8, 564.8), glyphs=[num, den],
+                rules=[bar], line_size=9.96, line_size_plain=9.96)
+    out = S.span_to_tex(sp)
+    assert out is not None and not out.startswith("{}^"), out
