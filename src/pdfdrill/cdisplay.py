@@ -267,6 +267,16 @@ def _inside_frac(a, b) -> float:
     return ix * iy / sa if sa > 0 else 0.0
 
 
+#: CONSTRUCTS OUR READER NEVER WRITES, each for its reason:
+_UNSETTABLE = (
+    # `\nolimits`: ours never sets a big operator's scripts beside it in a
+    # display; it writes `\sum^{\ast}`, which TeX sets as a limit above
+    re.compile(r"\\nolimits"),
+    # staggered indices `\mathbf{u}_{A}{}^{A'}`: ours attaches one sub and one
+    # sup to a base and never closes a script to open the next after it
+    re.compile(r"\}\s*\{\}\s*[\^_]"),
+)
+
 #: a display that ends as an item of a list: `,` `;` or `:` before `\]`
 _LIST_END = re.compile(r"[,;:]\s*(?:\\\]|\$)?\s*$")
 
@@ -388,8 +398,14 @@ def splice(pdf: Path, data: dict) -> tuple:
             # trigger it replaced board lib:b21e554b9232 p201's inline line,
             # which ours read exactly, with a C display (0 -> 0.0037). The
             # evidence below still has to say the C reading is better.
+            # ...OR A CONSTRUCT OURS CANNOT SET AT ALL, which the C reading
+            # sets and ours lacks (`_UNSETTABLE`): there ours is wrong by
+            # construction, whatever its structure otherwise.
+            unsettable = any(rx.search(c.get("text") or "")
+                             and not any(rx.search(lines[i].get("text") or "") for i in mine)
+                             for rx in _UNSETTABLE)
             if (not split and not rows_split and not flat and not unsized and not more_fracs
-                    and not more_limits):
+                    and not more_limits and not unsettable):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`

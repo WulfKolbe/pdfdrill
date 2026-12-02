@@ -311,3 +311,21 @@ def test_a_text_line_ours_read_well_is_not_replaced(monkeypatch):
 
 def test_a_prose_line_with_a_formula_is_not_g1():
     assert not C._mostly_inline_maths({"type": "text", "text": "The value $x$ is shown in the table above."})
+
+
+def test_a_construct_ours_cannot_set_takes_the_c_reading(monkeypatch):
+    """held-out lib:b5bb54d3f554 p163: ours `\\sum^{\\ast}`, the page and the C
+    route `\\sum\\nolimits^{\\ast}`; ours never writes \\nolimits, so a C
+    reading that has it is taken even where ours has structure. The same
+    for staggered indices (lib:a30b60dd1ebb p16 `\\mathbf{u}_{A}{}^{A'}`)."""
+    for o, c_text in ((r"\\[ \\sigma^{2} \\geq \\sum^{\\ast} p_{i} \\]", r"\\[ \\sigma^{2}\\geq\\sum\\nolimits^{\\ast}p_{i} \\]"),
+                      (r"\\[ \\mathbf{u}_{A}^{A^{\\prime}} = x^{2} \\]", r"\\[ \\mathbf{u}_{A}{}^{A^{\\prime}}=x^{2} \\]")):
+        mine = [_ln(1, o, 700, 100, 300, 30)]
+        c = {"type": "math", "text": c_text,
+             "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 40}}
+        monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+        monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+        monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+        data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+        out, n, _ = C.splice("x.pdf", data)
+        assert n == 1 and out["pages"][0]["lines"][0]["text"] == c_text
