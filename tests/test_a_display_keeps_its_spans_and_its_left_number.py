@@ -90,3 +90,29 @@ def test_a_left_numbered_display_stops_where_its_ink_starts():
     host = next(l for l in lines if l["id"] == "p1l0")
     assert num["text"] == "(6.2.5)"
     assert host["region"]["top_left_x"] >= num["region"]["top_left_x"] + num["region"]["width"]
+
+
+def test_an_appendix_number_is_an_equation_number():
+    """held-out lib:58b03e9a7cdb p263 numbers its appendix `(A.2.6)`."""
+    for t in ("(A.2.6)", "(B3)", "(2.6)", "(12a)"):
+        assert mmd._EQ_TAG.match(t), t
+    for t in ("(A)", "(i)", "(Ab.1)"):
+        assert not mmd._EQ_TAG.match(t), t
+
+
+def test_a_number_written_in_maths_pieces_leaves_its_host():
+    """The host's text held the number as `($6$. $2$. $5$)` (58b0 p263's
+    `($A$. $2$. $6$)`, aflb472m968 p3's `($1$)`): not found literally, it
+    stayed, and the number was set twice."""
+    ln = _line("semicolon")
+    p = dm.PageNode(page=ln.page, rect=(0.0, 0.0, 612.0, 792.0), lines=[ln])
+    k = 400 / 72
+    x0, x1 = ln.rect[0], ln.rect[2]
+    rec = {"id": "p1l0", "type": "math", "_i": 0,
+           "text": "$a = b ,$ ($6$. $2$. $5$)", "text_display": "$a = b ,$ ($6$. $2$. $5$)",
+           "region": {"top_left_x": round(x0 * k), "top_left_y": 100,
+                      "width": round((x1 - x0) * k), "height": 40}}
+    out = {"pages": [{"lines": [rec]}]}
+    dm._split_equation_numbers(out, [p], k)
+    host = next(l for l in out["pages"][0]["lines"] if l["id"] == "p1l0")
+    assert host["text"] == "$a = b ,$", host["text"]

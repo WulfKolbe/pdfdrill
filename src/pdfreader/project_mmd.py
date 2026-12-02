@@ -449,7 +449,9 @@ def has_content(tex: str | None) -> bool:
     return not _NO_CONTENT.match(tex.strip())
 
 
-_EQ_TAG = re.compile(r"^\(\s*[0-9]+(?:\.[0-9]+)*\s*[a-zA-Z]?\s*\)$")
+#: ...with an optional capital before it: an appendix's `(A.2.6)` (held-out
+#: lib:58b03e9a7cdb p263, read `($A$. $2$. $6$)` inside the display line)
+_EQ_TAG = re.compile(r"^\(\s*(?:[A-Z]\.?)?[0-9]+(?:\.[0-9]+)*\s*[a-zA-Z]?\s*\)$")
 #: Every non-space character `_EQ_TAG` can match; its `\s` is exactly
 #: `str.isspace()` (checked over all of Unicode). A glyph text holding any
 #: other character can never be part of an equation tag.

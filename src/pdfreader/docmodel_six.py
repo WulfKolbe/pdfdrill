@@ -9406,10 +9406,17 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
                 # the number now has a record of its own, so the display
                 # keeps none -- set twice, it is three unpaired glyphs
                 _tg = "\\tag{%s}" % _tagtext.strip("()")
+                # ...or written in maths PIECES, its characters between `$`s:
+                # held-out lib:58b03e9a7cdb p263's `(A.2.6)` was `($A$. $2$.
+                # $6$)` in the host, and the number was set twice
+                _pieces = re.compile(r"[\s$]*".join(re.escape(c) for c in _tagtext.replace(" ", ""))
+                                      + r"[\s$]*$")
                 if _tg in _t:
                     rec[_key] = _t.replace(_tg, "")
                 elif _at >= 0:
                     rec[_key] = (_t[:_at] + _t[_at + len(_tagtext):]).strip()
+                elif _pieces.search(_t):
+                    rec[_key] = _t[:_pieces.search(_t).start()].strip()
             # …and the display stops where its own ink stops, ON BOTH SIDES:
             # a number at the LEFT margin (heldout2 lib:7d0e122ab412 p391's
             # `(3) a\wedge B := ..`) left the display's box starting at the
