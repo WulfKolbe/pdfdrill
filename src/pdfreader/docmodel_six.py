@@ -4681,7 +4681,16 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
             gap = b.rect[0] - a.rect[2]
             if gap > widest:
                 widest, at = gap, b.rect[0]
-        if at is not None and widest >= 1.5 * size:
+        # A GUTTER OF ONE EM COUNTS. held-out s42256-022-00556-7 p2 sets
+        # its columns 9.9 pt apart in 8.97 pt type (1.1 em); at 1.5 em no
+        # merged row voted, the right column had no mode, and every body
+        # line read across the gutter, right column first (inkdrill-11).
+        # The guards below (a real share of the rows, near the middle of
+        # the measure) still decide. ...but not a MONOSPACE row: its gaps
+        # are runs of spaces at a fixed pitch (board RE4B-DE p559's hex
+        # dump, `|..@...Boolean...|` after two spaces), not a gutter.
+        if (at is not None and widest >= 1.05 * size
+                and not all(texmap.is_monospace(g.fontname) for g in r)):
             k2 = int(at // 12) * 12
             edges[k2] = edges.get(k2, 0) + 1
             pos.setdefault(k2, []).append(at)

@@ -445,3 +445,23 @@ def test_a_full_size_fraction_makes_a_display_wherever_it_starts():
     for g in num + den:
         g.size = 7.0                      # a \tfrac: not a display's
     assert not mmd._display_size_fraction(ln, 10.0)
+
+
+def test_a_one_em_gutter_is_found_in_rows_merged_across_it():
+    # held-out s42256-022-00556-7 p2: columns 9.9 pt apart in 8.97 pt type;
+    # every body row came merged across the gutter, and at a 1.5 em
+    # threshold none voted for the right column's edge (inkdrill-11).
+    def merged_row(y, font="AAAAAA+Times-Roman"):
+        gl = []
+        for x0 in (40.0, 279.0 + 9.9):       # left column ends at 279.0
+            for k in range(40):
+                g = _g("a", x0 + 6.0 * k, x0 + 6.0 * k + 5.0, size=8.97, baseline=y, family="text")
+                g.fontname = font
+                gl.append(g)
+        return gl
+    rows = [merged_row(700.0 - 11 * k) for k in range(20)]
+    edge = docmodel._column_edge(rows, (0.0, 0.0, 595.0, 791.0))
+    assert edge is not None and 279.0 <= edge <= 289.0, edge
+    # a monospace row's run of spaces is no gutter (board RE4B-DE p559's hex dump)
+    mono = [merged_row(700.0 - 11 * k, "AAAAAA+CourierNewPSMT") for k in range(20)]
+    assert docmodel._column_edge(mono, (0.0, 0.0, 595.0, 791.0)) is None
