@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "28379dced07c09c5565ac09af893f29688836cccb3e0ffef4035559ab32086d6",
+"texmap_sha256": "89a461deb0c6ddc98f5f017ecc5815dddc52589ed5f1c2de7778d617f3058f8a",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -8006,6 +8006,14 @@ null
 "lmromandemi",
 "lmromanslant",
 "lmsans"
+]
+],
+[
+"(tx|px)syb\\d*$",
+"ams-symbol",
+[
+"pxsyb",
+"txsyb"
 ]
 ],
 [
@@ -21606,7 +21614,7 @@ null
 "pxmiax": "math-italic",
 "pxsy": "math-symbol",
 "pxsya": "math-symbol",
-"pxsyb": "math-symbol",
+"pxsyb": "ams-symbol",
 "pxsyc": "math-symbol",
 "pxsys": "math-symbol",
 "pxvlqhllgfgfqmsdfpbtgbysfjcpnqmtmi": "math-italic",
@@ -30824,7 +30832,7 @@ null
 "txsy": "math-symbol",
 "txsya": "math-symbol",
 "txsya~": "math-symbol",
-"txsyb": "math-symbol",
+"txsyb": "ams-symbol",
 "txsyc": "math-symbol",
 "txsyc~": "math-symbol",
 "txsyc~136e": "math-symbol",

@@ -845,6 +845,16 @@ class TestTheSubstituteFontsSpellItalicShort:
                      "AAAAAA+URWPalladioL-BoldItal"):
             assert texmap.is_italic(name), name
 
+    def test_txfonts_amsb_is_blackboard(self):
+        """txsyb/pxsyb are txfonts'/pxfonts' AMSb, the \\mathbb alphabet
+        (txfonts.sty l.102); held-out lib:840d3e7b6fef p242 read its B and N
+        as \\mathcal. txsya (AMSa) and the symbol fonts stay math-symbol."""
+        for f in ("AAAAAA+txsyb", "AAAAAA+pxsyb"):
+            fam = texmap.family_of(f)
+            assert texmap.project(fam, "B", -1, f).latex == r"\mathbb{B}", f
+        for f in ("AAAAAA+txsya", "AAAAAA+txsy", "AAAAAA+txbsy"):
+            assert texmap.family_of(f) == "math-symbol", f
+
     def test_cm_brights_bold_extended_is_bold(self):
         """cm-super's CM Bright bold extended, SFBBX10: the stem `sfb` + `b`
         stopped short of it. CM Bright's regular SFBMR/SFBMO stays not bold."""

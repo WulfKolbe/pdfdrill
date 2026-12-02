@@ -122,6 +122,13 @@ FAMILY_RULES = [
     #
     # The suffix letter varies by role and by optical size (`txsy`, `txsys`,
     # `txsym`, `txsyc`), so the match is on the STEM plus anything.
+    # ...except `txsyb`/`pxsyb`, which are no maths symbols but txfonts' and
+    # pxfonts' AMSb, the BLACKBOARD font: `\DeclareSymbolFont{AMSb}{U}{txsyb}`
+    # then `\DeclareSymbolFontAlphabet{\mathbb}{AMSb}` (txfonts.sty l.102).
+    # As math-symbol its capitals came out `\mathcal`: held-out
+    # lib:840d3e7b6fef p242's 21 B and 4 N (wkolbe-97, pdf2mmd3 fe42dfa).
+    # It has msbm's layout, so it reads as msbm does. txsya is AMSa (msam).
+    (re.compile(r"(tx|px)syb\d*$", re.I), "ams-symbol"),
     (re.compile(r"(tx|px)(b)?mi\w*", re.I), "math-italic"),
     (re.compile(r"(tx|px)(b)?sy\w*", re.I), "math-symbol"),
     (re.compile(r"(tx|px)(b)?ex\w*", re.I), "math-extension"),
