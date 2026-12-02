@@ -3537,8 +3537,13 @@ def _footnote_lines(pages: list[PageNode], running: set) -> set:
             if not tops:
                 continue
             floor = min(tops)
+            # ...and only a line with a TEXT size to compare: a display of
+            # maths glyphs alone has `line_size` 0, which is not "smaller than
+            # body" but unmeasured (held-out lib:2e7715ad935a p202's last line
+            # `f = (2q, 3\binom{q}{2}, ..)` was typed a footnote and kept out of
+            # the splice).
             cand = [(i, ln) for i, ln in mine
-                    if ln.rect[3] < floor and line_size(ln) < 0.95 * body]
+                    if ln.rect[3] < floor and 0 < line_size(ln) < 0.95 * body]
             out.update((p.page, i) for i, _ln in cand)
     return out
 

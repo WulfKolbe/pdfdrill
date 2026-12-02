@@ -405,3 +405,25 @@ def test_an_italic_letter_flanked_by_maths_is_maths():
     # an upright letter between them stays the prose's
     spans = [(sp.kind, "".join(g.text for g in sp.glyphs)) for sp in line(False).spans]
     assert ("math", "⌜m⌝") not in spans, spans
+
+
+def test_a_display_of_maths_glyphs_alone_is_no_footnote():
+    # held-out lib:2e7715ad935a p202: the page ends with the display
+    # `f = (2q, 3\binom{q}{2}, ..)`, every glyph a maths one, so its text
+    # size measured 0 and passed for "smaller than body": a footnote, kept
+    # out of the splice. Unmeasured is not small.
+    from pdfreader import project_mmd as mmd
+
+    def row(y, text, family="text"):
+        gl = [_g(c, 100.0 + 6 * k, 105.0 + 6 * k, baseline=y, family=family) for k, c in enumerate(text)]
+        return docmodel.LineNode(id="l%d" % y, page=1, rect=(100.0, y, 100.0 + 6 * len(text), y + 10.0),
+                                 type="text", glyphs=gl, rules=[])
+    body = [row(700.0 - 20 * k, "words of the body") for k in range(6)]
+    maths = row(560.0, "f=2q", family="math-italic")
+    small = row(540.0, "a footnote")
+    for g in small.glyphs:
+        g.size = 8.0
+    p = docmodel.PageNode(page=1, rect=(0.0, 0.0, 612.0, 792.0), lines=body + [maths, small])
+    got = mmd._footnote_lines([p], set())
+    assert (1, 6) not in got, got        # the display
+    assert (1, 7) in got, got            # a real footnote still is one
