@@ -10906,7 +10906,13 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
     # in small caps (8bf5 p9: plain lowercase beside them vetoed it)
     _sc_lost = (r"\textsc" not in _whole_em
                 and any(".sc" in (g.glyphname or "") for g in _live))
-    if len(runs) == 1 or (_whole_em and not _sc_lost):
+    # ...or letters whose own face carries a wrapper the whole one lacks:
+    # DE102006022948B4 p1 sets `(54) Bezeichnung:` in ArialUnicodeMS and the
+    # title after it in Arial-BoldMT; both are sans, so the line was one
+    # `\textsf{..}` and the title lost its bold (77 style findings)
+    _more = any(set(_face(g)) - set(_whole_em) - {r"\textsc"}
+                for g in _live if (g.text or "").strip().isalnum())
+    if len(runs) == 1 or (_whole_em and not _sc_lost and not _more):
         return whole
     wg = wg or _word_gap(glyphs)
     out = ""

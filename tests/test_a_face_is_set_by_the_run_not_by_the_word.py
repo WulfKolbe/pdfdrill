@@ -72,3 +72,20 @@ def test_a_slanted_roman_is_textsl_not_textit():
     assert _t.emphasis_for({"CMBXSL10"}) == [r"\textbf", r"\textsl"]
     assert _t.emphasis_for({"CMTI10"}) == [r"\textit"]
     assert _t.unwrap_emphasis(r"\textsl{CMel}") == "CMel"
+
+
+def _g(ch, x, font):
+    return dm.GlyphNode(id="g%s%s" % (ch, x), page=1, rect=(x, 0, x + 5, 9), text=ch,
+                        cid=0, glyphname=None, fontname=font, family="text", size=10.0,
+                        tex=T.TexToken(None, "atom", None, "corpus"),
+                        matrix=(10.0, 0, 0, 10.0, x, 0))
+
+
+def test_a_bold_run_inside_a_shared_family_keeps_its_bold():
+    """DE102006022948B4 p1: `Bezeichnung:` in ArialUnicodeMS, the title in
+    Arial-BoldMT. Both are sans, so the span's one wrapper was `\\textsf` and
+    the title lost its bold."""
+    gl = ([_g(c, 5 * k, "A+ArialUnicodeMS") for k, c in enumerate("Bez:")]
+          + [_g(c, 30 + 5 * k, "B+Arial-BoldMT") for k, c in enumerate("Titel")])
+    text = dm._join_faces(dm._faced_text(gl))
+    assert r"\textbf{Titel}" in text and r"\textbf{Bez" not in text, text
