@@ -749,8 +749,16 @@ def _attach_scripts(glyphs: list[GlyphNode]):
     # Measured on the PDF2LaTeX dataset: `script-attachment` was 299 of 448
     # crops, the largest cause by a wide margin, and this is one of its
     # shapes.
+    # ...but a SCRIPT-SIZE delimiter from a text-size font is a script's own
+    # glyph: lib:382635c9325b p3's `\mathbb{Z}^{|V|+2g}` sets its bars in
+    # CMSY7 at the exponent's 6.97 pt on its baseline, and taken for bases
+    # they split it into `\mathbb{Z}|^{V} |^{+2g}`. A grown delimiter is
+    # at the row's size or bigger, or comes from the extension font.
     bigops = {i for i, g in enumerate(glyphs)
-              if g.tex.kind in ("bigop", "delimiter")}
+              if g.tex.kind == "bigop"
+              or (g.tex.kind == "delimiter"
+                  and (g.size >= SCRIPT_SIZE_RATIO * size
+                       or g.family == "math-extension"))}
     main_idx = [i for i, g in enumerate(glyphs)
                 if g.size >= SCRIPT_SIZE_RATIO * size or i in bigops]
     # PUNCTUATION ON A BASE'S BASELINE is the sentence's, whatever its size:

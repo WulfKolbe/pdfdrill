@@ -331,3 +331,23 @@ def test_a_rule_hanging_under_a_fitting_word_is_an_underline():
     # the same rule 1.2 em over its word is not an underline
     high = docmodel.RuleNode(id="h", page=1, rect=(336.26, 303.3, 359.34, 303.3))
     assert docmodel._rule_role(high, word, 12.0) != "underline"
+
+
+def test_a_script_size_bar_belongs_to_its_superscript():
+    # lib:382635c9325b p3: `\mathbb{Z}^{|V|+2g}`, the bars in CMSY7 at the
+    # exponent's 6.97 pt on its baseline. Every delimiter counted as a base,
+    # and the exponent split: `\mathbb{Z}|^{V} |^{+2g}`.
+    from pdfreader import structure
+
+    def glyph(t, x0, x1, base, size, font, fam, latex):
+        g = _g(t, x0, x1, size=size, baseline=base, family=fam, latex=latex)
+        g.fontname, g.matrix = font, (size, 0, 0, size, x0, base)
+        return g
+    z = glyph("Z", 249.0, 255.0, 258.36, 8.97, "X+MSBM10", "ams-symbol", r"\mathbb{Z}")
+    sup = [glyph("|", 255.0, 257.4, 262.17, 6.97, "Y+CMSY7", "math-symbol", "|"),
+           glyph("V", 257.0, 261.3, 262.17, 6.97, "Z+CMMI7", "math-italic", "V"),
+           glyph("|", 262.2, 264.5, 262.17, 6.97, "Y+CMSY7", "math-symbol", "|")]
+    for g in sup[::2]:
+        g.tex = type(g.tex)("|", "delimiter", None, "corpus")
+    tex = structure.to_tex([z] + sup, [])
+    assert tex.replace(" ", "") == r"\mathbb{Z}^{|V|}", tex
