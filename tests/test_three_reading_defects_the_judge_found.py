@@ -351,3 +351,24 @@ def test_a_script_size_bar_belongs_to_its_superscript():
         g.tex = type(g.tex)("|", "delimiter", None, "corpus")
     tex = structure.to_tex([z] + sup, [])
     assert tex.replace(" ", "") == r"\mathbb{Z}^{|V|}", tex
+
+
+def test_a_second_level_prime_belongs_to_the_script_it_touches():
+    # heldout2 lib:1ba511ec5a58 p133: `\mathbf{W}_{n'}^{t}`, the prime in
+    # CMSY5 against a CMMI7 `n`, starting where the `n` ends, 0.47 pt below
+    # the `W`'s baseline; the `t` stands over the `n`. Read as `t_{\prime}`
+    # (last in x) or as the `W`'s own superscript.
+    from pdfreader import structure
+
+    def glyph(t, x0, x1, base, size, font, fam, latex):
+        g = _g(t, x0, x1, size=size, baseline=base, family=fam, latex=latex)
+        g.fontname, g.matrix = font, (size, 0, 0, size, x0, base)
+        return g
+    w = glyph("W", 262.9, 274.8, 460.95, 9.96, "X+CMBX10", "text-cm", r"\mathbf{W}")
+    n = glyph("n", 274.8, 279.7, 458.49, 6.97, "Y+CMMI7", "math-italic", "n")
+    t = glyph("t", 274.9, 277.9, 465.07, 6.97, "Y+CMMI7", "math-italic", "t")
+    pr = glyph("′", 279.7, 281.9, 460.48, 4.98, "Z+CMSY5", "math-symbol", r"\prime")
+    tex = structure.to_tex([w, n, t, pr], []).replace(" ", "")
+    assert tex == r"\mathbf{W}_{n^{\prime}}^{t}", tex
+    tex = structure.to_tex([w, n, pr], []).replace(" ", "")
+    assert tex == r"\mathbf{W}_{n^{\prime}}", tex

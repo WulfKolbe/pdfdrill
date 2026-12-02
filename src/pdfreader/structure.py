@@ -1152,6 +1152,24 @@ def _attach_scripts(glyphs: list[GlyphNode]):
                 sup.append(g); last_at, last_sz = sup, g.size
             elif g.baseline < _ref - LEVEL_TOL * size:
                 sub.append(g); last_at, last_sz = sub, g.size
+            elif (_touch := min(
+                    ((abs(g.rect[0] - L[-1].rect[2]), k, L) for k, L in enumerate((sub, sup))
+                     if L and g.size < L[-1].size - 0.5
+                     and g.rect[0] - L[-1].rect[2] <= 0.1 * size),
+                    default=None)) is not None:
+                # A SECOND-LEVEL SCRIPT TOUCHING ITS SCRIPT, before the sign
+                # test below: heldout2 lib:1ba511ec5a58 p133 sets
+                # `\mathbf{W}_{n'}` with the prime in CMSY5 (4.98 pt) against
+                # the CMMI7 `n` (6.97 pt), 0.50 pt over the `W`'s baseline:
+                # displaced, it was read as the `W`'s own superscript,
+                # `\mathbf{W}_{n}^{\prime}`. Smaller than the script it
+                # touches, it is that script's script (as the branch below).
+                # The script it TOUCHES, not the last in x: in the display
+                # `\mathbf{W}_{n'}^{t}` the `t` stands over the `n` and ends
+                # 1.8 pt before the prime, which starts where the `n` ends.
+                last_at = _touch[2]
+                last_at.append(g); last_sz = g.size
+                near_at, near_g = last_at, g
             elif abs(g.baseline - _ref) >= 0.05 * size:
                 # A SMALLER GLYPH THAT IS DISPLACED AT ALL is a script, and
                 # which one is the SIGN of the displacement.
