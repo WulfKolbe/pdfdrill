@@ -1612,10 +1612,25 @@ def _spans_of(line: "LineNode") -> list[Span]:
                              and len(run[0].text.strip()) == 1
                              and is_italic(run[0].fontname)
                              and all(g.size < 0.9 * run[0].size for g in run[1:]))
+                # ONE ITALIC LETTER INSIDE A FORMULA: maths on both sides,
+                # neither gap a word space. TeX sets a medium space around a
+                # binary (`x \wedge y`), wider than the kerning `_tight`
+                # allows, so a letter from a TEXT italic between two maths
+                # runs stayed prose on both sides. Flanked by maths within
+                # one formula, it is the formula's (coordinator: the narrow
+                # case only; 140 such letters next to maths on 26 judged
+                # pages, MathPix itself split 73/67, so prose letters with
+                # maths on ONE side keep the rules above).
+                _flanked = (len(run) == 1 and run[0].text.strip().isalpha()
+                            and len(run[0].text.strip()) == 1
+                            and is_italic(run[0].fontname)
+                            and left_any and right_any
+                            and run[0].rect[0] - runs[i - 1][-1].rect[2] < (wg or 0.33 * run[0].size)
+                            and runs[i + 1][0].rect[0] - run[-1].rect[2] < (wg or 0.33 * run[0].size))
                 _l_ok = left_any and _solid(i - 1) and (left or _solo or _lhs
-                                                          or _rhs or _scripted)
+                                                          or _rhs or _scripted or _flanked)
                 _r_ok = right_any and _solid(i + 1) and (right or _solo or _lhs
-                                                         or _rhs or _scripted)
+                                                         or _rhs or _scripted or _flanked)
                 # A FUNCTION'S NAME, SPELLED OUT. 1805.01788 p3's equation
                 # (1) begins `unfairness(\rho^1, ..., \rho^m) = ...`: a
                 # ten-letter word set FLUSH against the `(` of its argument

@@ -372,3 +372,36 @@ def test_a_second_level_prime_belongs_to_the_script_it_touches():
     assert tex == r"\mathbf{W}_{n^{\prime}}^{t}", tex
     tex = structure.to_tex([w, n, pr], []).replace(" ", "")
     assert tex == r"\mathbf{W}_{n^{\prime}}", tex
+
+
+def test_an_italic_letter_flanked_by_maths_is_maths():
+    # held-out lib:840d3e7b6fef p242: `the function $\ulcorner$ \textit{m}
+    # $\urcorner$ of`, a Times-Italic `m` between two maths glyphs with a
+    # medium space either side: wider than kerning, under the line's word
+    # space. Maths on both sides within one formula: it is the formula's.
+    def word(txt, x):
+        out = []
+        for c in txt:
+            g = _g(c, x, x + 4.0, family="text")
+            g.fontname = "AAAAAA+Times-Roman"
+            out.append(g)
+            x += 4.2
+        return out, x
+
+    def line(italic):
+        gl, x = word("the", 100.0)
+        more, x = word("function", x + 3.0)
+        gl += more
+        lc = _g("⌜", x + 3.0, x + 7.0, family="math-symbol", latex=r"\ulcorner")
+        m = _g("m", x + 8.0, x + 14.0, family="text")
+        m.fontname = "AAAAAA+Times-" + ("Italic" if italic else "Roman")
+        rc = _g("⌝", x + 15.0, x + 19.0, family="math-symbol", latex=r"\urcorner")
+        tail, _ = word("of", x + 24.0)
+        gl += [lc, m, rc] + tail
+        return docmodel.LineNode(id="l", page=1, rect=(100.0, 100.0, x + 40.0, 110.0),
+                                 type="text", glyphs=gl, rules=[])
+    spans = [(sp.kind, "".join(g.text for g in sp.glyphs)) for sp in line(True).spans]
+    assert ("math", "⌜m⌝") in spans, spans
+    # an upright letter between them stays the prose's
+    spans = [(sp.kind, "".join(g.text for g in sp.glyphs)) for sp in line(False).spans]
+    assert ("math", "⌜m⌝") not in spans, spans
