@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "a40e85c2e9c3702df8ac27945647327659916bb99feac0519dc762b1ee13a6c0",
+"texmap_sha256": "3835a3424c5b979f5035cf66f52fbd640a8e160f2c60f1f92f3295ca42e4b2f6",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -7816,6 +7816,16 @@ null
 "texgyrebonummath",
 "texgyrepagellamath"
 ]
+],
+[
+"(?:HF|CM)BRMI\\d*",
+"math-italic",
+[]
+],
+[
+"(?:HF|CM)BRSY\\d*",
+"math-symbol",
+[]
 ],
 [
 "CM(MI|MIB)\\d*",

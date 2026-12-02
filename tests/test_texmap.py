@@ -1002,3 +1002,15 @@ def test_txfonts_typewriter_faces_are_monospace():
         assert tm.is_monospace(f), f
     for f in ("ABCDEF+txr", "ABCDEF+t1xr"):
         assert not tm.is_monospace(f), f
+
+
+def test_cm_bright_maths_and_oblique_faces():
+    """held-out lib:4fe66a01e509 p335: CM Bright's HFBRMI / HFBRSY are CMMI's /
+    CMSY's layouts, and SFBMO is an oblique; all three read as plain text."""
+    from pdfreader import texmap as tm
+    assert tm.family_of("ABCDEF+HFBRMI10") == "math-italic"
+    assert tm.family_of("ABCDEF+HFBRSY10") == "math-symbol"
+    assert tm.family_of("ABCDEF+HFBR10") == "text"
+    for f in ("ABCDEF+SFBMO10", "ABCDEF+SFBMBO10", "ABCDEF+HFBRSL10"):
+        assert tm.is_italic(f), f
+    assert not tm.is_italic("ABCDEF+SFBMR10")

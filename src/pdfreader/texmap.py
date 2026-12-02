@@ -54,6 +54,11 @@ FAMILY_RULES = [
     (re.compile(r"(?:LatinModern|LMRoman|STIXTwo|STIX|XITS|Cambria|TeXGyre\w*|DejaVu|Asana|Fira|"
                 r"Libertinus|Garamond|NewCM|NewComputerModern|Lucida\w*|Erewhon|KpMath|"
                 r"Concrete|Euler)-?Math", re.I), "unicode-math"),
+    # CM BRIGHT's maths fonts have CMMI's and CMSY's layouts (hfbright's
+    # HFBRMI / HFBRSY, cmbright's CMBRMI / CMBRSY): held-out lib:4fe66a01e509
+    # p335's HFBRMI letters read as TEXT, upright (inkdrill's ranking, style)
+    (re.compile(r"(?:HF|CM)BRMI\d*", re.I), "math-italic"),
+    (re.compile(r"(?:HF|CM)BRSY\d*", re.I), "math-symbol"),
     (re.compile(r"CM(MI|MIB)\d*", re.I), "math-italic"),      # Computer Modern math italic
     (re.compile(r"CM(SY|BSY)\d*", re.I), "math-symbol"),      # CM symbols
     (re.compile(r"CMEX\d*", re.I), "math-extension"),         # CM extension (big ops/delims)
@@ -186,6 +191,9 @@ FAMILY_RULES = [
 _ITALIC_NAME = re.compile(
     r"italic|oblique|"
     r"\bcm(ti|mi|sl|bxti|bxsl|mib|itt)\d*|"
+    # CM Bright's oblique and slanted faces: SFBMO, SFBMBO (cm-super),
+    # HFBRSL / CMBRSL, HFBRMI (4fe6 p335's oblique prose read upright)
+    r"\bsfbm(o|bo)\d*|\b(?:hf|cm)br(sl|mi)\d*|"
     r"-(it|ital|italic|oblique)\b|"
     r"ital\w*$|obli\w*$|slant",
     re.I,
