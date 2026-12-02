@@ -10799,12 +10799,19 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
     # three pages, board 118), and nothing changes during the call.
     _faces: dict = {}
 
+    # A LETTER'S OWN SMALL CAPS: a `.sc` letter and a plain lowercase one
+    # are different faces of one font. lib:8bf5276a308c p9 sets
+    # `calico_prefetch_group` in LinLibertineTI's `.sc` glyphs and `(pids,
+    # offset` in its plain ones; with one answer for the whole span the
+    # plain letters vetoed small caps for both (`\textit{calico...}`).
     def _face(g):
-        k = (g.fontname, g.glyphname)
+        t = (g.text or "").strip()
+        low = _lower if not t.isalpha() else (t.islower() and ".sc" not in (g.glyphname or ""))
+        k = (g.fontname, g.glyphname, low)
         v = _faces.get(k)
         if v is None:
             v = _faces[k] = tuple(texmap.emphasis_for(
-                {g.fontname}, [g.glyphname], _lower))
+                {g.fontname}, [g.glyphname], low))
         return v
     runs: list[list] = []
     cur = None                      # the face of the current run
@@ -10814,6 +10821,11 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
             runs.append([g])
             cur = _face(g) if live_g else None
         elif not live_g:
+            runs[-1].append(g)
+        elif (r"\textsc" in (cur or ()) and not (g.text or "").strip().isalnum()
+              and runs[-1][-1].fontname == g.fontname):
+            # punctuation of the run's own font stays in a small-caps run:
+            # `calico\_prefetch` is one word
             runs[-1].append(g)
         elif cur is None or _face(g) == cur:
             runs[-1].append(g)
@@ -10827,8 +10839,13 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
     # Runs only where the span as a whole gets NO wrapper. A small-caps
     # word is a capital and smaller capitals, and judged alone the capital
     # is not small caps: split, 1805 p3's heading read `D\textsc{efinition}`.
-    if len(runs) == 1 or texmap.emphasis_for(
-            {g.fontname for g in _live}, [g.glyphname for g in _live], _lower):
+    _whole_em = texmap.emphasis_for(
+        {g.fontname for g in _live}, [g.glyphname for g in _live], _lower)
+    # ...unless the span holds `.sc` letters its whole wrapper does not set
+    # in small caps (8bf5 p9: plain lowercase beside them vetoed it)
+    _sc_lost = (r"\textsc" not in _whole_em
+                and any(".sc" in (g.glyphname or "") for g in _live))
+    if len(runs) == 1 or (_whole_em and not _sc_lost):
         return whole
     wg = wg or _word_gap(glyphs)
     out = ""
@@ -10839,9 +10856,12 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
         # punctuation alone keeps no face (`6.5\textit{.}`), and the
         # spaces around a run stay outside its braces
         if any(ch.isalnum() for ch in body):
+            # the run's OWN lowercase, not the span's (8bf5 p9's `.sc` run)
+            r_lower = any((g.text or "").islower() and ".sc" not in (g.glyphname or "")
+                          for g in live)
             body = texmap.wrap_emphasis(
                 body, {g.fontname for g in live},
-                [g.glyphname for g in live], _lower)
+                [g.glyphname for g in live], r_lower)
         lead = raw[:len(raw) - len(raw.lstrip())]
         tail = raw[len(raw.rstrip()):]
         # NO ITALIC CORRECTION WHERE THE PAGE SHOWS NONE. `\textsl{..}` and

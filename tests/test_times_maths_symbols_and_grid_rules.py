@@ -373,3 +373,20 @@ def test_a_text_face_digit_does_not_keep_a_sentence_period():
     sp = dm.Span(id="s", kind="math", rect=(0, 0, 12, 9), glyphs=gl)
     line = type("L", (), {"cm_maths": True})()
     assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math", "text"]
+
+
+def test_small_caps_letters_and_plain_letters_of_one_font_are_two_runs():
+    """lib:8bf5276a308c p9: LinLibertineTI sets `calico_prefetch_group` in its
+    `.sc` glyphs and `(pids` in its plain ones; the plain letters vetoed
+    small caps for the whole span."""
+    f = "AAAAAA+LinLibertineTI"
+    word = [("c", "c.sc"), ("a", "a.sc"), ("l", "l.sc"), ("_", "underscore"), ("p", "p.sc")]
+    gl = [_face_glyph(ch, 4.0 * k, f) for k, (ch, _) in enumerate(word)]
+    for g, (_, n) in zip(gl, word):
+        g.glyphname = n
+    rest = [_face_glyph(ch, 30.0 + 4.0 * k, f) for k, ch in enumerate("pids")]
+    for g in rest:
+        g.glyphname = g.text
+    sp = dm.Span(id="s", kind="text", rect=(0, 0, 46, 9), glyphs=gl + rest)
+    out = dm.span_reading_text(sp)
+    assert r"\textsc" in out and "pids" in out and out.index(r"\textsc") < out.index("pids"), out
