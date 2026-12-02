@@ -115,7 +115,8 @@ def test_a_c_display_over_half_of_our_line_does_not_take_it(monkeypatch):
     """held-out lib:5ff8fa17ee85 p6: our line holds two formulas side by side;
     the C route read them as two displays, and the one covering the right
     half took the whole line, losing the left formula (17 page glyphs). A
-    line of ours that two C lines share is neither's."""
+    line of ours that two C lines share is neither's; nor is it a row of
+    displays, since they are not punctuated as a list."""
     # read flat, so a trigger fires; only the coverage keeps the line ours
     ours = [_ln(1, r"\[ 3Io = eoI , -3I\infty = eoI \]", 293, 903, 901, 37)]
     right = {"type": "math", "text": r"\[ -3I_{\infty}=e_{o}I \]",
@@ -124,10 +125,36 @@ def test_a_c_display_over_half_of_our_line_does_not_take_it(monkeypatch):
     left = {"type": "math", "text": r"\[ 3I_{o}=e_{o}I \]",
             "region": {"top_left_x": 293, "top_left_y": 903, "width": 330, "height": 35}}
     monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [left, right])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
     out, n, _ = C.splice("x.pdf", data)
     assert n == 0 and out["pages"][0]["lines"][0]["text"] == ours[0]["text"]
+
+
+def test_a_row_of_c_displays_replaces_the_one_line_of_ours(monkeypatch):
+    """held-out lib:2e7715ad935a p202: ours one line `Fs \mapstochar\rightarrow
+    F\alpha s-1, vsk ..`, the C route two displays on its row. A C line that
+    reads less than half our line's symbols does not take it."""
+    ours = [_ln(1, r"\[ Fs \mapstochar\rightarrow F\alpha s-1, vsk \mapstochar\rightarrow v\alpha ks+-11. \]",
+                716, 1766, 446, 43)]
+    a = {"type": "math", "text": r"\[ F_{s}\mapsto F_{\alpha s-1}, \]",
+         "region": {"top_left_x": 716, "top_left_y": 1776, "width": 188, "height": 29}}
+    b = {"type": "math", "text": r"\[ v_{s}^{k}\mapsto v_{\alpha s-1}^{k+1}. \]",
+         "region": {"top_left_x": 979, "top_left_y": 1766, "width": 182, "height": 44}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [b, a])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    lines = out["pages"][0]["lines"]
+    assert n == 2 and [l["text"] for l in lines] == [a["text"], b["text"]]
+    assert all(l["drill"]["replaced"] == ["l1"] for l in lines)
+    # a C reading that carries too little of the line takes nothing
+    thin = dict(b, text=r"\[ - \]")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [thin, dict(a, text=r"\[ - \]")])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
+    assert C.splice("x.pdf", data)[1] == 0
 
 
 def test_a_c_reading_that_drops_the_display_is_not_taken(monkeypatch):

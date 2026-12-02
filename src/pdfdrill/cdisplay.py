@@ -267,6 +267,22 @@ def _inside_frac(a, b) -> float:
     return ix * iy / sa if sa > 0 else 0.0
 
 
+#: a display that ends as an item of a list: `,` `;` or `:` before `\]`
+_LIST_END = re.compile(r"[,;:]\s*(?:\\\]|\$)?\s*$")
+
+
+def _c_line(first: dict, c: dict, who: str, replaced: list) -> dict:
+    """A C maths line in place of `first`, keeping `first`'s other fields."""
+    x0, y0, x1, y1 = _box(c["region"])
+    nl = dict(first)
+    nl.update(text=c.get("text") or "", text_display=c.get("text") or "",
+              type="math", region=dict(c["region"]),
+              cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+              deferred_glyphs=[], complete=True,
+              drill=dict(first.get("drill") or {}, source="c-route " + who, replaced=replaced))
+    return nl
+
+
 def splice(pdf: Path, data: dict) -> tuple:
     """(data, number of displays replaced, note). `data` is glyphlines'
     lines.json dict; each page's `page` is the PDF's own page number.
@@ -299,6 +315,7 @@ def splice(pdf: Path, data: dict) -> tuple:
         cl = [ln for ln in cl if not any(
             o is not ln and _inside(_box(ln["region"]), _box(o["region"])) for o in cl)]
         taken: set = set()
+        used: set = set()                # the C lines already spliced in
         add: dict = {}
         for c in cl:
             cb = _box(c["region"])
@@ -395,20 +412,51 @@ def splice(pdf: Path, data: dict) -> tuple:
                            and _alnum(ln.get("text")) <= ct]
             if who is None:
                 who = identity(cfg[:2])
-            first = lines[mine[0]]
-            x0, y0, x1, y1 = cb
-            nl = dict(first)
-            nl.update(text=c.get("text") or "", text_display=c.get("text") or "",
-                      type="math", region=dict(c["region"]),
-                      cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-                      deferred_glyphs=[], complete=True,
-                      drill=dict(first.get("drill") or {}, source="c-route " + who,
-                                 replaced=[lines[i].get("id") for i in mine]))
             taken.update(mine)
-            add[mine[0]] = nl
+            used.add(id(c))
+            add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i].get("id") for i in mine])]
             done += 1
+        # A ROW OF C DISPLAYS IN ONE LINE OF OURS: ours set two or more
+        # displays that stand side by side as one maths line (held-out
+        # lib:2e7715ad935a p202 `Fs \mapstochar\rightarrow F\alpha s-1, vsk ..`
+        # over the C route's `F_{s}\mapsto F_{\alpha s-1},` and
+        # `v_{s}^{k}\mapsto ..`; lib:a30b60dd1ebb p16's three formulas of one
+        # row). No single C box covers half of our line, so the test above
+        # never sees it. The line is replaced by the C lines of its row.
+        for i, ln in enumerate(lines):
+            if (i in taken or not isinstance(ln.get("region"), dict) or ln.get("children_ids")
+                    or ln.get("type") in _KEEP or not _is_maths(ln)):
+                continue
+            ob = _box(ln["region"])
+            row = [c for c in cl if id(c) not in used
+                   and _inside_frac(_box(c["region"]), ob) >= _COVER
+                   and _same_row_overlap(_box(c["region"]), ob)]
+            if len(row) < 2:
+                continue
+            row.sort(key=lambda c: _box(c["region"])[0])
+            # ...SIDE BY SIDE: no two overlap in x. Stacked C lines are one
+            # display's pieces (lib:1184a1a2e3b8 p290: `\prod` and its limit
+            # `i,j:i\in\mathrm{supp}(\mathbf{p})`), not a row of displays.
+            if any(_box(row[j]["region"])[0] < _box(row[j - 1]["region"])[2]
+                   for j in range(1, len(row))):
+                continue
+            # ...AS A LIST: every display but the last ends in `,` `;` or `:`.
+            # A row of formulas is punctuated as one; the nodes of a diagram
+            # are not (lib:45f88c7592a6 p159: `\mathbb{C}^{\times}`,
+            # `\varepsilon_{\ast}\tilde{T}`, `T.` with their arrows lost).
+            if not all(_LIST_END.search(c.get("text") or "") for c in row[:-1]):
+                continue
+            # ...and only when the C lines carry the line (as above)
+            if sum(_symbols(c.get("text")) for c in row) < _SYMBOLS_KEPT * _symbols(ln.get("text")):
+                continue
+            if who is None:
+                who = identity(cfg[:2])
+            taken.add(i)
+            used.update(id(c) for c in row)
+            add[i] = [_c_line(ln, c, who, [ln.get("id")]) for c in row]
+            done += len(row)
         if taken:
-            pg["lines"] = [add[i] if i in add else ln for i, ln in enumerate(lines)
-                           if i in add or i not in taken]
+            pg["lines"] = [x for i, ln in enumerate(lines)
+                           for x in (add[i] if i in add else [ln] if i not in taken else [])]
     note = ("%d display(s) split across fences read by the C route (%s)" % (done, who)) if done else ""
     return data, done, note
