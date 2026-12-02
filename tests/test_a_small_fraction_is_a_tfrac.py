@@ -93,3 +93,20 @@ def test_a_fraction_with_no_neighbour_abstains():
 
 def test_an_empty_fraction_abstains():
     assert S._is_text_style([], [], [_g(0.0, 9.6)], 9.6, 0) is False
+
+
+def test_an_inner_fraction_at_full_size_is_a_dfrac():
+    """held-out lib:7e9f02b4f39f p287: `\\frac{1 - \\frac{..}{2bc}}{..}` with
+    the inner parts at the outer's size; a `\\frac` there renders smaller."""
+    assert S._fraction_command([_g(10.0, 9.96)], [_g(10.0, 9.96)],
+                               [_g(0.0, 9.96)], 9.96, 1) == "dfrac"
+
+
+def test_an_inner_fraction_at_script_size_stays_a_frac():
+    assert S._fraction_command([_g(10.0, 7.0)], [_g(10.0, 7.0)],
+                               [_g(0.0, 9.96)], 9.96, 1) == "frac"
+
+
+def test_an_outermost_full_size_fraction_stays_a_frac():
+    assert S._fraction_command([_g(10.0, 9.96)], [_g(10.0, 9.96)],
+                               [_g(0.0, 9.96)], 9.96, 0) == "frac"

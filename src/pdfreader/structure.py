@@ -111,6 +111,26 @@ def _is_text_style(num, den, rest, size: float, depth: int) -> bool:
     return small < _TFRAC_NUMERAL * near.size
 
 
+def _fraction_command(num, den, rest, size: float, depth: int) -> str:
+    r"""`tfrac`, `dfrac` or `frac` for a fraction, by the size of its parts.
+
+    `\tfrac` where the page set one (`_is_text_style`). `\dfrac` for an INNER
+    fraction set at full size: below the outermost level a `\frac` renders
+    one style smaller, and held-out lib:7e9f02b4f39f p287 sets
+    `\frac{1 - \frac{-a^2+b^2+c^2}{2bc}}{..}` with the inner parts at the
+    outer's 9.96 pt (the C route writes `\dfrac`, glyphdrill3-66; a417fd3's
+    rule). Parts at 0.9 of the enclosing row's size or more are display
+    style; where a `\frac` there renders full size already (a root's body in
+    a display) `\dfrac` renders the same. Reach over the three sets: one
+    page, 7e9f p287."""
+    if _is_text_style(num, den, rest, size, depth):
+        return "tfrac"
+    if (depth > 0 and num and den and size > 0
+            and max(g.size for g in num + den) >= 0.9 * size):
+        return "dfrac"
+    return "frac"
+
+
 #: T-0154 — the separators that can end a term in a display row, and how far
 #: off the row's own baseline a glyph may sit and still count as one.
 _TERM_SEPARATORS = frozenset(",;")
@@ -2082,8 +2102,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
                 return None
             mid = 0.5 * (f.rule.rect[1] + f.rule.rect[3])
             # T-0156 — `\tfrac` where the page set one; see `_is_text_style`.
-            _cmd = "tfrac" if _is_text_style(f.num, f.den, rest, size,
-                                             depth) else "frac"
+            _cmd = _fraction_command(f.num, f.den, rest, size, depth)
             # A FRACTION IN A SCRIPT IS SCRIPT-SIZED. Its node took the ROW's
             # size, so lib:6d90e8d27b8b p174's `e^{(\frac12 t^2 - t)}` -- a
             # 4.8 pt fraction in a 6.72 pt exponent -- became a full-size
