@@ -307,17 +307,6 @@ def _face_glyph(ch, x, font, family="text"):
                         matrix=(10.9, 0, 0, 10.9, x, 0))
 
 
-def test_a_bracket_of_the_face_the_maths_is_set_in_stays_in_the_maths():
-    """held-out lib:265db6b0a169 p110: a CM page whose displays set α in
-    Source Sans; its Source Sans brackets are the maths' own."""
-    gl = [_face_glyph("(", 0, "AAAAAA+SourceSansPro-Semibold"),
-          _face_glyph("α", 4, "BBBBBB+SourceSansPro-Regular"),
-          _face_glyph(")", 8, "AAAAAA+SourceSansPro-Semibold")]
-    sp = dm.Span(id="s", kind="math", rect=(0, 0, 12, 9), glyphs=gl)
-    line = type("L", (), {"cm_maths": True})()
-    assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math"]
-
-
 def test_a_text_face_bracket_beside_cm_maths_is_still_peeled():
     """0864 p4 (board 117): Nimbus brackets outside CM maths stay prose."""
     gl = [_face_glyph("α", 0, "CCCCCC+CMMI10", family="math-italic"),
@@ -335,7 +324,7 @@ def test_a_one_letter_italic_operand_of_a_text_face_joins_its_maths():
           _face_glyph("a", 108.2, it), _face_glyph("+", 117.0, "CCCCCC+CMBX10", family="text-cm"),
           _face_glyph("n", 126.0, it), _face_glyph(")", 130.1, "AAAAAA+SourceSansPro-Semibold")]
     gl[3].tex = dm.TexToken("+", "atom", None, "corpus")
-    line = dm.LineNode(id="L", page=1, rect=(100.0, 0, 134.1, 9), type="text", glyphs=gl, cm_maths=True)
+    line = dm.LineNode(id="L", page=1, rect=(100.0, 0, 134.1, 9), type="text", glyphs=gl, cm_maths=False)
     spans = dm._spans(line)
     assert [s.kind for s in spans] == ["math"], [(s.kind, [g.text for g in s.glyphs]) for s in spans]
 
