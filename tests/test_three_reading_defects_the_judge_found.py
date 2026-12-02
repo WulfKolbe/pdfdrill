@@ -427,3 +427,21 @@ def test_a_display_of_maths_glyphs_alone_is_no_footnote():
     got = mmd._footnote_lines([p], set())
     assert (1, 6) not in got, got        # the display
     assert (1, 7) in got, got            # a real footnote still is one
+
+
+def test_a_full_size_fraction_makes_a_display_wherever_it_starts():
+    # held-out lib:7e9f02b4f39f p287: a line of maths wider than its text
+    # block, so neither indented nor centred, setting `\frac{..}{..}` with
+    # numerator and denominator at the line's size. Written inline, its
+    # fractions came out text-size (12 rule findings).
+    from pdfreader import project_mmd as mmd
+    num = [_g(c, 100.0 + 6 * k, 105.0 + 6 * k, baseline=112.0, family="math-italic") for k, c in enumerate("ab")]
+    den = [_g(c, 100.0 + 6 * k, 105.0 + 6 * k, baseline=96.0, family="math-italic") for k, c in enumerate("cd")]
+    eq = _g("=", 115.0, 121.0, baseline=104.0, family="text-cm")
+    rule = docmodel.RuleNode(id="r", page=1, rect=(100.0, 107.0, 112.0, 107.5), role="fraction")
+    ln = docmodel.LineNode(id="l", page=1, rect=(100.0, 96.0, 121.0, 122.0), type="formula",
+                           glyphs=num + den + [eq], rules=[rule])
+    assert mmd._display_size_fraction(ln, 10.0)
+    for g in num + den:
+        g.size = 7.0                      # a \tfrac: not a display's
+    assert not mmd._display_size_fraction(ln, 10.0)

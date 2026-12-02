@@ -791,6 +791,23 @@ def column_of(page: PageNode, ln: LineNode) -> tuple:
     return best
 
 
+def _display_size_fraction(ln: LineNode, size: float) -> bool:
+    """Does the line set a fraction whose numerator and denominator are at
+    the line's full size (a display's `\\frac`, not an inline `\\tfrac`)?"""
+    for r in getattr(ln, "rules", None) or []:
+        w, h = r.rect[2] - r.rect[0], r.rect[3] - r.rect[1]
+        if w < 3 * max(h, 0.1) or getattr(r, "role", "") not in ("fraction", "unknown"):
+            continue
+        over = [g for g in ln.glyphs if g.text.strip()
+                and g.rect[0] < r.rect[2] and g.rect[2] > r.rect[0]]
+        up = [g for g in over if g.rect[1] >= r.rect[3] - 0.5]
+        down = [g for g in over if g.rect[3] <= r.rect[1] + 0.5]
+        if (up and down and max(g.size for g in up) >= 0.92 * size
+                and max(g.size for g in down) >= 0.92 * size):
+            return True
+    return False
+
+
 def is_display(ln: LineNode, left: float,
                right: float | None = None) -> bool:
     """True if this line is a displayed equation on its own.
@@ -834,7 +851,14 @@ def is_display(ln: LineNode, left: float,
     #
     # and on the four `twocolumn` documents, 33 of 51 -> 35 of 51.
     _IND = float(os.environ.get("PDF2MMD_INDENT", "0.5"))
-    if getattr(ln, "forced_display", False):
+    if getattr(ln, "forced_display", False) or _display_size_fraction(ln, size):
+        # ...OR IT SETS A FRACTION AT FULL SIZE, numerator and denominator at
+        # the line's own size: `\frac` in a display, where inline maths sets
+        # `\tfrac`. held-out lib:7e9f02b4f39f p287's `\frac{\langle F(y)-F(x),
+        # ..\rangle}{\|F(y)-F(x)\|\cdot ..} = ..` is wider than its text
+        # block, so it is neither indented nor centred, and it was written
+        # inline: its fractions set small, 12 rule findings. The prose test
+        # below still runs.
         # 734 -- claimed by the continuation row below it. The prose test
         # below still runs, so this promotes maths and never a sentence.
         pass
