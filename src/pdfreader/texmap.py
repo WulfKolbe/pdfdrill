@@ -1443,8 +1443,28 @@ def _is_esint(fontname: "str | None") -> bool:
     return bool(_ESINT_FONT.search(fontname.split("+")[-1]))
 
 
+#: CM's and Latin Modern's maths italic: its capital Greek letters are the
+#: ITALIC ones, amsmath's `\varGamma` .. `\varOmega` (TeX's `\Gamma` is
+#: CMR's upright letter)
+_CM_MATH_ITALIC = re.compile(r"^(?:[A-Z]{6}\+)?(?:CMMI\d*|LMMathItalic\d*-Regular)$", re.I)
+_VAR_UPPER = frozenset(r"\%s" % n for n in ("Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi",
+                                               "Sigma", "Upsilon", "Phi", "Psi", "Omega"))
+
+
 def project(family: str, glyphname: str | None,
             cid: int = -1, fontname: str | None = None) -> TexToken:
+    r"""`_project`, with a CM maths italic's capital Greek as `\varGamma`:
+    board lib:1a36bfe66b9c p154 sets an italic `Γ` from CMMI10 and our
+    `\Gamma` set it upright, its page's last two glyph findings."""
+    tok = _project(family, glyphname, cid, fontname)
+    if (tok.latex in _VAR_UPPER and fontname and family == "math-italic"
+            and _CM_MATH_ITALIC.match(fontname)):
+        return tok._replace(latex="\\var" + tok.latex[1:], package="amsmath")
+    return tok
+
+
+def _project(family: str, glyphname: str | None,
+             cid: int = -1, fontname: str | None = None) -> TexToken:
     r"""Map one glyph identity to a LaTeX token.
 
     Returns UNKNOWN rather than a guess whenever the identity is not stated,

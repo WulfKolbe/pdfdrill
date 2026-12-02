@@ -981,3 +981,14 @@ def test_latin_modern_bold_faces_in_maths():
     assert _bold_math_glyph("b", "ABCDEF+LMRoman10-Bold").latex == r"\mathbf{b}"
     assert _bold_math_glyph("b", "ABCDEF+CMBX10").latex == r"\mathbf{b}"
     assert _bold_math_glyph("b", "ABCDEF+LMRoman10-Regular") is None
+
+
+def test_a_cm_maths_italic_capital_greek_is_var():
+    """board lib:1a36bfe66b9c p154 sets an italic `Γ` from CMMI10; TeX's
+    `\\Gamma` is CMR's upright letter, the italic one is `\\varGamma`."""
+    from pdfreader.texmap import project, family_of
+    f = "ABCDEF+CMMI10"
+    assert project(family_of(f), "Gamma", 0, f).latex == r"\varGamma"
+    assert project(family_of(f), "gamma", 13, f).latex == r"\gamma"
+    m = "ABCDEF+MTMI"
+    assert project(family_of(m), "Gamma", 0, m).latex == r"\Gamma"
