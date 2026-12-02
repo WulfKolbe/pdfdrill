@@ -390,3 +390,20 @@ def test_small_caps_letters_and_plain_letters_of_one_font_are_two_runs():
     sp = dm.Span(id="s", kind="text", rect=(0, 0, 46, 9), glyphs=gl + rest)
     out = dm.span_reading_text(sp)
     assert r"\textsc" in out and "pids" in out and out.index(r"\textsc") < out.index("pids"), out
+
+
+def test_the_glyphs_of_a_word_are_its_rows():
+    """lib:8bf5276a308c p9: an 8 pt algorithm line on a 9 pt page passed the
+    size test for a band of scripts, and the tail `ts):` of `offsets):` went to
+    the heading by stream order. Three tight text letters at near-body size
+    are a word; what sits tight against them stays with them."""
+    f = "AAAAAA+LinLibertineTI"
+    gl = [_face_glyph(ch, 10.0 + 4.0 * k, f) for k, ch in enumerate("offsets")]
+    for g in gl:
+        g.size = 8.0
+    words = dm._word_glyphs(gl, 9.0)
+    assert all(id(g) in words for g in gl)
+    small = [_face_glyph(ch, 10.0 + 3.0 * k, f) for k, ch in enumerate("even")]
+    for g in small:
+        g.size = 6.3                      # a script-size word (`(-1)^{even}`)
+    assert not dm._word_glyphs(small, 9.0)

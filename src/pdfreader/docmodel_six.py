@@ -2282,6 +2282,45 @@ def _covers_as_overline(rule: "RuleNode", mid: float,
     return False
 
 
+def _word_glyphs(grp: list, span_pt: float) -> set:
+    """ids of the glyphs of a row's words: runs of three or more text letters
+    set tight together (gap < 0.15 of their size) at 0.8 of the body size or
+    more, grown by what sits tight against them on their baseline at their
+    size (`ts):` after `offse`)."""
+    gl = sorted(grp, key=lambda g: g.rect[0])
+
+    def tight(a, b):
+        return (abs(a.baseline - b.baseline) <= 0.05 * b.size
+                and abs(a.size - b.size) <= 0.05 * b.size
+                and -0.05 * b.size <= b.rect[0] - a.rect[2] <= 0.15 * b.size)
+
+    def letter(g):
+        t = (g.text or "").strip()
+        return (len(t) == 1 and t.isalpha() and (g.family or "").startswith("text")
+                and g.size >= 0.8 * span_pt)
+
+    out: set = set()
+    run: list = []
+    for g in gl + [None]:
+        if g is not None and letter(g) and (not run or tight(run[-1], g)):
+            run.append(g)
+            continue
+        if len(run) >= 3:
+            out.update(id(x) for x in run)
+        run = [g] if g is not None and letter(g) else []
+    grown = True
+    while grown:
+        grown = False
+        for i, g in enumerate(gl):
+            if id(g) in out:
+                continue
+            if ((i > 0 and id(gl[i - 1]) in out and tight(gl[i - 1], g))
+                    or (i + 1 < len(gl) and id(gl[i + 1]) in out and tight(g, gl[i + 1]))):
+                out.add(id(g))
+                grown = True
+    return out
+
+
 def _off_row_band(grp: list, rules: list, span_pt: float) -> bool:
     r"""Is every glyph of this band OFF-ROW material?
 
@@ -7795,6 +7834,16 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 moved = []
                 _far = []
                 _own = {g.stream: g for g in grp}
+                # THE GLYPHS OF A WORD STAY in their row: three or more text
+                # letters set tight together at near-body size, and what is
+                # set tight against them on their baseline at their size.
+                # Small-type prose (an 8 pt algorithm, figure labels, table
+                # cells) passes the size test for a band of scripts, and its
+                # words were cut by stream order: lib:8bf5276a308c p9's
+                # `offsets):` lost `ts):` to the heading above, arxiv.2609.12039
+                # p8's labels interleaved. The row's other glyphs (fraction
+                # parts, script-size words like `(-1)^{even}`) still move.
+                _words = _word_glyphs(grp, span_pt)
                 for g in grp:
                     if _base_in_own_row(g, _own):
                         continue
@@ -7853,6 +7902,13 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # ...and ACROSS the page: see `_stream_base_beside`.
                     base = next((x for x in groups[dest]
                                  if x.stream == _idx[k][0]), None)
+                    # ...unless the word CONTINUES its stream base in the other
+                    # row (lib:24ebb7777b90 p263's heading `Representing a`
+                    # + `Linear`, starting right after the `a`)
+                    if id(g) in _words and not (
+                            base is not None
+                            and 0 <= g.rect[0] - base.rect[2] <= 0.3 * g.size):
+                        continue
                     if base is not None and not _stream_base_beside(
                             g, base, rules, span_pt):
                         _far.append((dest, g))
