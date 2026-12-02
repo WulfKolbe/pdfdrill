@@ -9454,7 +9454,11 @@ def _split_runin_headings(out: dict, pages: list["PageNode"], k: float) -> None:
             head["type"] = "section_header"
             if level:
                 head["level"] = level
-            head["text"] = _run_text(head_gl, wg).strip()
+            # WITH ITS FACES: the judge sets a line from its `text`, and as
+            # bare glyph text Chats-5 p6's bold run-in head `a) Existenz des
+            # uneigentlichen Riemann-Integrals:` was set upright (78 style
+            # findings), its `text_display` alone keeping the \textbf
+            head["text"] = _join_faces(_faced_text(head_gl, wg)).strip()
             # THE CROPBOX'S X ORIGIN IS SUBTRACTED, as for every line
             # (`_px_region`). `x0 * k` set a split head and its prose that far
             # right on a page whose CropBox does not start at 0, and the judge

@@ -156,16 +156,17 @@ def test_the_split_reaches_the_lines_json_with_its_own_rectangle():
             for i, l in enumerate(p["lines"])
             if l["type"] == "section_header" and l.get("level") == 4]
     assert len(lvl4) >= 20
+    # the heading keeps its face: the judge sets a line from its `text`
     texts = {l["text"] for _, _, l in lvl4}
-    assert "Analysis: Finance Benchmark" in texts
-    assert "Base LLM" in texts                 # the word gap is the line's own
+    assert r"\textbf{Analysis: Finance Benchmark}" in texts
+    assert r"\textbf{Base LLM}" in texts      # the word gap is the line's own
     # no scaffolding leaks into the output
     assert not any("runin_split" in l or "runin_level" in l
                    for p in d["pages"] for l in p["lines"])
     # the heading's own rectangle, and the prose right after it
     for p in d["pages"]:
         for i, l in enumerate(p["lines"]):
-            if l.get("level") == 4 and l["text"] == "Analysis: Finance Benchmark":
+            if l.get("level") == 4 and l["text"] == r"\textbf{Analysis: Finance Benchmark}":
                 nxt = p["lines"][i + 1]
                 assert nxt["text"].startswith("As shown in Table 2")
                 assert l["region"]["width"] > 0
