@@ -314,12 +314,12 @@ def test_a_prose_line_with_a_formula_is_not_g1():
 
 
 def test_a_construct_ours_cannot_set_takes_the_c_reading(monkeypatch):
-    """held-out lib:b5bb54d3f554 p163: ours `\\sum^{\\ast}`, the page and the C
-    route `\\sum\\nolimits^{\\ast}`; ours never writes \\nolimits, so a C
+    r"""held-out lib:b5bb54d3f554 p163: ours `\sum^{\ast}`, the page and the C
+    route `\sum\nolimits^{\ast}`; ours never writes \nolimits, so a C
     reading that has it is taken even where ours has structure. The same
-    for staggered indices (lib:a30b60dd1ebb p16 `\\mathbf{u}_{A}{}^{A'}`)."""
-    for o, c_text in ((r"\\[ \\sigma^{2} \\geq \\sum^{\\ast} p_{i} \\]", r"\\[ \\sigma^{2}\\geq\\sum\\nolimits^{\\ast}p_{i} \\]"),
-                      (r"\\[ \\mathbf{u}_{A}^{A^{\\prime}} = x^{2} \\]", r"\\[ \\mathbf{u}_{A}{}^{A^{\\prime}}=x^{2} \\]")):
+    for staggered indices (lib:a30b60dd1ebb p16 `\mathbf{u}_{A}{}^{A'}`)."""
+    for o, c_text in ((r"\[ \sigma^{2} \geq \sum^{\ast} p_{i} \]", r"\[ \sigma^{2}\geq\sum\nolimits^{\ast}p_{i} \]"),
+                      (r"\[ \mathbf{u}_{A}^{A^{\prime}} = x^{2} \]", r"\[ \mathbf{u}_{A}{}^{A^{\prime}}=x^{2} \]")):
         mine = [_ln(1, o, 700, 100, 300, 30)]
         c = {"type": "math", "text": c_text,
              "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 40}}
@@ -329,3 +329,34 @@ def test_a_construct_ours_cannot_set_takes_the_c_reading(monkeypatch):
         data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
         out, n, _ = C.splice("x.pdf", data)
         assert n == 1 and out["pages"][0]["lines"][0]["text"] == c_text
+
+
+def test_a_row_of_punctuation_is_no_row_of_displays(monkeypatch):
+    r"""heldout2 sigma26-082 p22: ours `\[ = , = , = , \]`, the C route three
+    lines `\[ , \]` on its row; taken, the `=` signs were lost."""
+    ours = [_ln(1, r"\[ = , = , = , \]", 300, 500, 600, 30)]
+    cs = [{"type": "math", "text": r"\[ , \]",
+           "region": {"top_left_x": 300 + 200 * k, "top_left_y": 500, "width": 150, "height": 30}}
+          for k in range(3)]
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: cs)
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
+    assert C.splice("x.pdf", data)[1] == 0
+
+
+def test_a_row_of_c_displays_takes_the_stale_fragment_inside_it(monkeypatch):
+    r"""held-out lib:a30b60dd1ebb p16: a fragment `\[ B^{\prime} \]` of ours
+    lay inside the row's first C box and stayed, the `B'` set twice."""
+    ours = [_ln(1, r"\[ \mathbf{u}_{A}=|x|^{2}, \mathbf{u}^{B}=|x|^{2} \]", 241, 626, 1041, 41),
+            _ln(2, r"\[ B^{\prime} \]", 500, 628, 20, 20)]
+    a = {"type": "math", "text": r"\[ \mathbf{u}_{A}{}^{B^{\prime}}=|x|^{2}, \]",
+         "region": {"top_left_x": 241, "top_left_y": 626, "width": 314, "height": 41}}
+    b = {"type": "math", "text": r"\[ \mathbf{u}^{B}=|x|^{2}. \]",
+         "region": {"top_left_x": 629, "top_left_y": 626, "width": 300, "height": 41}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [a, b])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    assert [l["text"] for l in out["pages"][0]["lines"]] == [a["text"], b["text"]]

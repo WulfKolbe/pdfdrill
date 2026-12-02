@@ -462,14 +462,29 @@ def splice(pdf: Path, data: dict) -> tuple:
             # `\varepsilon_{\ast}\tilde{T}`, `T.` with their arrows lost).
             if not all(_LIST_END.search(c.get("text") or "") for c in row[:-1]):
                 continue
+            # ...each a FORMULA, not punctuation: heldout2 sigma26-082 p22's
+            # `\[ = , = , = , \]` became three C lines `\[ , \]`, the `=` lost
+            if not all(_alnum(c.get("text")) for c in row):
+                continue
             # ...and only when the C lines carry the line (as above)
             if sum(_symbols(c.get("text")) for c in row) < _SYMBOLS_KEPT * _symbols(ln.get("text")):
                 continue
             if who is None:
                 who = identity(cfg[:2])
+            # ...TAKING WITH THEM a stale line of ours inside one of their
+            # boxes whose glyphs they now hold, as above (held-out
+            # lib:a30b60dd1ebb p16 kept a fragment `\[ B^{\prime} \]` beside
+            # the row that replaced its line: the formula's `B'` set twice)
+            stale = [j for j, o in enumerate(lines)
+                     if j != i and j not in taken and isinstance(o.get("region"), dict)
+                     and not o.get("children_ids") and o.get("type") not in _CONTAINERS
+                     and any(_inside_frac(_box(o["region"]), _box(c["region"])) >= 0.9
+                             and _alnum(o.get("text")) <= _alnum(c.get("text")) for c in row)]
             taken.add(i)
+            taken.update(stale)
             used.update(id(c) for c in row)
-            add[i] = [_c_line(ln, c, who, [ln.get("id")]) for c in row]
+            add[i] = [_c_line(ln, c, who, [ln.get("id")] + [lines[j].get("id") for j in stale])
+                      for c in row]
             done += len(row)
         if taken:
             pg["lines"] = [x for i, ln in enumerate(lines)
