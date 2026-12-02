@@ -607,6 +607,11 @@ def glyph_latex(g: "GlyphNode") -> str | None:
         # `x` in a MathTime document, where Latin variables come from the text
         # italic font rather than from the maths font.
         if is_italic(g.fontname):
+            # ...a BOLD italic one is `\boldsymbol` (it stays italic):
+            # fncom-16-1078150 p3's `e_{i}` from a BoldIt face, and
+            # lib:265db6b0a169 p110's Source Sans SemiboldIt `F_{0}`
+            if texmap.is_bold(g.fontname):
+                return rf"\boldsymbol{{{t}}}"
             return t
         # A BOLD upright letter is `\mathbf`: lib:c9daf79960c3 p68's
         # `\underline{Map}_{\mathbf Z}` sets its Z in LMRoman8-Bold, and as

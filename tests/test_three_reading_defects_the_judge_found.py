@@ -302,6 +302,17 @@ def test_an_upright_bold_letter_in_maths_is_mathbf():
     assert docmodel.glyph_latex(m) == r"\mathrm{M}"
 
 
+def test_a_bold_italic_letter_in_maths_is_boldsymbol():
+    # fncom-16-1078150 p3: `e_{i}` from a bold-italic text face; as a bare
+    # letter it lost its weight, as \mathbf its slope
+    e = _g("e", 0, 6, family="text-cm")
+    e.fontname = "AAAAAA+MinionPro-BoldIt"
+    assert docmodel.glyph_latex(e) == r"\boldsymbol{e}"
+    x = _g("x", 0, 6, family="text-cm")
+    x.fontname = "AAAAAA+MinionPro-It"
+    assert docmodel.glyph_latex(x) == "x"
+
+
 def test_a_rule_hanging_under_a_fitting_word_is_an_underline():
     # lib:c9daf79960c3 p68: the rule 3.72 pt under `Map`, the next line's
     # baseline 12.17 pt below it
