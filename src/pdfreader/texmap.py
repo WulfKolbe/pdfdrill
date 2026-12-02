@@ -429,8 +429,9 @@ _LIBERTINE_ITALIC = re.compile(r"linlibertinet?b?i\d*$", re.I)
 _LIBERTINE_BOLD = re.compile(r"linlibertinet?bi?\d*$", re.I)
 _CM_SANS_ITALIC = re.compile(r"sf(ti|sl)\d*", re.I)
 #: cm-super's bold: SFBX, SFBI/SFBO (bold italic/slanted), SFRB, SFSX (sans);
-#: the stem ends there, so CM Bright's regular SFBMR/SFBMO is not bold
-_CM_SANS_BOLD = re.compile(r"sf(bx|b|b[io]|sx|rb)(?=\d|\b)", re.I)
+#: the stem ends there, so CM Bright's regular SFBMR/SFBMO is not bold;
+#: CM Bright's own bold extended is SFBBX (library list, wkolbe-97's port)
+_CM_SANS_BOLD = re.compile(r"sf(bx|b|b[io]|bbx|sx|rb)(?=\d|\b)", re.I)
 
 #: B12 -- A SANS-SERIF FACE. lib:6d90e8d27b8b p174 sets its running head in
 #: cm-super sans (SFSS0900, the page number SFSX0900); read as plain text it

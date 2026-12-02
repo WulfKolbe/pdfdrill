@@ -845,6 +845,13 @@ class TestTheSubstituteFontsSpellItalicShort:
                      "AAAAAA+URWPalladioL-BoldItal"):
             assert texmap.is_italic(name), name
 
+    def test_cm_brights_bold_extended_is_bold(self):
+        """cm-super's CM Bright bold extended, SFBBX10: the stem `sfb` + `b`
+        stopped short of it. CM Bright's regular SFBMR/SFBMO stays not bold."""
+        assert texmap.is_bold("AAAAAA+SFBBX10")
+        assert not texmap.is_bold("AAAAAA+SFBMR10")
+        assert not texmap.is_bold("AAAAAA+SFBMO10")
+
     def test_a_weight_then_it_is_italic(self):
         """lib:a9db7ec66ffd p2 sets its labels in FormataOTFMdIt: a weight
         code, then `It`, with no hyphen before it."""
