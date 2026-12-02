@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "89a461deb0c6ddc98f5f017ecc5815dddc52589ed5f1c2de7778d617f3058f8a",
+"texmap_sha256": "cbd8a1f6e1b6a32e4bb9cdf7ed66c36461034d1004669c86091e45d08ffe35d4",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -2460,6 +2460,16 @@ null
 "atom",
 null
 ],
+"dotacc": [
+"\\dot",
+"atom",
+null
+],
+"dotacccmb": [
+"\\dot",
+"atom",
+null
+],
 "dotaccent": [
 "\\dot",
 "atom",
@@ -2700,6 +2710,11 @@ null
 "atom",
 null
 ],
+"nequal": [
+"\\neq",
+"atom",
+null
+],
 "nine": [
 "9",
 "atom",
@@ -2867,6 +2882,11 @@ null
 ],
 "sharp": [
 "\\sharp",
+"atom",
+null
+],
+"simequal": [
+"\\simeq",
 "atom",
 null
 ],
@@ -4366,6 +4386,16 @@ null
 "atom",
 null
 ],
+"dotacc": [
+"\\dot",
+"accent",
+null
+],
+"dotacccmb": [
+"\\dot",
+"accent",
+null
+],
 "dotaccent": [
 "\\dot",
 "accent",
@@ -4621,6 +4651,11 @@ null
 "atom",
 null
 ],
+"nequal": [
+"\\neq",
+"atom",
+null
+],
 "nine": [
 "9",
 "atom",
@@ -4813,6 +4848,11 @@ null
 ],
 "sharp": [
 "\\sharp",
+"atom",
+null
+],
+"simequal": [
+"\\simeq",
 "atom",
 null
 ],
@@ -5423,6 +5463,16 @@ null
 "atom",
 null
 ],
+"dotacc": [
+"\\dot",
+"atom",
+null
+],
+"dotacccmb": [
+"\\dot",
+"atom",
+null
+],
 "dotaccent": [
 "\\dot",
 "atom",
@@ -5663,6 +5713,11 @@ null
 "atom",
 null
 ],
+"nequal": [
+"\\neq",
+"atom",
+null
+],
 "nine": [
 "9",
 "atom",
@@ -5830,6 +5885,11 @@ null
 ],
 "sharp": [
 "\\sharp",
+"atom",
+null
+],
+"simequal": [
+"\\simeq",
 "atom",
 null
 ],

@@ -845,6 +845,14 @@ class TestTheSubstituteFontsSpellItalicShort:
                      "AAAAAA+URWPalladioL-BoldItal"):
             assert texmap.is_italic(name), name
 
+    def test_txfonts_own_glyph_names_are_known(self):
+        """txsyc names \\neq `nequal` and \\simeq `simequal`, txsys the dot
+        accent `dotacc`: held-out lib:8ca48a6a4709 p130 wrote U+FFFD."""
+        assert texmap.project("math-symbol", "nequal", 2, "X+txsyc").latex == r"\neq"
+        assert texmap.project("math-symbol", "simequal", 3, "X+txsyc").latex == r"\simeq"
+        tok = texmap.project("math-symbol", "dotacc", 13, "X+txsys")
+        assert tok.latex == r"\dot" and tok.kind == "accent"
+
     def test_txfonts_amsb_is_blackboard(self):
         """txsyb/pxsyb are txfonts'/pxfonts' AMSb, the \\mathbb alphabet
         (txfonts.sty l.102); held-out lib:840d3e7b6fef p242 read its B and N

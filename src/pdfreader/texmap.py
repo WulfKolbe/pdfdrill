@@ -742,6 +742,9 @@ _MATH_SYMBOL = {
     "lessequal": r"\leq", "greaterequal": r"\geq",
     "lessmuch": r"\ll", "greatermuch": r"\gg",
     "similar": r"\sim", "similarequal": r"\simeq", "approxequal": r"\approx",
+    # txfonts' own spellings (txsyc): held-out lib:8ca48a6a4709 p130's
+    # `TsF \simeq T0[s]` and `\varepsilon \neq 1` came out U+FFFD
+    "simequal": r"\simeq", "nequal": r"\neq",
     "equivalence": r"\equiv", "proportional": r"\propto",
     "precedes": r"\prec", "perpendicular": r"\perp",
     "infinity": r"\infty", "nabla": r"\nabla", "radical": r"\surd",
@@ -795,10 +798,10 @@ _MATH_SYMBOL = {
     # mapped for a TEXT family and not for a maths one, though a maths font
     # supplies it just as readily.
     "ring": r"\mathring", "breve": r"\breve", "acute": r"\acute",
-    "grave": r"\grave", "dotaccent": r"\dot",
+    "grave": r"\grave", "dotaccent": r"\dot", "dotacc": r"\dot",   # txsys
 }
 _SYMBOL_ACCENTS = {"circumflex", "tilde", "caron", "macron", "dieresis",
-                   "ring", "breve", "acute", "grave", "dotaccent"}
+                   "ring", "breve", "acute", "grave", "dotaccent", "dotacc"}
 
 # 777 -- THE UNICODE SPELLING OF THE SAME ACCENT.
 #
