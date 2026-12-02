@@ -298,3 +298,30 @@ def test_a_nameless_greek_letter_of_a_text_face_is_maths():
     a = dm.replace(g, text="α")
     assert a.is_math and dm.glyph_latex(a) == r"\alpha"
     assert not dm.replace(g, text="a").is_math
+
+
+def _face_glyph(ch, x, font, family="text"):
+    return dm.GlyphNode(id="f%s%s" % (ch, x), page=1, rect=(x, 0, x + 4, 9), text=ch, cid=0,
+                        glyphname=None, fontname=font, family=family, size=10.9,
+                        tex=dm.TexToken(ch if ch in "()" else None, "atom", None, "corpus"),
+                        matrix=(10.9, 0, 0, 10.9, x, 0))
+
+
+def test_a_bracket_of_the_face_the_maths_is_set_in_stays_in_the_maths():
+    """held-out lib:265db6b0a169 p110: a CM page whose displays set α in
+    Source Sans; its Source Sans brackets are the maths' own."""
+    gl = [_face_glyph("(", 0, "AAAAAA+SourceSansPro-Semibold"),
+          _face_glyph("α", 4, "BBBBBB+SourceSansPro-Regular"),
+          _face_glyph(")", 8, "AAAAAA+SourceSansPro-Semibold")]
+    sp = dm.Span(id="s", kind="math", rect=(0, 0, 12, 9), glyphs=gl)
+    line = type("L", (), {"cm_maths": True})()
+    assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math"]
+
+
+def test_a_text_face_bracket_beside_cm_maths_is_still_peeled():
+    """0864 p4 (board 117): Nimbus brackets outside CM maths stay prose."""
+    gl = [_face_glyph("α", 0, "CCCCCC+CMMI10", family="math-italic"),
+          _face_glyph(")", 4, "DDDDDD+NimbusRomNo9L-Regu")]
+    sp = dm.Span(id="s", kind="math", rect=(0, 0, 8, 9), glyphs=gl)
+    line = type("L", (), {"cm_maths": True})()
+    assert [s.kind for s in dm._text_punct_out_of_cm_maths([sp], line)] == ["math", "text"]

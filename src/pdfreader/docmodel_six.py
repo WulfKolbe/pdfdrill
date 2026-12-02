@@ -778,6 +778,9 @@ _TEXT_PUNCT = frozenset("()[],.;:")
 _CM_MATHS = ("CMMI", "CMSY", "CMEX", "LMMATH", "LMSY", "LMEX")
 
 
+_CM_SUBSET_RE = re.compile(r"^[A-Z]{6}\+")
+
+
 def _text_punct_out_of_cm_maths(spans: list, line) -> list:
     r"""A maths span gives up the text face's brackets and punctuation.
 
@@ -794,18 +797,30 @@ def _text_punct_out_of_cm_maths(spans: list, line) -> list:
     if not getattr(line, "cm_maths", False):
         return spans
 
-    def peel(g) -> bool:
-        return g.family == "text" and (g.text or "").strip() in _TEXT_PUNCT
+    # ...UNLESS THE MATHS IS SET IN THAT FACE: held-out lib:265db6b0a169
+    # p110 is a CM page whose displays set Γ, α, a, n in Source Sans; its
+    # Source Sans brackets are the maths' own, and peeled they cut
+    # `(α)_0 = 1` into `( $\alpha$ ) ${}_0 = 1$`. A bracket stays when a
+    # letter, digit or Greek letter of the span is in the same type family.
+    def _face(g) -> str:
+        return re.split(r"[-,]", _CM_SUBSET_RE.sub("", g.fontname or ""), maxsplit=1)[0]
+
+    def peel(g, content_faces=frozenset()) -> bool:
+        return (g.family == "text" and (g.text or "").strip() in _TEXT_PUNCT
+                and _face(g) not in content_faces)
 
     out: list = []
     for sp in spans:
-        if sp.kind != "math" or not any(peel(g) for g in sp.glyphs):
+        faces = frozenset(_face(g) for g in sp.glyphs
+                          if g.family == "text" and (g.text or "").strip()[:1].isalnum()
+                          or _is_greek_char(g.text))
+        if sp.kind != "math" or not any(peel(g, faces) for g in sp.glyphs):
             out.append(sp)
             continue
         cur, kind = [], None
         pieces: list = []
         for g in sorted(sp.glyphs, key=lambda x: x.rect[0]):
-            k = "text" if peel(g) else "math"
+            k = "text" if peel(g, faces) else "math"
             if cur and k != kind:
                 pieces.append((kind, cur))
                 cur = []
