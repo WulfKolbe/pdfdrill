@@ -201,7 +201,9 @@ _COVER = 0.5
 #: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
 _SHARED = 0.2
 _OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|bigotimes|bigvee|bigwedge|lim|max|min|sup|inf)(?:\\limits)?\s*[_^]")
-_FRAC = re.compile(r"\\[dt]?frac\b")
+#: a fraction or a binomial: held-out lib:2e7715ad935a p202 read
+#: `\bigl(q2\bigr)` where the C route has `\tbinom{q}{2}` (glyphdrill3-66)
+_FRAC = re.compile(r"\\[dt]?(?:frac|binom)(?![A-Za-z])")
 _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
 

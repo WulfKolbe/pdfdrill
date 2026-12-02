@@ -214,6 +214,19 @@ def test_limits_ours_lost_on_a_big_operator_take_the_c_reading(monkeypatch):
     assert C.splice("x.pdf", data)[1] == 1
 
 
+def test_a_binomial_ours_read_as_brackets_takes_the_c_reading(monkeypatch):
+    """held-out lib:2e7715ad935a p202: ours `\\bigl(q2\\bigr)`, the C route
+    `\\tbinom{q}{2}` (trigger 5 counts binomials)."""
+    mine = [_ln(1, r"\[ f = \bigl(2q, 3\bigl(q2\bigr), q\bigr) \]", 700, 100, 300, 40)]
+    c = {"type": "math", "text": r"\[ f=\left(2q,3\tbinom{q}{2},q\right) \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 50}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    assert C.splice("x.pdf", data)[1] == 1
+
+
 def test_the_null_fence_balances():
     """state 153's C route reads held-out lib:8ca48a6a4709 p130 with
     `\\left.\\begin{pmatrix}..\\end{pmatrix}\\right|`: it must count 0."""
