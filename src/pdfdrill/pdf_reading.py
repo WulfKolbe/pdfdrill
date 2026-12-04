@@ -590,7 +590,7 @@ def mathpix_to_raster(x: float, y: float, w: float, h: float, *,
 # ---------------------------------------------------------------------------
 
 def render_regions(pdf: Path, dest: Path, want: dict, dims: dict, *,
-                   dpi: int = 400, post=None) -> tuple[int, int]:
+                   dpi: int = 400, post=None, native: bool = False) -> tuple[int, int]:
     r"""Cut rectangles out of rasterized pages. Returns (rendered, skipped).
 
     836 — extracted from `report_tex.render_crops`, which was the only thing
@@ -606,6 +606,13 @@ def render_regions(pdf: Path, dest: Path, want: dict, dims: dict, *,
     model, `PX_PER_PT` points-scaled pixels for the glyph reader. `dims` is
     {page: (width, height)} in that space; a page missing from it never
     reaches here, because cropping it wrongly is worse than not cropping it.
+
+    `native=True` keeps the crop at the raster's own resolution (dpi x
+    page-size) instead of resizing it to the declared region pixels — the
+    region may be declared in points while the raster is 400 dpi, and
+    resizing to the declared size then throws away most of the ink (audit
+    2026-12-04, EQLISTS finding 3). Default False: byte-identical to the old
+    behaviour for every existing caller.
 
     `post(outfile, tag)` runs after each successful save — left-trimming and
     provenance bookkeeping belong to the caller, not to the cut.
@@ -643,7 +650,10 @@ def render_regions(pdf: Path, dest: Path, want: dict, dims: dict, *,
             if box is None:
                 skipped += 1
                 continue
-            im.crop(box).resize((w, h), Image.LANCZOS).save(out, quality=92)
+            cut = im.crop(box)
+            if not native:
+                cut = cut.resize((w, h), Image.LANCZOS)
+            cut.save(out, quality=92)
             if post is not None:
                 post(out, tag)
             rendered += 1
