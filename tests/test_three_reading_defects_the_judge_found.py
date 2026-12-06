@@ -500,3 +500,19 @@ def test_a_slash_struck_through_a_relation_negates_it():
     # a division slash beside a relation is left alone
     sl2 = _g("/", 354.0, 358.0, size=12.0, baseline=651.5, family="math-italic", name="slash", latex="/")
     assert r"\notin" not in structure.to_tex([x, el, sl2, y], [])
+
+
+_EXTRACT_1184 = Path.home() / "drillgroup/work/heldout156/lib_1184a1a2e3b8-p0290/lib_1184a1a2e3b8-p0290.pdf"
+
+
+@pytest.mark.skipif(not _EXTRACT_1184.is_file(), reason="held-out extract not present")
+def test_a_hung_big_delimiter_rejoins_its_own_display():
+    # held-out lib:1184a1a2e3b8 p290: `G(P) = \prod_{..} \Biggl( \frac{1}{p_i}
+    # \Biggr)^{P_ij}`; the furniture row `\Biggl( \Biggr)` (origin 570.9) went
+    # to the prose line above (584.1) by its raw origin, not to its display
+    # (556.9); hung by its raise it stands at 553.8.
+    pn = docmodel.build(str(_EXTRACT_1184), [1])[0]
+    texts = [" ".join(docmodel.span_reading_text(sp) for sp in ln.spans) for ln in pn.lines]
+    prose = next(t for t in texts if t.startswith("gamma-diversities"))
+    assert "Biggl" not in prose, prose
+    assert any("\\Biggl( \\frac{1}{p_{i}} \\Biggr)" in t for t in texts)

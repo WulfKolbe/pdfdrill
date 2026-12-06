@@ -7693,6 +7693,15 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 continue
             ox0 = min(g.rect[0] for g in ops)
             osz = max(g.size for g in ops)
+            # ...MEASURED WHERE IT HANGS: CMEX hangs a big delimiter from its
+            # reference point, and the grouper keyed it by the same raise;
+            # by its raw origin held-out lib:1184a1a2e3b8 p290's `\Biggl(
+            # \Biggr)` (origin 570.9) was 13.2 pt from the prose line above
+            # (584.1) and 14.0 from its own display (556.9), and went to the
+            # prose. Hung, it stands at 553.8.
+            _hung = [g.baseline - _big_delim_raise(g.glyphname) * g.size for g in ops]
+            _band_bl = (sum(_hung) / len(_hung)
+                        if any(h != g.baseline for h, g in zip(_hung, ops)) else None)
             host, host_d = None, 2.5 * span_pt
             for _j in range(len(groups)):
                 if _j == _i or not groups[_j]:
@@ -7720,7 +7729,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # it at distance 0. The operator's host continues past it.
                 if not (jx0 - 2.0 * span_pt <= ox0 <= jx1 + 0.5 * osz):
                     continue
-                d = abs(_bl(groups[_j]) - _bl(groups[_i]))
+                d = abs(_bl(groups[_j]) - (_band_bl if _band_bl is not None else _bl(groups[_i])))
                 if d < host_d:
                     host, host_d = _j, d
             if host is not None:
