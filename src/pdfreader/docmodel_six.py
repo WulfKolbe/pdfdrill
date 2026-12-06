@@ -10675,8 +10675,25 @@ _DISPLAY_TYPES = {"math", "equation"}
 #: A maths line ending in its equation number: `$...$ (1)`, `(2.3)`, `(4a)`.
 import re as _re
 #: The same with the number first: `(6.2.4) $...$` (group 1 the number).
-_EQ_NUMBER_HEAD = _re.compile(r"^\(((?:\d+[.\-])*\d+[a-z]?)\)\s*(\$.*\$)$", _re.S)
-_EQ_NUMBER_TAIL = _re.compile(r"^(\$.*\$)\s*\(((?:\d+[.\-])*\d+[a-z]?)\)$", _re.S)
+_EQ_NUMBER_HEAD = _re.compile(r"^\(((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?)\)\s*(\$.*\$)$", _re.S)
+_EQ_NUMBER_TAIL = _re.compile(r"^(\$.*\$)\s*\(((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?)\)$", _re.S)
+#: an equation number written in maths PIECES at the line's end or start:
+#: held-out lib:58b03e9a7cdb p263's `($A$. $2$. $6$)`; collapsed to `(A.2.6)`
+#: only where the collapsed form is a number
+_EQ_PIECES_TAIL = _re.compile(r"\((?:\s*\$?\s*[A-Z0-9.\-]\s*\$?)+\s*\)$")
+_EQ_PIECES_HEAD = _re.compile(r"^\((?:\s*\$?\s*[A-Z0-9.\-]\s*\$?)+\s*\)")
+_EQ_PLAIN = _re.compile(r"^\((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?\)$")
+
+
+def _collapse_eq_pieces(body: str) -> str:
+    for rx, at_end in ((_EQ_PIECES_TAIL, True), (_EQ_PIECES_HEAD, False)):
+        m = rx.search(body)
+        if m:
+            plain = _re.sub(r"[\s$]", "", m.group(0))
+            if _EQ_PLAIN.match(plain) and plain != m.group(0):
+                body = (body[:m.start()].rstrip() + " " + plain) if at_end \
+                    else (plain + " " + body[m.end():].lstrip())
+    return body
 
 
 def _as_display(text: str, line_type: str) -> str:
@@ -10709,6 +10726,7 @@ def _as_display(text: str, line_type: str) -> str:
     # A DISPLAY LINE IN TWO SPANS with nothing but a space between them is
     # one formula: 2103.01507 p118's (6.2.7) `$X | Z \to$ $\mathrm{Map}_Z(..)$`
     # was split at the gap after its arrow.
+    body = _collapse_eq_pieces(body)
     if body.startswith("$") and _re.fullmatch(r"(\$[^$]+\$\s*)+(\(\S+\))?", body):
         body = _re.sub(r"(?<!\\)\$\s+\$", " ", body)
     # AN EQUATION NUMBER IS NOT A SECOND SPAN. 1805.01788 p3's equation (1)

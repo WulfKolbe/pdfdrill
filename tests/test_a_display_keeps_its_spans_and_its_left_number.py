@@ -116,3 +116,12 @@ def test_a_number_written_in_maths_pieces_leaves_its_host():
     dm._split_equation_numbers(out, [p], k)
     host = next(l for l in out["pages"][0]["lines"] if l["id"] == "p1l0")
     assert host["text"] == "$a = b ,$", host["text"]
+
+
+def test_a_display_with_its_number_in_maths_pieces_is_a_display():
+    """held-out lib:58b03e9a7cdb p263: `$..,$ ($A$. $2$. $6$)` stayed inline,
+    the number read as three maths pieces. Collapsed only where it is a
+    number: `$f$ ($x$)` stays as it is."""
+    assert dm._as_display("$a = b,$ ($A$. $2$. $6$)", "equation") == "\\[\na = b,\\tag{A.2.6}\n\\]"
+    assert dm._as_display("($1$) $a = b$", "equation") == "\\[\na = b\\tag{1}\n\\]"
+    assert dm._as_display("$f$ ($x$)", "equation") == "$f$ ($x$)"
