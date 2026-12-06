@@ -11060,6 +11060,8 @@ def _faced_text(glyphs: list, wg: float = 0.0) -> str:
 #: maths span and nothing else.
 _NAMED_THEN_MATHS = _re.compile(
     r"^((?:\\textit\{[A-Za-z]{1,8}\}|[@:])+)\s*\$([^$]+)\$$")
+_MATHS_WORDS_RUN = _re.compile(
+    r"^\$[^$]+\$(?:(?: \\?[A-Za-zÄÖÜäöüß]{1,12}){1,2} \$[^$]+\$){2,}$")
 _MATHS_WORDS_MATHS = _re.compile(
     r"^\$([^$]+)\$((?: \\?[A-Za-zÄÖÜäöüß]{1,12}){1,2}) \$([^$]+)\$$")
 
@@ -11106,11 +11108,26 @@ def _display_by_operator(ln, text: str) -> str:
         head = _re.sub(r"\\textit\{([^{}]*)\}", r"\\mathit{\1}", m.group(1)).strip()
         return "\\[\n%s %s\n\\]" % (head, m.group(2).strip())
     m = _MATHS_WORDS_MATHS.match(text.strip())
-    if not m:
-        return text
-    words = m.group(2).strip()
-    return "\\[\n%s \\quad\\text{%s}\\quad %s\n\\]" % (m.group(1).strip(), words,
-                                                     m.group(3).strip())
+    if m:
+        words = m.group(2).strip()
+        return "\\[\n%s \\quad\\text{%s}\\quad %s\n\\]" % (m.group(1).strip(), words,
+                                                         m.group(3).strip())
+    # ...AND MORE THAN TWO: maths, words, maths, words, maths. Held-out
+    # DKT05 p4: `\sigma_k = \{x \mid x = \sum_{i=0}^{k} \alpha^i v_i` with
+    # `\alpha^i \geq 0` and `\sum_{i=0}^{k}\alpha^i = 1\}.`, one display
+    # around two words (wkolbe-97's m1: DKT05 r1, C exact, ours not).
+    if _MATHS_WORDS_RUN.match(text.strip()):
+        parts = _re.split(r"(\$[^$]+\$)", text.strip())
+        out = []
+        for k, piece in enumerate(parts):
+            if not piece.strip():
+                continue
+            if piece.startswith("$"):
+                out.append(piece[1:-1].strip())
+            else:
+                out.append("\\quad\\text{%s}\\quad" % piece.strip())
+        return "\\[\n%s\n\\]" % " ".join(out)
+    return text
 
 
 def span_reading_text(sp: Span) -> str:

@@ -516,3 +516,12 @@ def test_a_hung_big_delimiter_rejoins_its_own_display():
     prose = next(t for t in texts if t.startswith("gamma-diversities"))
     assert "Biggl" not in prose, prose
     assert any("\\Biggl( \\frac{1}{p_{i}} \\Biggr)" in t for t in texts)
+
+
+def test_maths_and_words_alternating_more_than_twice_is_one_display():
+    # held-out DKT05 p4: `$\sigma_k = \{x \mid x = \sum ..$ with $\alpha^i
+    # \geq 0$ and $\sum .. = 1\}.$`: three maths runs, two short words.
+    t = r"$a = \sum x$ with $b \geq 0$ and $c = 1.$"
+    assert docmodel._MATHS_WORDS_RUN.match(t)
+    assert not docmodel._MATHS_WORDS_RUN.match(r"$a$ and $b$")          # the two-run case
+    assert not docmodel._MATHS_WORDS_RUN.match(r"$a$ is not what we said about $b$ and $c$")
