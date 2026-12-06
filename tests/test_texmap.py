@@ -845,6 +845,16 @@ class TestTheSubstituteFontsSpellItalicShort:
                      "AAAAAA+URWPalladioL-BoldItal"):
             assert texmap.is_italic(name), name
 
+    def test_rsfs_and_euler_script_are_mathscr(self):
+        """rsfs is mathrsfs' \\mathscr, Euler Script eucal[mathscr]'s
+        (held-out lib:f0f0b38843de p2, 1001850 p219); Zapf Chancery stays
+        mathptmx's \\mathcal."""
+        for f in ("AAAAAA+rsfs10", "AAAAAA+rsfs10-Slant_-400", "AAAAAA+EUSM10", "AAAAAA+EUSB10"):
+            fam = texmap.family_of(f)
+            assert texmap.project(fam, "A", -1, f).latex == r"\mathscr{A}", f
+        f = "AAAAAA+ZapfChancery-MediumItalic"
+        assert texmap.project(texmap.family_of(f), "H", -1, f).latex == r"\mathcal{H}"
+
     def test_txfonts_own_glyph_names_are_known(self):
         """txsyc names \\neq `nequal` and \\simeq `simequal`, txsys the dot
         accent `dotacc`: held-out lib:8ca48a6a4709 p130 wrote U+FFFD."""

@@ -1707,6 +1707,13 @@ def _project_name(family: str, glyphname: str | None,
         if len(glyphname) == 1 and glyphname.isalpha():
             wrap = r"\mathcal" if family == "script" else r"\mathfrak"
             pkg = None if family == "script" else "amsfonts"
+            # rsfs IS `\mathscr` (mathrsfs), and Euler Script is the `\mathscr`
+            # of eucal[mathscr]: held-out lib:f0f0b38843de p2's rsfs `A` and
+            # 1001850 p219's EUSM `X` were written `\mathcal`, a right letter
+            # in a wrong face (glyphtpg-e9's count). Zapf Chancery stays
+            # mathptmx's `\mathcal`.
+            if family == "script" and re.search(r"rsfs|eus[mb]", (fontname or "").lower()):
+                wrap, pkg = r"\mathscr", "mathrsfs"
             return TexToken(rf"{wrap}{{{glyphname}}}", "atom", pkg, "corpus")
         if glyphname in _MATH_SYMBOL:
             return TexToken(_MATH_SYMBOL[glyphname], "atom", None, "corpus")

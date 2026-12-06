@@ -626,6 +626,12 @@ def glyph_latex(g: "GlyphNode") -> str | None:
         # `\mathrm{Z}` it was a style finding (board 117).
         if texmap.is_bold(g.fontname):
             return rf"\mathbf{{{t}}}"
+        # ...and an upright SANS-SERIF letter is `\mathsf`: held-out
+        # lib:26f20cb8f3e8 p38 (CMSS12) and lib:45f88c7592a6 p159 (cmss8/10)
+        # set their letters in Computer Modern Sans, read `\mathrm`
+        # (glyphtpg-e9's count).
+        if texmap.is_sans_serif(g.fontname):
+            return rf"\mathsf{{{t}}}"
         return rf"\mathrm{{{t}}}"
     return None
 

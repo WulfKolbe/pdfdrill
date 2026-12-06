@@ -534,3 +534,13 @@ def test_one_glyph_mapped_to_a_repeated_maths_letter_is_one_letter():
     assert docmodel._spell_glyph("\U0001d4aa\U0001d4aa", None) == "\U0001d4aa"
     assert docmodel._spell_glyph("ff", None) == "ff"                 # a ligature's letters stay
     assert docmodel._spell_glyph("\U0001d400\U0001d401", None) == "\U0001d400\U0001d401"
+
+
+def test_an_upright_sans_letter_in_maths_is_mathsf():
+    # held-out lib:45f88c7592a6 p159 (cmss8/10) and lib:26f20cb8f3e8 p38
+    # (CMSS12): Computer Modern Sans letters in maths were `\mathrm`.
+    g = _g("T", 0, 6, family="text-cm")
+    g.fontname = "AAAAAA+CMSS10"
+    assert docmodel.glyph_latex(g) == r"\mathsf{T}"
+    g.fontname = "AAAAAA+CMR10"
+    assert docmodel.glyph_latex(g) == r"\mathrm{T}"
