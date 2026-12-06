@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from pdfreader.docmodel_six import MATH_FAMILIES, GlyphNode, RuleNode, glyph_latex
 import os as _os
 from pdfreader import texmap
-from pdfreader.texmap import TexToken, math_space
+from pdfreader.texmap import TexToken, math_space, is_sans_serif
 
 # A script is smaller than its base. Measured on the corpus: 6.97pt scripts
 # under 9.96pt bases, a ratio of 0.70, so 0.92 separates them with margin.
@@ -1719,6 +1719,16 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
                 and family_of((g.fontname or "").rsplit("+", 1)[-1]) == "text"):
             tex = (rf"\text{{\textbf{{{name}}}}}" if cmd == "mathbf"
                    else rf"\text{{{name}}}")
+        # ...AND A SANS-SERIF RUN IS `\mathsf`, as a sans letter is (f9858053):
+        # held-out lib:26f20cb8f3e8 p38's `\mathrm{Fun}(\mathcal{C},
+        # \text{Sets})` is CMSS12 on the page and was set in roman.
+        # Computer Modern's sans only: a run in another sans (p1521-yahya p1's
+        # Helvetica author names) keeps `\text`, the document's own face, as
+        # above; `\mathsf` there set CM Sans and was further from the page
+        # (.0310 -> .0360).
+        if (cmd == "mathrm" and is_sans_serif(g.fontname or "")
+                and re.search(r"cmss|lmsans|sfss|sfsx", (g.fontname or "").lower())):
+            tex = rf"\mathsf{{{name}}}"
         rect = (run[0].rect[0], min(x.rect[1] for x in run),
                 run[-1].rect[2], max(x.rect[3] for x in run))
         out.append(GlyphNode(

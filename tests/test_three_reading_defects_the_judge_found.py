@@ -544,3 +544,20 @@ def test_an_upright_sans_letter_in_maths_is_mathsf():
     assert docmodel.glyph_latex(g) == r"\mathsf{T}"
     g.fontname = "AAAAAA+CMR10"
     assert docmodel.glyph_latex(g) == r"\mathrm{T}"
+
+
+def test_a_cm_sans_word_in_maths_is_mathsf():
+    # held-out lib:26f20cb8f3e8 p38: `Y : \mathcal{C}^o \to \mathsf{Fun}(..)`
+    # with `Fun` in CMSS12; written `\text{Fun}`, set in roman.
+    from pdfreader import structure
+
+    def run(font):
+        gl = []
+        for k, c in enumerate("Fun"):
+            g = _g(c, 100.0 + 5.0 * k, 104.5 + 5.0 * k, family="text")
+            g.fontname = font
+            gl.append(g)
+        return [x.tex.latex for x in structure._merge_operator_runs(gl)]
+    assert run("AAAAAA+CMSS12") == [r"\mathsf{Fun}"]
+    # Helvetica stays the document's own face (p1521-yahya p1)
+    assert run("AAAAAA+Helvetica") != [r"\mathsf{Fun}"]
