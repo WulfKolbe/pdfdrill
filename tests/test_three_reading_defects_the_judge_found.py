@@ -525,3 +525,12 @@ def test_maths_and_words_alternating_more_than_twice_is_one_display():
     assert docmodel._MATHS_WORDS_RUN.match(t)
     assert not docmodel._MATHS_WORDS_RUN.match(r"$a$ and $b$")          # the two-run case
     assert not docmodel._MATHS_WORDS_RUN.match(r"$a$ is not what we said about $b$ and $c$")
+
+
+def test_one_glyph_mapped_to_a_repeated_maths_letter_is_one_letter():
+    # held-out s42256-022-00556-7 p2: STIX Two Math's calligraphic O (one
+    # glyph, 6 pt wide) maps to `𝒪𝒪` in its ToUnicode; read
+    # `\mathcal{O}\mathcal{O}` (inkdrill-11).
+    assert docmodel._spell_glyph("\U0001d4aa\U0001d4aa", None) == "\U0001d4aa"
+    assert docmodel._spell_glyph("ff", None) == "ff"                 # a ligature's letters stay
+    assert docmodel._spell_glyph("\U0001d400\U0001d401", None) == "\U0001d400\U0001d401"
