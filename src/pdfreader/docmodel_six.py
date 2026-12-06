@@ -437,6 +437,14 @@ def _spell_glyph(text: str, glyphname: "str | None", cid: int = -1,
     one that is missing. One glyph keeps one box either way.
     """
     text = _spell_ligature(text or "")
+    # ONE GLYPH, ONE MATHS LETTER. held-out s42256-022-00556-7 p2's STIX Two
+    # Math `\mathcal{O}` (cid 3419, 6 pt wide) maps in its ToUnicode to
+    # `𝒪𝒪`, and the reading wrote `\mathcal{O}\mathcal{O}` (inkdrill-11). A
+    # Mathematical Alphanumeric character repeated in one glyph's text is
+    # that character once.
+    if (len(text) >= 2 and len(set(text)) == 1
+            and 0x1D400 <= ord(text[0]) <= 0x1D7FF):
+        text = text[0]
     # RULE 0 — A STANDARD NAME WHERE THERE IS NO CHARACTER, AND ONLY THERE.
     #
     # B6: 20 glyphs on the 21 born board pages came through as `(cid:N)` while
