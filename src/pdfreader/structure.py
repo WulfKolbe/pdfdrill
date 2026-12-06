@@ -1306,7 +1306,12 @@ def _merge_negations(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     replace: dict[int, str] = {}
     drop: set[int] = set()
     for i, g in enumerate(glyphs):
-        if g.tex.kind != "overlay" or i in drop:
+        # ...OR AN ORDINARY SLASH STRUCK THROUGH THE RELATION: held-out
+        # ws2526ueb00 p2 overstrikes `\in` with CMMI12's `slash`, drawn wholly
+        # inside the `\in`'s box, and it came out `\in\!/`. A division slash
+        # stands beside its neighbour, never inside it.
+        _struck = (g.glyphname == "slash" and g.rect[2] > g.rect[0])
+        if (g.tex.kind != "overlay" and not _struck) or i in drop:
             continue
         for j in (i + 1, i - 1):        # `\not` precedes, so look right first
             if not 0 <= j < len(glyphs) or j in drop or j in replace:
@@ -1315,6 +1320,10 @@ def _merge_negations(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             latex = _NEGATED.get(n.glyphname or "")
             if not latex:
                 continue
+            if _struck:
+                inside = min(g.rect[2], n.rect[2]) - max(g.rect[0], n.rect[0])
+                if inside < 0.6 * (g.rect[2] - g.rect[0]):
+                    continue
             gap = max(g.rect[0], n.rect[0]) - min(g.rect[2], n.rect[2])
             if gap <= 0.35 * max(g.size, n.size):
                 replace[j] = latex

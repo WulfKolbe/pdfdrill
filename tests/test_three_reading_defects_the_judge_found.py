@@ -486,3 +486,17 @@ def test_a_row_with_citation_superscripts_is_cut_at_its_gutter():
     row = left + [sup] + more + right
     out = docmodel._split_at_columns([row], x + 5.0)
     assert len(out) == 2, [("".join(g.text for g in p))[:20] for p in out]
+
+
+def test_a_slash_struck_through_a_relation_negates_it():
+    # held-out ws2526ueb00 p2: CMMI12's `slash` drawn wholly inside CMSY10's
+    # `\in` (346.5..352.3 within 345.1..353.0): `\notin`, not `\in\!/`.
+    from pdfreader import structure
+    x = _g("x", 335.0, 341.0, size=12.0, baseline=651.5, family="math-italic", latex="x")
+    el = _g("∈", 345.1, 353.0, size=12.0, baseline=651.5, family="math-symbol", name="element", latex=r"\in")
+    sl = _g("/", 346.5, 352.3, size=12.0, baseline=651.5, family="math-italic", name="slash", latex="/")
+    y = _g("Y", 356.0, 363.0, size=12.0, baseline=651.5, family="math-italic", latex="Y")
+    assert structure.to_tex([x, el, sl, y], []).replace(" ", "") == r"x\notinY"
+    # a division slash beside a relation is left alone
+    sl2 = _g("/", 354.0, 358.0, size=12.0, baseline=651.5, family="math-italic", name="slash", latex="/")
+    assert r"\notin" not in structure.to_tex([x, el, sl2, y], [])
