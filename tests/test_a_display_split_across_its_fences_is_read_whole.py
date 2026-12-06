@@ -360,3 +360,18 @@ def test_a_row_of_c_displays_takes_the_stale_fragment_inside_it(monkeypatch):
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
     out, n, _ = C.splice("x.pdf", data)
     assert [l["text"] for l in out["pages"][0]["lines"]] == [a["text"], b["text"]]
+
+
+def test_a_flat_reading_of_a_matrix_takes_the_c_reading(monkeypatch):
+    r"""heldout2 0210081 p11: ours `\biggl( -2i\pi P 0i \biggr)` with no script
+    or fraction, the C route a pmatrix and an over-arrow; neither had a
+    script, so "flat" never fired. Stacked structure counts."""
+    mine = [_ln(1, r"\[ = \bigl(\lambda \lambda\bigr)\cdot\biggl( -2i\pi P 0i \biggr)\cdot-\rightarrow H(x). \]", 700, 100, 400, 60)]
+    c = {"type": "math", "text": r"\[ =\bigl(\lambda\overline{\lambda}\bigr)\cdot\begin{pmatrix}-2\pi P&i\\i&0\end{pmatrix}\cdot\overrightarrow{H}(x). \]",
+         "region": {"top_left_x": 690, "top_left_y": 95, "width": 420, "height": 70}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
+    out, n, _ = C.splice("x.pdf", data)
+    assert n == 1 and out["pages"][0]["lines"][0]["text"] == c["text"]

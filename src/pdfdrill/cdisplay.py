@@ -221,7 +221,13 @@ _OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|
 #: `\bigl(q2\bigr)` where the C route has `\tbinom{q}{2}` (glyphdrill3-66)
 _FRAC = re.compile(r"\\[dt]?(?:frac|binom)(?![A-Za-z])")
 _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
-_STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt")
+#: STRUCTURE: what a flat reading loses -- scripts, fractions, roots, and
+#: what is stacked over, under or in rows: an array environment, an over- or
+#: underline, a wide accent (heldout2 0210081 p11: ours `\biggl( -2i\pi P
+#: 0i \biggr)\cdot-\rightarrow H(x)`, the C route `\begin{pmatrix}-2\pi
+#: P&i\\i&0\end{pmatrix}\cdot\overrightarrow{H}(x)`; neither had a script,
+#: so "flat" never fired)
+_STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt|\\begin\{|\\(?:over|under)(?:line|brace|rightarrow|leftarrow|leftrightarrow)\b|\\wide(?:hat|tilde)\b")
 
 
 def _rows(lines, idx) -> int:
