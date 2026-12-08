@@ -137,3 +137,15 @@ def test_without_an_eqlists_export_the_author_macros_are_reported_off(tmp_path, 
     monkeypatch.setattr(T, "__file__", str(tmp_path / "src" / "pdfdrill" / "texlines.py"))
     fn, what = T.author_expander(tmp_path)
     assert fn is None and what.startswith("off:")
+
+
+def test_of_two_alike_displays_the_one_its_box_names_wins(tmp_path):
+    """2501.06662: the same display, once with ^{-1}, three lines apart; the TeX line belongs to the second"""
+    (tmp_path / "a.tex").write_text("x\ny\n\\[ \\zeta_{M} = \\zeta_{N} \\]\nand\nso\n\\[ \\zeta_{M}^{-1} = \\zeta_{N}^{-1} \\]\nz\n")
+    items = [("g", "OML", "cmm", c) for c in "ζM=ζN"]
+    L = {"items": items, "source": {"file": "a.tex", "line": 6}, "sources": [("a.tex", 3), ("a.tex", 6)]}
+    srcs = T._Sources(tmp_path)
+    allhit, _ = T._verify_line(L, L["sources"], srcs)
+    own, share = T._verify_line(L, [("a.tex", 6)], srcs)
+    assert share >= 0.5 and {v[1] for v in own.values()} == {6}
+    assert {v[1] for v in allhit.values()} == {3}            # what the alignment alone would have said

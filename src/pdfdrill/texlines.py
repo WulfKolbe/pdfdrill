@@ -595,6 +595,12 @@ _CLOSES = re.compile(r"\$\$|\\\]|\\end\{(equation|align|gather|multline|eqnarray
 _OPENS = re.compile(r"\$\$|\\\[|\\begin\{(equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}")
 
 
+def _opens_here(line: str) -> bool:
+    """the line opens a display itself: \\[ or \\begin{equation...}, or $$ twice (one $$ alone closes)"""
+    return line.count("$$") >= 2 or bool(re.search(
+        r"\\\[|\\begin\{(equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}", line))
+
+
 class _Sources:
     def __init__(self, work: Path, expand=None):
         self.work = work
@@ -637,7 +643,8 @@ class _Sources:
                 lo = max(1, l - 2)
                 # SyncTeX names a display by its LAST line: reach back to the line that opens it
                 # (0806.1585's display runs 1070-1073 and is named 1073)
-                if any(_CLOSES.search(L[n - 1]) for n in range(max(1, l - 1), min(len(L), l + 1) + 1)):
+                if any(_CLOSES.search(L[n - 1]) for n in range(max(1, l - 1), min(len(L), l + 1) + 1)) \
+                        and not _opens_here(L[l - 1]):             # opened on its own line: nothing above
                     for n in range(l - 1, max(0, l - 40), -1):
                         if _OPENS.search(L[n - 1]):
                             lo = min(lo, n)
@@ -656,6 +663,46 @@ class _Sources:
         return "".join(text), owners
 
 # --------------------------------------------------------------------------- the document
+
+
+def _verify_line(L: dict, refs, srcs) -> tuple[dict, float]:
+    """({glyph index: (file, line)} of the TeX line's glyphs found in the source text of refs, share of
+    its letters found)"""
+    hay, howner = srcs.text(refs)
+    seq, own_ = [], []
+    glyphs = [it for it in L["items"] if it[0] == "g"]
+    for gi, g in enumerate(glyphs):
+        # the source writes TeX's minus and asterisk as - and *
+        n = unicodedata.normalize("NFKC", g[3]).lower().replace("−", "-").replace("∗", "*")
+        if not n.strip() or n.startswith("\ufffd"):
+            continue
+        for ch_ in n:
+            seq.append(ch_)
+            own_.append(gi)
+    hit: dict = {}                       # glyph index -> (file, line) it was found in
+    if seq and hay:
+        for b in difflib.SequenceMatcher(None, seq, hay, autojunk=False).get_matching_blocks():
+            if b.size >= 2:
+                for k in range(b.size):
+                    hit.setdefault(own_[b.a + k], howner[b.b + k])
+            elif b.size == 1:
+                g = glyphs[own_[b.a]]
+                # alone: a maths character (\\rho), or a letter of a maths font - a sum's
+                # upper limit is set before the sum, so TeX's order is not the source's
+                if not seq[b.a].isascii() or (g[1] in CM and seq[b.a].isalpha()):
+                    hit.setdefault(own_[b.a], howner[b.b])
+    letters = [gi for gi, g in enumerate(glyphs) if g[3].isalpha()]
+    share = (sum(1 for gi in letters if gi in hit) / len(letters)) if letters else 1.0
+    if share >= 0.5:
+        # A maths glyph TeX sets out of the source's order - a limit above its sum, the
+        # pieces of an extensible delimiter (five glyphs for one \\left|) - counts when its
+        # character is in the line's source at all. Not text glyphs: a generated "3" would
+        # find a "3" somewhere.
+        for gi, g in enumerate(glyphs):
+            n = unicodedata.normalize("NFKC", g[3]).lower().replace("−", "-")
+            if gi not in hit and g[1] in CM and not g[3].startswith("\ufffd") and n and n in hay:
+                hit[gi] = howner[hay.index(n)]
+    return hit, share
 
 
 def _region(x0, y0, x1, y1, H):
@@ -707,40 +754,16 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
         found_tex: dict = {}
         for li in sorted({c["tex_ix"][0] for chs in by_line.values() for c in chs if "tex_ix" in c}):
             L = tex[li]
-            hay, howner = srcs.text(L["sources"])
-            seq, own_ = [], []
-            glyphs = [it for it in L["items"] if it[0] == "g"]
-            for gi, g in enumerate(glyphs):
-                # the source writes TeX's minus and asterisk as - and *
-                n = unicodedata.normalize("NFKC", g[3]).lower().replace("−", "-").replace("∗", "*")
-                if not n.strip() or n.startswith("\ufffd"):
-                    continue
-                for ch_ in n:
-                    seq.append(ch_)
-                    own_.append(gi)
-            hit: dict = {}                       # glyph index -> (file, line) it was found in
-            if seq and hay:
-                for b in difflib.SequenceMatcher(None, seq, hay, autojunk=False).get_matching_blocks():
-                    if b.size >= 2:
-                        for k in range(b.size):
-                            hit.setdefault(own_[b.a + k], howner[b.b + k])
-                    elif b.size == 1:
-                        g = glyphs[own_[b.a]]
-                        # alone: a maths character (\\rho), or a letter of a maths font - a sum's
-                        # upper limit is set before the sum, so TeX's order is not the source's
-                        if not seq[b.a].isascii() or (g[1] in CM and seq[b.a].isalpha()):
-                            hit.setdefault(own_[b.a], howner[b.b])
-            letters = [gi for gi, g in enumerate(glyphs) if g[3].isalpha()]
-            share = (sum(1 for gi in letters if gi in hit) / len(letters)) if letters else 1.0
-            if share >= 0.5:
-                # A maths glyph TeX sets out of the source's order - a limit above its sum, the
-                # pieces of an extensible delimiter (five glyphs for one \\left|) - counts when its
-                # character is in the line's source at all. Not text glyphs: a generated "3" would
-                # find a "3" somewhere.
-                for gi, g in enumerate(glyphs):
-                    n = unicodedata.normalize("NFKC", g[3]).lower().replace("−", "-")
-                    if gi not in hit and g[1] in CM and not g[3].startswith("\ufffd") and n and n in hay:
-                        hit[gi] = howner[hay.index(n)]
+            # MOST SPECIFIC SOURCE FIRST: the line SyncTeX names for the TeX line's own box (with its
+            # display window); all the box's candidate lines only when under half the letters are
+            # found there. Two near-identical displays three lines apart (2501.06662, 538 and 541)
+            # otherwise both enter the text and the alignment takes the first.
+            hit, share = _verify_line(L, L["sources"], srcs)
+            if L["source"]:
+                own, own_share = _verify_line(L, [(L["source"]["file"], L["source"]["line"])], srcs)
+                if own_share >= 0.5:
+                    hit = {**hit, **own}                  # the box's own line wins where both found it
+                    share = max(share, own_share)
             found_tex[li] = hit if share >= 0.5 else {}
         rec_lines = []
         for lid, chs in by_line.items():
