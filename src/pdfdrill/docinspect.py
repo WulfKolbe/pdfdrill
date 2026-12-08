@@ -915,9 +915,11 @@ def build_inspector_html(
     ink_tree: Optional[dict] = None,
     ink_tables: Optional[dict] = None,
     markdown: Optional[dict] = None,
+    collected: Optional[tuple] = None,
 ) -> str:
-    sidx = build_stream_index(model)
-    elements, pages_meta, blobs = collect_elements(model, sidx, with_blobs=True)
+    if collected is None:
+        collected = collect_elements(model, build_stream_index(model), with_blobs=True)
+    elements, pages_meta, blobs = collected
     if page_filter is not None:                       # --pages: keep only the range
         elements = [e for e in elements if e.get("page") in page_filter]
         blobs = [b for b in blobs if (b.get("bbox") or {}).get("page") in page_filter
@@ -2778,6 +2780,8 @@ def build_from_paths(
     ink_tree: Optional[dict] = None,
     ink_tables: Optional[dict] = None,
     markdown: Optional[dict] = None,
+    model: Optional[dict] = None,
+    collected: Optional[tuple] = None,
 ) -> tuple[str, int, int, str, int]:
     """Reusable core behind the CLI and `pdfdrill inspect`: load the model,
     resolve the image source, and return (html, n_pages, n_elements, mode,
@@ -2785,8 +2789,14 @@ def build_from_paths(
     When `out` is given the html is also written there. No image source and no
     sibling viewer/pages → falls back to `embed` with missing PNGs (boxes-only,
     the tree/inspector still work), so it never hard-fails on a headless model."""
-    model = load_json(model_path)
-    all_elements, pages_meta = collect_elements(model, build_stream_index(model))
+    # `model` / `collected` (collect_elements(..., with_blobs=True) of that model): given by a caller that builds
+    # several page ranges of one model, so the whole model is read and walked once, not once per range (a
+    # 431-page volume in 22 ranges: 21 minutes, two thirds of it the same walk repeated)
+    if model is None:
+        model = load_json(model_path)
+    if collected is None:
+        collected = collect_elements(model, build_stream_index(model), with_blobs=True)
+    all_elements, pages_meta = collected[0], collected[1]
     if page_filter is not None:                       # --pages: restrict pages_meta
         pages_meta = [p for p in pages_meta if p.get("page") in page_filter]
 
@@ -2817,7 +2827,7 @@ def build_from_paths(
     html_doc = build_inspector_html(model, pages=pages, title=ttl, image_mode=mode,
                                     katex_inline=katex_inline, page_filter=page_filter,
                                     ink_tree=ink_tree, ink_tables=ink_tables,
-                                    markdown=markdown)
+                                    markdown=markdown, collected=collected)
     if out:
         with open(out, "w", encoding="utf-8") as fh:
             fh.write(html_doc)

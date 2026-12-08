@@ -67,6 +67,10 @@ def test_one_page_becomes_a_document_with_its_reading(tmp_path, monkeypatch):
     idx = (folder / "zbmath-033-p12.index.html").read_text()
     assert "pages=1 chunks=1 below95=0" in idx and 'href="zbmath-033-p12.inspect.html"' in idx and "(100%)" in idx
     assert side_after(folder)["evidence"]["inspect_path"] == "zbmath-033-p12.index.html"
+    # `inspect` typed on a zbmath document (the drill UI) takes the same route: index, never one page of everything
+    from pdfdrill.commands import cmd_inspect
+    again = cmd_inspect(pdf)
+    assert again.startswith("Docmodel inspector in 1 part") and "zbmath-033-p12.index.html" in again
     from pdfdrill.commands import _lines_source
     assert _lines_source(folder / "zbmath-033-p12.lines.json") == "mathpix-shaped"      # not a bought reading
     assert "cdn.mathpix.com" not in (folder / "model.docmodel.json").read_text()

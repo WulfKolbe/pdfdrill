@@ -13152,6 +13152,11 @@ def cmd_inspect(pdf: Path, pages: str | None = None, embed: bool = True,
         model_path = _model_path(sc)
     if not model_path.exists():
         return f"No model for {pdf.name} (run `pdfdrill model` first)."
+    # A zbmath volume (T-0189) is inspected in pages of at most 20 scans with an index: one inspect.html of a
+    # 431-page volume is 137 MB, and typing `inspect` in the drill UI must not build it
+    if not pages and (sc.get_evidence("reading_provenance") or {}).get("what", "").startswith("MathPix /v3/text, zbMATH"):
+        return _inspect_in_chunks(pdf, sc, model_path, embed=embed, dpi=dpi, src_dpi=src_dpi, images=images,
+                                  image_base=image_base)
 
     pages_dir, render_reason = None, ""
     if images and embed:
@@ -13407,38 +13412,55 @@ def _zbmath_build(pdf: Path, triples: list, vol: str) -> tuple[str, list[str]]:
     built = cmd_model(pdf)
     if not (pdf.parent / "model.docmodel.json").is_file():
         raise SnipReadFailed("the model was not built:\n" + built)
-    return said, [built, _zbmath_inspect(pdf, d)]
+    return said, [built, cmd_inspect(pdf)]
 
 
-def _zbmath_inspect(pdf: Path, lines_json: dict) -> str:
-    """inspect in chunks of zbmath_doc.CHUNK pages (inspect --pages), at nice 10, and an index linking them with
-    each page's boxes-on-ink share; the sidecar's inspect_path is the index"""
+def _inspect_in_chunks(pdf: Path, sc, model_path: Path, *, embed: bool = True, dpi: int = 120,
+                       src_dpi: int = 400, images: bool = True, image_base: str | None = None) -> str:
+    """inspect a zbmath volume in pages of at most zbmath_doc.CHUNK scans, at nice 10, and write an index linking
+    them with each page's boxes-on-ink share; the sidecar's inspect_path is the index.
+
+    The model is read, walked (collect_elements) and projected to markdown ONCE for all ranges: per range those
+    took 47 of 73 seconds, 21 minutes for volume 006's 22 ranges."""
     import os
-    from . import zbmath_doc
+    from . import docinspect, zbmath_doc
     try:
         os.nice(10)                               # the owner works on this machine: inspect renders every page
     except (OSError, AttributeError):
         pass
+    lines_json = json.loads(_lines_json_path(pdf).read_text(encoding="utf-8"))
     n = len(lines_json["pages"])
     stem = pdf.name[:-4]
-    whole = pdf.parent / f"{stem}.inspect.html"          # inspect names it after the bibkey, the stem here
+    model = docinspect.load_json(str(model_path))
+    bibkey = (model.get("meta") or {}).get("bibkey") or stem
+    collected = docinspect.collect_elements(model, docinspect.build_stream_index(model), with_blobs=True)
+    markdown = _inspect_markdown(pdf, sc, model_path, image_base)
+    ranges = zbmath_doc.chunks(n)
     parts, said = [], []
-    for a, b in zbmath_doc.chunks(n):
-        r = cmd_inspect(pdf, pages=f"{a}-{b}" if n > zbmath_doc.CHUNK else None)
-        if not whole.is_file():
-            raise SnipReadFailed(f"inspect wrote nothing for pages {a}-{b}:\n{r}")
-        name = zbmath_doc.chunk_name(stem, a, b) if n > zbmath_doc.CHUNK else whole.name
-        if name != whole.name:
-            whole.replace(pdf.parent / name)
+    for a, b in ranges:
+        name = zbmath_doc.chunk_name(stem, a, b) if len(ranges) > 1 else f"{bibkey}.inspect.html"
+        pages_dir, used_dpi = None, src_dpi
+        if images and embed:
+            pages_dir, used_dpi, _why = _inspect_pages_dir(pdf, sc, f"{a}-{b}", src_dpi)
+        try:
+            _html, n_pages, n_el, _mode, n_img = docinspect.build_from_paths(
+                str(model_path), out=str(sc.blob_dir / name),
+                pages_dir=str(pages_dir) if pages_dir else None, image_base=image_base or None,
+                embed=embed, embed_dpi=dpi, src_dpi=used_dpi, title=f"{bibkey} p{a}-{b}",
+                page_filter=set(range(a, b + 1)), ink_tree=sc.get_evidence("ink_tree") or None,
+                ink_tables=sc.get_evidence("ink_tables") or None, markdown=markdown,
+                model=model, collected=collected)
+        except Exception as e:                    # noqa: BLE001
+            raise SnipReadFailed(f"inspect failed for pages {a}-{b}: {e}")
         parts.append((a, b, name))
-        said.append(f"  {name}: {r.split('.', 1)[0]}")
-    idx = pdf.parent / f"{stem}.index.html"
+        said.append(f"  {name}: {n_el} elements over {n_pages} page(s)"
+                    + ("" if not (images and embed) or n_img == n_pages else f", {n_img} with an image"))
+    idx = sc.blob_dir / f"{stem}.index.html"
     idx.write_text(zbmath_doc.index_html(stem, lines_json, parts), encoding="utf-8")
-    sc = Sidecar(pdf)
-    sc.set_evidence("inspect_path", idx.name)
+    sc.set_evidence("inspect_path", str(idx.relative_to(sc.pdf_path.parent)))
     sc.save()
-    return "\n".join([f"inspect: {len(parts)} page{'s' if len(parts) != 1 else ''} of at most "
-                       f"{zbmath_doc.CHUNK} pages, index {idx}", *said])
+    return "\n".join([f"Docmodel inspector in {len(parts)} part{'s' if len(parts) != 1 else ''} of at most "
+                       f"{zbmath_doc.CHUNK} pages; open the index {idx}", *said])
 
 
 def cmd_zbmath(vol: str, pages: str | None = None, out: str | None = None, data: str | None = None,

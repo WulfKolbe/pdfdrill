@@ -157,5 +157,19 @@ tr.low td{{background:var(--low);color:var(--lowfg)}}
 <nav>inspect pages: {links}</nav>
 <div class="wrap"><table><thead><tr><th>page</th><th>scan</th><th>MathPix JSON</th><th class="r">lines</th>
 <th class="r">boxes on ink</th><th>frame</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
-</main></body></html>
+</main>
+<script>
+// Served by the drill UI as /artifact?path=<this file>, a relative link would leave the route; point each link at
+// the same route with its sibling's path. Opened as a file, or by the bridge's path server, the links stay as written.
+(function(){{
+  var q = new URLSearchParams(location.search), me = q.get("path");
+  if (!me || !/\\/artifact$/.test(location.pathname)) return;
+  var dir = me.slice(0, me.lastIndexOf("/") + 1);
+  document.querySelectorAll("a[href]").forEach(function(a){{
+    var h = a.getAttribute("href");
+    if (h && !/^[a-z]+:|^[\\/#?]/i.test(h)) a.setAttribute("href", "?path=" + encodeURIComponent(dir + h));
+  }});
+}})();
+</script>
+</body></html>
 """

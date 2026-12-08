@@ -917,8 +917,15 @@ const app = {
     //    agent workflows mentions `script-draft.md`, `research-output.md`,
     //    `CONTEXT.md`. Capturing those made dead /artifact links that 404. A real
     //    bare-filename artifact doesn't exist (everything routes through _artref).
+    //    A match never STARTS inside a path: the look-behind refuses every
+    //    character a path token is made of, and an optional leading "/" takes
+    //    an absolute path whole. With only `[\\w/]` refused, the match began
+    //    after the first "-" or "." of an absolute path: ".../zbmath/
+    //    zbmath-033-p12/zbmath-033-p12.index.html" was linked as
+    //    "033-p12/zbmath-033-p12.index.html", a 404 (the owner's red,
+    //    2026-12-08).
     const re = new RegExp(
-      "(?<![\\w/])((?:[\\w.+~@%-]+\\/)+[\\w.+~@%-]+\\." + EXT + ")\\b(?!\\.[a-z])", "gi");
+      "(?<![\\w/.+~@%-])(\\/?(?:[\\w.+~@%-]+\\/)+[\\w.+~@%-]+\\." + EXT + ")\\b(?!\\.[a-z])", "gi");
     while ((m = re.exec(text)) !== null) add(m[1], m[2]);
     if (added) this.renderArtifacts();
   },
