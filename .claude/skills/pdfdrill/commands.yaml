@@ -1494,8 +1494,8 @@ commands:
   positionals:
   - name: pdf
     type: pdf
-    required: true
-    help: PDF path, https URL, or bare arXiv id
+    required: false
+    help: PDF path, https URL, or bare arXiv id (not with --read)
   flags:
   - name: image
     type: str
@@ -1522,6 +1522,21 @@ commands:
     type: str
     flag: --provider
     help: mathpix (default) | gemma
+  - name: preset
+    type: str
+    flag: --preset
+    help: send a published /v3/text request exactly; zbmath = the zbMATH Open OCR dataset's
+      (TIFF data URI, text/data/html/latex_normal, line data, detected alphabets)
+  - name: read
+    type: str
+    flag: --read
+    help: 'offline: a saved /v3/text response with line_data → lines.json (no PDF, no
+      call)'
+  - name: out
+    type: str
+    flag: --out
+    help: where --read writes the lines.json (default <stem>.lines.json in the current
+      directory)
   typed: true
 - name: candidates
   section: Introspection (fast, no extraction)
@@ -3806,6 +3821,32 @@ commands:
     flag: --unresolved
     type: flag
     help: list only the calls whose file was not found on disk
+  typed: true
+- name: texlines
+  section: Reports and projections
+  done_when: file:{stem}.texlines.json
+  summary: >-
+    A lines.json whose every character carries its ground truth: the published PDF's own glyphs
+    and boxes, each matched to a glyph TeX set in a traced recompile of the author's texsrc/
+    sources (box dump and SyncTeX). Status per character: verified (found in the author's source
+    line, which is named), generated (TeX made it: numbers, labels, citations, the bibliography
+    from the shipped .bbl), unverified (no TeX glyph). Writes <stem>.texlines.json (texlines/1).
+    Offline; needs pdflatex (or xelatex for fontspec sources).
+  offline_ok: true
+  positionals:
+  - name: pdf
+    type: pdf
+    required: true
+    help: PDF path, https URL, or bare arXiv id
+  flags:
+  - name: pages
+    flag: --pages
+    type: str
+    help: 'pages to write, e.g. 3 or 2-5 (default: all)'
+  - name: keep_build
+    flag: --keep-build
+    type: flag
+    help: keep the traced compile in texlines-build/ (its log holds the box dump)
   typed: true
 - name: figpairs
   section: Reports and projections

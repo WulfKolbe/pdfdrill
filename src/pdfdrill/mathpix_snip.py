@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import mimetypes
 import sys
 import urllib.error
@@ -45,11 +46,12 @@ def _is_datauri(src: str) -> bool:
     return src.startswith("data:")
 
 
-def to_src(image: str) -> str:
-    """Turn a local path into a base64 `data:` URI; pass URLs / data-URIs through."""
+def to_src(image: str, ctype: Optional[str] = None) -> str:
+    """Turn a local path into a base64 `data:` URI; pass URLs / data-URIs through.
+    `ctype` forces the media type written into the URI (a preset's own spelling)."""
     if _is_url(image) or _is_datauri(image):
         return image
-    ctype = mimetypes.guess_type(image)[0] or "image/png"
+    ctype = ctype or mimetypes.guess_type(image)[0] or "image/png"
     with open(image, "rb") as f:
         b64 = base64.b64encode(f.read()).decode("ascii")
     return f"data:{ctype};base64,{b64}"
@@ -59,6 +61,23 @@ def to_src(image: str) -> str:
 # API call
 # ---------------------------------------------------------------------------
 
+#: Requests other people published, sent as they sent them: no key added, none left out.
+#: zbmath — the request behind the zbMATH Open OCR dataset (Zenodo 10.5281/zenodo.14253145):
+#: one scanned page as a TIFF data URI; the response carries line_data with each line's
+#: contour in the TIFF's pixel frame (T-0184).
+PRESETS: dict[str, dict] = {
+    "zbmath": {
+        "src_type": "image/tif",
+        "options": {
+            "formats": ["text", "data", "html", "latex_normal"],
+            "data_options": {"include_asciimath": True, "include_latex": True},
+            "include_line_data": True,
+            "include_detected_alphabets": True,
+        },
+    },
+}
+
+
 def build_payload(
     image: str,
     formats: Iterable[str] = ("text", "data"),
@@ -67,8 +86,17 @@ def build_payload(
     rm_spaces: bool = True,
     is_async: bool = False,
     extra: Optional[dict] = None,
+    preset: Optional[str] = None,
 ) -> dict:
-    """Assemble the JSON body for POST /v3/text (pure, network-free)."""
+    """Assemble the JSON body for POST /v3/text (pure, network-free).
+
+    With `preset`, the body is exactly that preset's published request: `src` plus
+    its options, and none of the other arguments apply."""
+    if preset is not None:
+        if preset not in PRESETS:
+            raise ValueError(f"unknown snip preset {preset!r} (known: {', '.join(sorted(PRESETS))})")
+        spec = PRESETS[preset]
+        return {"src": to_src(image, spec["src_type"]), **json.loads(json.dumps(spec["options"]))}
     formats = list(formats)
     payload: dict[str, Any] = {
         "src": to_src(image),
@@ -164,7 +192,71 @@ def snip_result(image: str, **kwargs) -> dict:
         "text": resp.get("text", ""),
         "confidence": conf,
         "lines": lines,
+        "response": resp,
     }
+
+
+# ---------------------------------------------------------------------------
+# A /v3/text response with line_data -> our lines.json (offline)
+# ---------------------------------------------------------------------------
+
+_MATH_OPEN = re.compile(r"\\\(|\\\[")
+
+
+def response_to_lines(resp: dict, page: int = 1) -> tuple[dict, dict]:
+    """One /v3/text response (one page image, `include_line_data`) as lines.json.
+
+    Each line keeps MathPix's contour `cnt` and gets the `region` box drawn round it,
+    both in the image's pixel frame (page_width/page_height = image_width/height).
+    `latex` lists the line's maths in reading order — the `data` entries of type
+    latex, one per \\( or \\[ in its text. A line_data entry with no text (MathPix
+    could not read it: `error_id`) is not written; it is counted by type and reason.
+
+    Returns (lines_json, account): account has written, dropped {type/error: n},
+    maths (latex entries written) and maths_in_response (the response's own latex
+    entries), so a caller can see that every entry is accounted for.
+    """
+    lines, dropped = [], {}
+    for n, ld in enumerate(resp.get("line_data") or [], 1):
+        kind = ld.get("type", "")
+        if "text" not in ld:
+            key = f"{kind}/{ld.get('error_id', 'no_text')}"
+            dropped[key] = dropped.get(key, 0) + 1
+            continue
+        cnt = ld.get("cnt") or []
+        xs, ys = [p[0] for p in cnt], [p[1] for p in cnt]
+        line = {
+            "id": f"p{page}l{n}",
+            "line": n,
+            "type": kind,
+            "text": ld["text"].strip("\n"),
+            "cnt": cnt,
+            "region": ({"top_left_x": min(xs), "top_left_y": min(ys),
+                        "width": max(xs) - min(xs), "height": max(ys) - min(ys)} if cnt else None),
+            "latex": [d["value"] for d in ld.get("data") or [] if d.get("type") == "latex"],
+            "confidence": ld.get("confidence"),
+            "confidence_rate": ld.get("confidence_rate"),
+            "after_hyphen": ld.get("after_hyphen"),
+            "included": ld.get("included"),
+        }
+        lines.append(line)
+    out = {
+        "source": "mathpix /v3/text line_data",
+        "request_id": resp.get("request_id"),
+        "version": resp.get("version"),
+        "detected_alphabets": [k for k, v in (resp.get("detected_alphabets") or {}).items() if v],
+        "pages": [{"page": page, "page_width": resp.get("image_width"),
+                   "page_height": resp.get("image_height"), "lines": lines}],
+    }
+    account = {
+        "line_data": len(resp.get("line_data") or []),
+        "written": len(lines),
+        "dropped": dropped,
+        "maths": sum(len(l["latex"]) for l in lines),
+        "maths_in_response": sum(1 for d in resp.get("data") or [] if d.get("type") == "latex"),
+        "maths_unpaired": sum(1 for l in lines if len(_MATH_OPEN.findall(l["text"])) != len(l["latex"])),
+    }
+    return out, account
 
 
 def main(argv: Optional[list[str]] = None) -> int:

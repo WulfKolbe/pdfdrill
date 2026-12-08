@@ -1556,8 +1556,17 @@ def _do_snip(args):
     pdfdrill snip <pdf> --page N --rect x0,y0,x1,y1   (deliver+OCR a region crop)
 
     --gemma routes the OCR through the Gemma-4 vision model (Novita.ai) instead of
-    MathPix — the cheap image→LaTeX table route (needs NOVITA_API_KEY)."""
-    from .commands import cmd_snip
+    MathPix — the cheap image→LaTeX table route (needs NOVITA_API_KEY).
+
+    pdfdrill snip --read <response.json> [--out <lines.json>]
+        offline: one saved /v3/text response (with line_data) → lines.json
+    --preset zbmath sends the zbMATH Open dataset's exact request (T-0184)."""
+    from .commands import cmd_snip, cmd_snip_read
+    read, args = _opt(args, "--read")
+    if read:
+        out, args = _opt(args, "--out")
+        return cmd_snip_read(read, out=out)
+    preset, args = _opt(args, "--preset")
     image, args = _opt(args, "--image")
     page, args = _opt(args, "--page")
     rect_s, args = _opt(args, "--rect")
@@ -1572,7 +1581,8 @@ def _do_snip(args):
                     force="--force" in args, image=image,
                     page=int(page) if page else None, rect=rect,
                     ppi=int(ppi) if ppi else 200,
-                    provider=provider)      # None → vision_router decides
+                    provider=provider,      # None → vision_router decides
+                    preset=preset)
 
 
 def _do_nlp(args):
@@ -3391,6 +3401,16 @@ def _do_occurrences(args):
     return cmd_occurrences(_drilled(args[:1]), types=types)
 
 
+def _do_texlines(args):
+    """pdfdrill texlines <pdf> [--pages N-M] [--keep-build] - a lines.json whose every character is
+    checked against the author's LaTeX, recompiled with TeX's box dump and SyncTeX."""
+    from .texlines import cmd_texlines
+    pages, args = _opt(args, "--pages")
+    keep = "--keep-build" in args
+    args = [a for a in args if a != "--keep-build"]
+    return cmd_texlines(_drilled(args[:1]), pages=pages, keep_build=keep)
+
+
 def _do_texfigures(args):
     """pdfdrill texfigures <pdf> [--json] [--unresolved] — every
     \\includegraphics in the author's own sources (298)."""
@@ -3811,6 +3831,7 @@ HANDLERS = {
         "eqreport": _do_eqreport,
         "figpairs": _do_figpairs,
         "texfigures": _do_texfigures,
+        "texlines": _do_texlines,
         "occurrences": _do_occurrences,
         "context": _do_context,
         "merge": _do_merge,

@@ -13270,11 +13270,48 @@ def _deliver_region_crop(pdf: Path, sc: "Sidecar", page: int,
 
 
 @_writes("snip")
+def cmd_snip_read(response: str, out: str | None = None) -> str:
+    """Offline: one saved MathPix /v3/text response with line_data → lines.json.
+
+    Written to `out`, else `<stem>.lines.json` in the current directory (never
+    beside the response: a dataset folder is read, not written). Boxes stay in
+    the image's pixel frame. Every line_data entry is accounted for: written, or
+    counted as dropped by type and MathPix's error id.
+    """
+    from .mathpix_snip import response_to_lines
+    src = Path(response)
+    try:
+        resp = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return f"Cannot read {src}: {e}"
+    if not isinstance(resp, dict) or "line_data" not in resp:
+        return (f"{src.name} has no line_data: not a /v3/text response made with "
+                f"include_line_data (e.g. `pdfdrill snip --preset zbmath`).")
+    lj, a = response_to_lines(resp)
+    dst = Path(out) if out else Path.cwd() / f"{src.stem}.lines.json"
+    dst.write_text(json.dumps(lj, ensure_ascii=False, indent=1), encoding="utf-8")
+    dropped = ", ".join(f"{k} {n}" for k, n in sorted(a["dropped"].items())) or "none"
+    lines = [f"{src.name} → {dst}",
+             f"  page {lj['pages'][0]['page_width']}×{lj['pages'][0]['page_height']} px "
+             f"(boxes in the image's pixel frame)",
+             f"  line_data {a['line_data']}: written {a['written']}, dropped {dropped}",
+             f"  maths {a['maths']} of the response's {a['maths_in_response']} latex entries"]
+    if a["written"] + sum(a["dropped"].values()) != a["line_data"] \
+            or a["maths"] != a["maths_in_response"] or a["maths_unpaired"]:
+        lines.append(f"  NOT ACCOUNTED: {a}")
+    return "\n".join(lines)
+
+
+@_writes("snip")
 def cmd_snip(pdf: Path, limit: int | None = None, force: bool = False,
              image: str | None = None, page: int | None = None,
              rect: tuple | None = None, ppi: int = 200,
-             provider: str | None = None) -> str:
+             provider: str | None = None, preset: str | None = None) -> str:
     """OCR image crops via MathPix Snip (/v3/text) — or Gemma-4 (`--gemma`).
+
+    `preset` (MathPix only): send a published request exactly, e.g. "zbmath"
+    (mathpix_snip.PRESETS). With `--image`, the raw response and its lines.json
+    (`snip_read`) are kept in the blob dir.
 
     Three modes — the state machine should deliver ANY special image, not just
     equations:
@@ -13306,6 +13343,13 @@ def cmd_snip(pdf: Path, limit: int | None = None, force: bool = False,
         else:
             provider = routed
     provider = provider.lower()
+    if preset is not None:
+        from .mathpix_snip import PRESETS
+        if preset not in PRESETS:
+            return f"Unknown snip preset {preset!r}; known: {', '.join(sorted(PRESETS))}."
+        if provider != "mathpix":
+            return (f"--preset {preset} is a MathPix /v3/text request; the provider here "
+                    f"is {provider}. Use --provider mathpix.")
     if provider == "gemma":
         from .gemma_client import snip_result
         prov_name = "gemma"
@@ -13336,7 +13380,7 @@ def cmd_snip(pdf: Path, limit: int | None = None, force: bool = False,
             out.append(f"  crop delivered → {rel}  (Read it to view; or `pdfdrill "
                        f"vision` for a GPT-4o read)")
         try:
-            res = snip_result(target)
+            res = snip_result(target, preset=preset) if preset else snip_result(target)
         except NetworkBlocked as nb:
             out.append(f"  OCR unavailable: {nb}")
             return "\n".join(out)
@@ -13350,6 +13394,17 @@ def cmd_snip(pdf: Path, limit: int | None = None, force: bool = False,
             out.append(f"  text:  {text}")
         if conf is not None:
             out.append(f"  confidence: {conf:.3f}")
+        if preset and res.get("response"):
+            from .mathpix_snip import response_to_lines
+            sc.blob_dir.mkdir(parents=True, exist_ok=True)
+            stem = Path(target).stem if delivered else "snip"
+            raw = sc.blob_dir / f"{stem}.{preset}.snip.json"
+            raw.write_text(json.dumps(res["response"], ensure_ascii=False))
+            lj, acct = response_to_lines(res["response"])
+            lpath = sc.blob_dir / f"{stem}.{preset}.lines.json"
+            lpath.write_text(json.dumps(lj, ensure_ascii=False, indent=1))
+            out.append(f"  response → {raw.name}; lines.json → {lpath.name} "
+                       f"({acct['written']} lines, {acct['maths']} maths)")
         sc.set_evidence("snip_special", {"image": target, "crop": str(delivered) if delivered else None,
                                          "latex": latex, "text": text, "confidence": conf})
         sc.save()
@@ -13383,7 +13438,8 @@ def cmd_snip(pdf: Path, limit: int | None = None, force: bool = False,
     from .net import NetworkBlocked
     for e in todo:
         try:
-            res = snip_result(e.props["cdn_url"])
+            res = (snip_result(e.props["cdn_url"], preset=preset) if preset
+                   else snip_result(e.props["cdn_url"]))
         except NetworkBlocked as nb:  # blocked host: abort, don't hammer N crops
             return str(nb)
         except Exception:  # noqa: BLE001 — one bad crop shouldn't abort the batch
