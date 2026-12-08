@@ -87,10 +87,10 @@ def test_the_lines_json_is_moved_and_logs_its_frame():
     out, f = sf.to_tiff_frame(lj, moved)
     p = out["pages"][0]
     assert (p["page_width"], p["page_height"]) == (W + 60, H + 60)
-    assert out["frame"]["how"] and "tried" in out["frame"]
+    assert p["snip"]["frame"]["how"] and "tried" in p["snip"]["frame"]
     first = p["lines"][0]["region"]
     assert abs(first["top_left_x"] - (96 + 25)) <= 4 and abs(first["top_left_y"] - (90 + 40)) <= 4
-    assert all(l["ink_inside"] >= 0.9 for l in p["lines"])
+    assert all(l["snip"]["ink_inside"] >= 0.9 for l in p["lines"])
     assert lj["pages"][0]["lines"][0]["region"]["top_left_x"] == 96      # the input is not changed
 
 

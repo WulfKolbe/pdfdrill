@@ -203,7 +203,8 @@ def fit_frame(lines_json: dict, ink) -> dict:
 
 
 def to_tiff_frame(lines_json: dict, ink, frame: Optional[dict] = None) -> tuple[dict, dict]:
-    """a copy of the lines.json with every box and contour in the TIFF's pixel frame, and the frame used"""
+    """a copy of the lines.json with every box and contour in the TIFF's pixel frame, and the frame used; the frame
+    goes under the page's "snip" key, each box's ink share under its line's (T-0188: the PDF route's shape)"""
     frame = frame or fit_frame(lines_json, ink)
     out = copy.deepcopy(lines_json)
     H, W = ink.shape
@@ -217,6 +218,6 @@ def to_tiff_frame(lines_json: dict, ink, frame: Optional[dict] = None) -> tuple[
             x0, y0, x1, y1 = _box(l["region"], f)
             l["region"] = {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}
             v = ink_inside(ink, l["region"], {"sx": 1, "sy": 1, "dx": 0, "dy": 0})
-            l["ink_inside"] = None if v is None else round(v, 3)
-    out["frame"] = {k: v for k, v in frame.items()}
+            l.setdefault("snip", {})["ink_inside"] = None if v is None else round(v, 3)
+    page.setdefault("snip", {})["frame"] = {k: v for k, v in frame.items()}
     return out, frame

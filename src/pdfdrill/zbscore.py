@@ -140,7 +140,7 @@ def printed_text(lines: list[dict], hyphens: str = "printed") -> str:
     s = ""
     for l in lines:
         t = (l.get("text") or "").strip("\n")
-        if hyphens == "joined" and l.get("after_hyphen") and s.endswith("-"):
+        if hyphens == "joined" and (l.get("snip") or {}).get("after_hyphen") and s.endswith("-"):
             s = s[:-1] + t.lstrip()
         else:
             s += "\n" + t
@@ -166,8 +166,8 @@ def score(tiff, response: dict, reading_path, page: Optional[str] = None,
     mp = lj["pages"][0]["lines"]
     rd = read_reading(reading_path, reading_page)
 
-    text_lines = [l for l in mp if not _is_maths(l)]
-    maths_lines = sum(1 for l in mp if _is_maths(l) or l.get("latex"))
+    text_lines = [l for l in mp if not _is_maths(l) and l["text"]]   # unread lines carry ""
+    maths_lines = sum(1 for l in mp if _is_maths(l) or (l.get("snip") or {}).get("latex"))
     truth = words(printed_text(text_lines, hyphens))
 
     per_line, unmatched = [], None
@@ -197,7 +197,7 @@ def score(tiff, response: dict, reading_path, page: Optional[str] = None,
         got = reading_words(kept)
         unmatched = 0
         for i, l in enumerate(mp):
-            if _is_maths(l):
+            if _is_maths(l) or not l["text"]:
                 continue
             tw = words(l["text"])
             gw = reading_words(owner.get(i, []))

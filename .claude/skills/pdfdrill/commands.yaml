@@ -1564,22 +1564,17 @@ commands:
   - name: read
     type: str
     flag: --read
-    help: 'offline: a saved /v3/text response with line_data → lines.json (no PDF, no
-      call)'
+    help: 'offline: a saved /v3/text response with line_data; repeat it for a document''s pages
+      in order → ONE lines.json in the PDF route''s MathPix shape (no PDF, no call)'
   - name: out
     type: str
     flag: --out
     help: where --read writes the lines.json (default <stem>.lines.json in the current
       directory)
-  - name: for
-    type: str
-    flag: --for
-    help: 'with --read/--tif repeated in pairs (one per page, in the PDF''s order): gd3 writes the one
-      lines.json gd3-learn takes (text lines only, regions in TIFF pixels)'
   - name: tif
     type: str
     flag: --tif
-    help: with --read, the page's scan; the boxes go into its pixel frame (identity
+    help: with --read (one per --read, same order), the page's scan; the boxes go into its pixel frame (identity
       when the sizes agree, else scale and offset fitted to the ink), each box checked
       against its line's ink, the frame logged
   typed: true

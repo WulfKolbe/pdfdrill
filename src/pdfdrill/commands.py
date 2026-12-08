@@ -13298,110 +13298,79 @@ def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
               f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}; reading as it is")
 
 
-def cmd_snip_read_gd3(pairs: list, out: str | None = None) -> str:
-    """Offline: MathPix /v3/text responses and their scans → the reading gd3-learn takes (GLYPHDRILL3 T-0157).
+def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
+    """Offline: saved MathPix /v3/text responses with line_data → ONE lines.json in the PDF route's shape (T-0188).
 
-    One lines.json for a PDF made of the scans in `pairs` order: page n is the n-th pair. Each page is
-    {"page", "page_width", "page_height", "dpi", "lines"}, sizes in the TIFF's pixels, boxes in the TIFF's frame
-    (snip_frame). Only type "text" lines go in, as {"type", "text", "region"}, in reading order, MathPix's text
-    with inline \\( .. \\) as written and hyphens as printed: a display, an equation number or a line MathPix
-    could not read is no label. Written to `out`, else gd3.mathpix.lines.json in the current directory.
+    `responses` are a document's pages in order (one path is one page): page n of the file is the n-th response,
+    as page n of a PDF. The shape is /v3/pdf's lines.json, field for field (mathpix_snip.response_to_lines says
+    where each field comes from); what /v3/text gives beyond it is under each line's and page's "snip" key.
+    Written to `out`, else `<first stem>.lines.json` in the current directory (never beside the responses: a
+    dataset folder is read, not written). Every line_data entry is accounted for.
+
+    `tifs` (one per response, same order): the page's scan as another archive keeps it. The boxes are put into
+    its pixel frame (snip_frame: the identity when the sizes agree, else a scale and offset fitted to the ink),
+    each box is checked against its line's ink, and the frame used is written under the page's "snip" key and
+    reported (T-0186).
     """
     from .mathpix_snip import response_to_lines
-    from . import snip_frame
-    pages, report, bad = [], [], []
-    for n, (js, tif) in enumerate(pairs, 1):
+    if isinstance(responses, (str, Path)):
+        responses = [responses]
+    if isinstance(tifs, (str, Path)):
+        tifs = [tifs]
+    tifs = list(tifs or [])
+    if not responses:
+        return "snip --read takes one or more saved /v3/text responses"
+    if tifs and len(tifs) != len(responses):
+        return (f"{len(responses)} responses and {len(tifs)} scans: give one --tif per --read, "
+                f"in the same order, or none")
+    pages, report, bad, problems = [], [], [], []
+    for n, response in enumerate(responses, 1):
+        src = Path(response)
         try:
-            resp = json.loads(Path(js).read_text(encoding="utf-8"))
-            ink = snip_frame.tif_ink(tif)
+            resp = json.loads(src.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            return f"page {n}: cannot read {js} / {tif}: {e}"
+            return f"Cannot read {src}: {e}"
         if not isinstance(resp, dict) or "line_data" not in resp:
-            return f"page {n}: {Path(js).name} has no line_data"
-        lj, _a = response_to_lines(resp)
-        lj, frame = snip_frame.to_tiff_frame(lj, ink)
+            return (f"{src.name} has no line_data: not a /v3/text response made with "
+                    f"include_line_data (e.g. `pdfdrill snip --preset zbmath`).")
+        lj, a = response_to_lines(resp, page=n, name=src.name)
+        frame = None
+        if tifs:
+            from . import snip_frame
+            try:
+                ink = snip_frame.tif_ink(tifs[n - 1])
+            except (OSError, ValueError) as e:
+                return f"Cannot read the scan {tifs[n - 1]}: {e}"
+            lj, frame = snip_frame.to_tiff_frame(lj, ink)
         pg = lj["pages"][0]
-        lines = [{"type": "text", "text": l["text"], "region": l["region"]}
-                 for l in pg["lines"] if l["type"] == "text" and l.get("region") and l["text"].strip()]
-        skipped = len(pg["lines"]) - len(lines)
-        letters = sum(sum(c.isalpha() for c in l["text"]) for l in lines)
-        dpi = None
-        try:
-            from PIL import Image
-            with Image.open(tif) as im:
-                d = im.info.get("dpi")
-                dpi = round(float(d[0])) if d else None
-        except Exception:                        # the size is what gd3-learn uses; dpi only informs
-            dpi = None
-        pages.append({"page": n, "page_width": pg["page_width"], "page_height": pg["page_height"], "dpi": dpi,
-                      "lines": lines})
-        share = frame["passed"] / frame["measured"] if frame["measured"] else 0.0
-        if share < snip_frame.INSIDE + 0.05:
-            bad.append(n)
-        report.append(f"  page {n}: {Path(js).name} + {Path(tif).name}  {pg['page_width']}×{pg['page_height']} px"
-                      f"  frame {frame['how']} {frame['dx']:+d},{frame['dy']:+d} ({frame['passed']}/"
-                      f"{frame['measured']} boxes on their ink)  text lines {len(lines)}, letters {letters}, "
-                      f"left out {skipped}")
-    dst = Path(out) if out else Path.cwd() / "gd3.mathpix.lines.json"
-    dst.write_text(json.dumps({"source": "mathpix /v3/text line_data, TIFF frame (pdfdrill snip --for gd3)",
-                               "pages": pages}, ensure_ascii=False, indent=1), encoding="utf-8")
-    tl = sum(len(p["lines"]) for p in pages)
-    tc = sum(sum(c.isalpha() for c in l["text"]) for p in pages for l in p["lines"])
-    head = [f"{len(pages)} pages → {dst}", *report, f"  total: text lines {tl}, letters {tc}"]
+        pages.append(pg)
+        unread = ", ".join(f"{k} {c}" for k, c in sorted(a["unread"].items())) or "none"
+        if frame:
+            where = (f"{Path(tifs[n - 1]).name}'s pixel frame: {frame['how']}, scale {frame['sx']:.4f}×"
+                     f"{frame['sy']:.4f}, offset {frame['dx']:+d},{frame['dy']:+d} px; boxes holding "
+                     f"≥{snip_frame.INSIDE:.0%} of their line's ink {frame['passed']}/{frame['measured']}")
+            if frame["measured"] and frame["passed"] / frame["measured"] < 0.95:
+                bad.append(n)
+        else:
+            where = "the image's pixel frame"
+        report.append(f"  page {n}: {src.name}  {pg['page_width']}×{pg['page_height']} px (boxes in {where}); "
+                      f"line_data {a['line_data']}: lines {a['written']}, unread {unread}; "
+                      f"maths {a['maths']} of {a['maths_in_response']}")
+        if a["written"] != a["line_data"] or a["maths"] != a["maths_in_response"] or a["maths_unpaired"]:
+            problems.append(f"  NOT ACCOUNTED, page {n}: {a}")
+    dst = Path(out) if out else Path.cwd() / f"{Path(responses[0]).stem}.lines.json"
+    dst.write_text(json.dumps({"pages": pages}, ensure_ascii=False, indent=1), encoding="utf-8")
+    types: dict[str, int] = {}
+    for pg in pages:
+        for l in pg["lines"]:
+            types[l["type"]] = types.get(l["type"], 0) + 1
+    head = [f"{len(pages)} page{'s' if len(pages) != 1 else ''} → {dst}  (the PDF route's MathPix lines.json shape)",
+            *report,
+            "  lines by type: " + ", ".join(f"{k} {v}" for k, v in sorted(types.items(), key=lambda t: -t[1]))]
     if bad:
-        head.append(f"  CHECK: pages {', '.join(map(str, bad))} fit their scan below 95 % of boxes")
-    return "\n".join(head)
-
-
-def cmd_snip_read(response: str, out: str | None = None, tif: str | None = None) -> str:
-    """Offline: one saved MathPix /v3/text response with line_data → lines.json.
-
-    Written to `out`, else `<stem>.lines.json` in the current directory (never
-    beside the response: a dataset folder is read, not written). Boxes stay in
-    the image's pixel frame. Every line_data entry is accounted for: written, or
-    counted as dropped by type and MathPix's error id.
-
-    `tif`: the page's scan as another archive keeps it. The boxes are put into
-    its pixel frame (snip_frame: the identity when the sizes agree, else a scale
-    and offset fitted to the ink), each box is checked against its line's ink,
-    and the frame used is written into the lines.json and reported (T-0186).
-    """
-    from .mathpix_snip import response_to_lines
-    src = Path(response)
-    try:
-        resp = json.loads(src.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        return f"Cannot read {src}: {e}"
-    if not isinstance(resp, dict) or "line_data" not in resp:
-        return (f"{src.name} has no line_data: not a /v3/text response made with "
-                f"include_line_data (e.g. `pdfdrill snip --preset zbmath`).")
-    lj, a = response_to_lines(resp)
-    frame = None
-    if tif:
-        from . import snip_frame
-        try:
-            ink = snip_frame.tif_ink(tif)
-        except (OSError, ValueError) as e:
-            return f"Cannot read the scan {tif}: {e}"
-        lj, frame = snip_frame.to_tiff_frame(lj, ink)
-    dst = Path(out) if out else Path.cwd() / f"{src.stem}.lines.json"
-    dst.write_text(json.dumps(lj, ensure_ascii=False, indent=1), encoding="utf-8")
-    dropped = ", ".join(f"{k} {n}" for k, n in sorted(a["dropped"].items())) or "none"
-    if frame:
-        where = (f"{Path(tif).name}'s pixel frame: {frame['how']}, scale {frame['sx']:.4f}×"
-                 f"{frame['sy']:.4f}, offset {frame['dx']:+d},{frame['dy']:+d} px; boxes holding "
-                 f"≥{snip_frame.INSIDE:.0%} of their line's ink {frame['passed']}/{frame['measured']}")
-    else:
-        where = "the image's pixel frame"
-    lines = [f"{src.name} → {dst}",
-             f"  page {lj['pages'][0]['page_width']}×{lj['pages'][0]['page_height']} px "
-             f"(boxes in {where})",
-             f"  line_data {a['line_data']}: written {a['written']}, dropped {dropped}",
-             f"  maths {a['maths']} of the response's {a['maths_in_response']} latex entries"]
-    if a["written"] + sum(a["dropped"].values()) != a["line_data"] \
-            or a["maths"] != a["maths_in_response"] or a["maths_unpaired"]:
-        lines.append(f"  NOT ACCOUNTED: {a}")
-    return "\n".join(lines)
+        head.append(f"  CHECK: page{'s' if len(bad) > 1 else ''} {', '.join(map(str, bad))} fit their scan "
+                    f"below 95 % of boxes")
+    return "\n".join(head + problems)
 
 
 @_writes("snip")

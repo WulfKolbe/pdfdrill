@@ -203,58 +203,136 @@ def snip_result(image: str, **kwargs) -> dict:
 _MATH_OPEN = re.compile(r"\\\(|\\\[")
 
 
-def response_to_lines(resp: dict, page: int = 1) -> tuple[dict, dict]:
-    """One /v3/text response (one page image, `include_line_data`) as lines.json.
+#: the fields every line of the PDF route's MathPix lines.json carries (PDF -> /v3/pdf -> lines.json), in its order
+LINE_FIELDS = ("cnt", "region", "line", "column", "font_size", "is_printed", "is_handwritten", "id", "type",
+               "conversion_output", "text", "text_display", "confidence", "confidence_rate")
+#: the fields every page carries
+PAGE_FIELDS = ("image_id", "page", "page_width", "page_height", "languages_detected", "lines")
 
-    Each line keeps MathPix's contour `cnt` and gets the `region` box drawn round it,
-    both in the image's pixel frame (page_width/page_height = image_width/height).
-    `latex` lists the line's maths in reading order — the `data` entries of type
-    latex, one per \\( or \\[ in its text. A line_data entry with no text (MathPix
-    could not read it: `error_id`) is not written; it is counted by type and reason.
 
-    Returns (lines_json, account): account has written, dropped {type/error: n},
-    maths (latex entries written) and maths_in_response (the response's own latex
-    entries), so a caller can see that every entry is accounted for.
+def shape_problems(lj: dict) -> list[str]:
+    """What keeps a lines.json from the PDF route's MathPix shape (T-0188); [] when it has it. The one schema both
+    routes are held to: top level only "pages"; every page PAGE_FIELDS (image_id str, page int, sizes > 0,
+    languages_detected a list); every line LINE_FIELDS with the PDF route's types. confidence and
+    confidence_rate are a number, null, or (as the PDF route leaves them on a container) absent."""
+    out = []
+    num = (int, float)
+    if not isinstance(lj, dict) or set(lj) != {"pages"}:
+        return [f"top level must be exactly pages, is {sorted(lj) if isinstance(lj, dict) else type(lj).__name__}"]
+    for pg in lj["pages"]:
+        pn = pg.get("page")
+        for k in PAGE_FIELDS:
+            if k not in pg:
+                out.append(f"page {pn}: no {k}")
+        if not isinstance(pg.get("image_id"), str) or not isinstance(pn, int) \
+                or not isinstance(pg.get("languages_detected"), list) \
+                or not all(isinstance(pg.get(k), num) and pg[k] > 0 for k in ("page_width", "page_height")):
+            out.append(f"page {pn}: a page field has the wrong type")
+        for l in pg.get("lines") or []:
+            where = f"page {pn} line {l.get('line')}"
+            for k in LINE_FIELDS:
+                if k not in l and k not in ("confidence", "confidence_rate"):
+                    out.append(f"{where}: no {k}")
+            r = l.get("region")
+            checks = {
+                "cnt": isinstance(l.get("cnt"), list) and all(isinstance(p, list) and len(p) == 2 for p in l["cnt"]),
+                "region": isinstance(r, dict) and all(isinstance(r.get(k), num) for k in
+                                                      ("top_left_x", "top_left_y", "width", "height")),
+                "line": isinstance(l.get("line"), int), "column": isinstance(l.get("column"), int),
+                "font_size": l.get("font_size") is None or isinstance(l.get("font_size"), num),
+                "is_printed": isinstance(l.get("is_printed"), bool),
+                "is_handwritten": isinstance(l.get("is_handwritten"), bool),
+                "id": isinstance(l.get("id"), str) and len(l["id"]) == 32,
+                "type": isinstance(l.get("type"), str),
+                "conversion_output": isinstance(l.get("conversion_output"), bool),
+                "text": isinstance(l.get("text"), str) and not l["text"].startswith("\n"),
+                "text_display": isinstance(l.get("text_display"), str),
+                "confidence": l.get("confidence") is None or isinstance(l.get("confidence"), num),
+                "confidence_rate": l.get("confidence_rate") is None or isinstance(l.get("confidence_rate"), num),
+            }
+            out += [f"{where}: {k} has the wrong type" for k, ok in checks.items() if not ok and k in l]
+    return out
+
+
+def response_to_lines(resp: dict, page: int = 1, name: str = "") -> tuple[dict, dict]:
+    """One /v3/text response (one page image, `include_line_data`) as the PDF route's MathPix lines.json (T-0188).
+
+    The file has the shape /v3/pdf's lines.json has (top level only "pages"; the fields LINE_FIELDS and
+    PAGE_FIELDS), so every reader of a MathPix lines.json reads it unchanged. Field by field:
+    - cnt, type, confidence, confidence_rate: the line_data entry's own;
+    - region: the box round cnt; page_width/page_height: image_width/image_height (the image's pixel frame);
+    - line: the entry's number on the page, from 1; id: 32 hex digits, md5 of (request_id, page, line), stable;
+    - text: the entry's text without its leading "\\n" (MathPix's paragraph mark; the PDF route's text never has one);
+    - conversion_output: the entry's `included` (it went into the converted text); text_display: the text as it
+      went there, the leading "\\n" kept, when included, else "" -- as the PDF route writes both;
+    - is_printed, is_handwritten: the response's page-wide values (the PDF route repeats them per line);
+    - column: 0, font_size: null -- /v3/text gives neither; 0 is the PDF route's single-column value and null its
+      value for a size it did not measure;
+    - image_id: "<request_id>-<page>", the PDF route's "<pdf_id>-<page>" form;
+    - languages_detected: [] as the PDF route writes it on every page; the response's alphabets go to "snip".
+    An entry MathPix could not read (no text, an error_id) is a line with text "" and conversion_output false, as
+    the PDF route keeps its unread lines; it is counted by type and reason.
+    What /v3/text gives beyond that is kept under the one key "snip", on the line ({latex: the line's maths in
+    reading order, after_hyphen, included, error_id}) and on the page ({response, request_id, version,
+    detected_alphabets}; snip_frame adds the frame and each line's ink_inside). Readers ignore an unknown key.
+
+    Returns (lines_json, account): line_data, written, unread {type/error: n}, maths (latex entries written) and
+    maths_in_response (the response's own latex entries), so a caller can see that every entry is accounted for.
     """
-    lines, dropped = [], {}
+    import hashlib
+    rid = resp.get("request_id") or ""
+    printed = bool(resp.get("is_printed", True))
+    hand = bool(resp.get("is_handwritten", False))
+    lines, unread = [], {}
     for n, ld in enumerate(resp.get("line_data") or [], 1):
         kind = ld.get("type", "")
-        if "text" not in ld:
+        raw = ld.get("text")
+        extra = {"latex": [d["value"] for d in ld.get("data") or [] if d.get("type") == "latex"],
+                 "after_hyphen": ld.get("after_hyphen"), "included": ld.get("included")}
+        if raw is None:
             key = f"{kind}/{ld.get('error_id', 'no_text')}"
-            dropped[key] = dropped.get(key, 0) + 1
-            continue
+            unread[key] = unread.get(key, 0) + 1
+            extra["error_id"] = ld.get("error_id")
+            raw = ""
         cnt = ld.get("cnt") or []
         xs, ys = [p[0] for p in cnt], [p[1] for p in cnt]
+        included = bool(ld.get("included")) and bool(raw)
         line = {
-            "id": f"p{page}l{n}",
-            "line": n,
-            "type": kind,
-            "text": ld["text"].strip("\n"),
             "cnt": cnt,
             "region": ({"top_left_x": min(xs), "top_left_y": min(ys),
                         "width": max(xs) - min(xs), "height": max(ys) - min(ys)} if cnt else None),
-            "latex": [d["value"] for d in ld.get("data") or [] if d.get("type") == "latex"],
+            "line": n,
+            "column": 0,
+            "font_size": None,
+            "is_printed": printed,
+            "is_handwritten": hand,
+            "id": hashlib.md5(f"{rid}:{page}:{n}".encode()).hexdigest(),
+            "type": kind,
+            "conversion_output": included,
+            "text": raw.lstrip("\n"),
+            "text_display": raw if included else "",
             "confidence": ld.get("confidence"),
             "confidence_rate": ld.get("confidence_rate"),
-            "after_hyphen": ld.get("after_hyphen"),
-            "included": ld.get("included"),
+            "snip": extra,
         }
         lines.append(line)
-    out = {
-        "source": "mathpix /v3/text line_data",
-        "request_id": resp.get("request_id"),
-        "version": resp.get("version"),
-        "detected_alphabets": [k for k, v in (resp.get("detected_alphabets") or {}).items() if v],
-        "pages": [{"page": page, "page_width": resp.get("image_width"),
-                   "page_height": resp.get("image_height"), "lines": lines}],
-    }
+    out = {"pages": [{
+        "image_id": f"{rid or 'snip'}-{page}",
+        "page": page,
+        "page_width": resp.get("image_width"),
+        "page_height": resp.get("image_height"),
+        "languages_detected": [],
+        "lines": lines,
+        "snip": {"response": name, "request_id": resp.get("request_id"), "version": resp.get("version"),
+                 "detected_alphabets": [k for k, v in (resp.get("detected_alphabets") or {}).items() if v]},
+    }]}
     account = {
         "line_data": len(resp.get("line_data") or []),
         "written": len(lines),
-        "dropped": dropped,
-        "maths": sum(len(l["latex"]) for l in lines),
+        "unread": unread,
+        "maths": sum(len(l["snip"]["latex"]) for l in lines),
         "maths_in_response": sum(1 for d in resp.get("data") or [] if d.get("type") == "latex"),
-        "maths_unpaired": sum(1 for l in lines if len(_MATH_OPEN.findall(l["text"])) != len(l["latex"])),
+        "maths_unpaired": sum(1 for l in lines if len(_MATH_OPEN.findall(l["text"])) != len(l["snip"]["latex"])),
     }
     return out, account
 

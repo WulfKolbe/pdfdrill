@@ -79,16 +79,16 @@ def test_every_line_data_entry_is_accounted_for():
     lj, a = mathpix_snip.response_to_lines(RESPONSE)
     page = lj["pages"][0]
     assert (page["page_width"], page["page_height"]) == (2424, 3504)
-    assert [l["type"] for l in page["lines"]] == ["text", "text", "math"]
-    assert a["dropped"] == {"equation_number/image_not_supported": 1}
-    assert a["written"] + sum(a["dropped"].values()) == a["line_data"] == 4
+    assert [l["type"] for l in page["lines"]] == ["text", "text", "math", "equation_number"]
+    assert a["unread"] == {"equation_number/image_not_supported": 1}
+    assert a["written"] == a["line_data"] == 4
     assert a["maths"] == a["maths_in_response"] == 2 and a["maths_unpaired"] == 0
     second = page["lines"][1]
-    assert second["latex"] == ["x"]
+    assert second["snip"]["latex"] == ["x"]
     # the box is the contour's, in the image's pixel frame
     assert second["region"] == {"top_left_x": 112, "top_left_y": 244, "width": 1971, "height": 81}
     assert page["lines"][0]["text"] == "zunächst gilt"
-    assert lj["detected_alphabets"] == ["en"]
+    assert page["snip"]["detected_alphabets"] == ["en"]
 
 
 def test_snip_read_writes_into_the_current_directory_not_beside_the_response(tmp_path, monkeypatch):
@@ -102,8 +102,8 @@ def test_snip_read_writes_into_the_current_directory_not_beside_the_response(tmp
     out = cmd_snip_read(str(data / "00000001.json"))
     assert sorted(p.name for p in data.iterdir()) == ["00000001.json"]
     written = json.loads((run / "00000001.lines.json").read_text())
-    assert len(written["pages"][0]["lines"]) == 3
-    assert "written 3, dropped equation_number/image_not_supported 1" in out
+    assert len(written["pages"][0]["lines"]) == 4
+    assert "lines 4, unread equation_number/image_not_supported 1" in out
     assert "NOT ACCOUNTED" not in out
     (data / "plain.json").write_text(json.dumps({"text": "x"}))
     assert "has no line_data" in cmd_snip_read(str(data / "plain.json"))
@@ -119,6 +119,6 @@ def test_the_gate_on_the_local_dataset_copy():
     for f in files:
         resp = json.loads(f.read_text())
         _lj, a = mathpix_snip.response_to_lines(resp)
-        assert a["written"] + sum(a["dropped"].values()) == a["line_data"], f.name
+        assert a["written"] == a["line_data"], f.name
         assert a["maths"] == a["maths_in_response"], f.name
         assert a["maths_unpaired"] == 0, f.name
