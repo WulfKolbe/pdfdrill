@@ -1571,6 +1571,11 @@ commands:
     flag: --out
     help: where --read writes the lines.json (default <stem>.lines.json in the current
       directory)
+  - name: for
+    type: str
+    flag: --for
+    help: 'with --read/--tif repeated in pairs (one per page, in the PDF''s order): gd3 writes the one
+      lines.json gd3-learn takes (text lines only, regions in TIFF pixels)'
   - name: tif
     type: str
     flag: --tif

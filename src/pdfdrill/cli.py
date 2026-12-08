@@ -1576,8 +1576,25 @@ def _do_snip(args):
     pdfdrill snip --read <response.json> [--tif <scan.tif>] [--out <lines.json>]
         offline: one saved /v3/text response (with line_data) → lines.json;
         --tif puts its boxes into that scan's pixel frame (fitted, checked by ink)
+    pdfdrill snip --read J1 --tif T1 [--read J2 --tif T2 ...] --for gd3 [--out F]
+        offline: gd3-learn's reading, one page per pair in that order (text lines only, TIFF pixels)
     --preset zbmath sends the zbMATH Open dataset's exact request (T-0184)."""
-    from .commands import cmd_snip, cmd_snip_read
+    from .commands import cmd_snip, cmd_snip_read, cmd_snip_read_gd3
+    if "--for" in args:
+        fmt, args = _opt(args, "--for")
+        out, args = _opt(args, "--out")
+        reads, tifs, rest = [], [], []
+        i = 0
+        while i < len(args):                      # --read/--tif repeat, in pairs, in page order
+            if args[i] in ("--read", "--tif") and i + 1 < len(args):
+                (reads if args[i] == "--read" else tifs).append(args[i + 1]); i += 2
+            else:
+                rest.append(args[i]); i += 1
+        if fmt != "gd3":
+            return f"--for {fmt}: only gd3 is known"
+        if not reads or len(reads) != len(tifs):
+            return "--for gd3 takes --read JSON --tif TIFF pairs, one pair per page, in the PDF's page order"
+        return cmd_snip_read_gd3(list(zip(reads, tifs)), out=out)
     read, args = _opt(args, "--read")
     if read:
         out, args = _opt(args, "--out")

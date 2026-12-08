@@ -13298,6 +13298,61 @@ def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
               f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}; reading as it is")
 
 
+def cmd_snip_read_gd3(pairs: list, out: str | None = None) -> str:
+    """Offline: MathPix /v3/text responses and their scans → the reading gd3-learn takes (GLYPHDRILL3 T-0157).
+
+    One lines.json for a PDF made of the scans in `pairs` order: page n is the n-th pair. Each page is
+    {"page", "page_width", "page_height", "dpi", "lines"}, sizes in the TIFF's pixels, boxes in the TIFF's frame
+    (snip_frame). Only type "text" lines go in, as {"type", "text", "region"}, in reading order, MathPix's text
+    with inline \\( .. \\) as written and hyphens as printed: a display, an equation number or a line MathPix
+    could not read is no label. Written to `out`, else gd3.mathpix.lines.json in the current directory.
+    """
+    from .mathpix_snip import response_to_lines
+    from . import snip_frame
+    pages, report, bad = [], [], []
+    for n, (js, tif) in enumerate(pairs, 1):
+        try:
+            resp = json.loads(Path(js).read_text(encoding="utf-8"))
+            ink = snip_frame.tif_ink(tif)
+        except (OSError, ValueError) as e:
+            return f"page {n}: cannot read {js} / {tif}: {e}"
+        if not isinstance(resp, dict) or "line_data" not in resp:
+            return f"page {n}: {Path(js).name} has no line_data"
+        lj, _a = response_to_lines(resp)
+        lj, frame = snip_frame.to_tiff_frame(lj, ink)
+        pg = lj["pages"][0]
+        lines = [{"type": "text", "text": l["text"], "region": l["region"]}
+                 for l in pg["lines"] if l["type"] == "text" and l.get("region") and l["text"].strip()]
+        skipped = len(pg["lines"]) - len(lines)
+        letters = sum(sum(c.isalpha() for c in l["text"]) for l in lines)
+        dpi = None
+        try:
+            from PIL import Image
+            with Image.open(tif) as im:
+                d = im.info.get("dpi")
+                dpi = round(float(d[0])) if d else None
+        except Exception:                        # the size is what gd3-learn uses; dpi only informs
+            dpi = None
+        pages.append({"page": n, "page_width": pg["page_width"], "page_height": pg["page_height"], "dpi": dpi,
+                      "lines": lines})
+        share = frame["passed"] / frame["measured"] if frame["measured"] else 0.0
+        if share < snip_frame.INSIDE + 0.05:
+            bad.append(n)
+        report.append(f"  page {n}: {Path(js).name} + {Path(tif).name}  {pg['page_width']}×{pg['page_height']} px"
+                      f"  frame {frame['how']} {frame['dx']:+d},{frame['dy']:+d} ({frame['passed']}/"
+                      f"{frame['measured']} boxes on their ink)  text lines {len(lines)}, letters {letters}, "
+                      f"left out {skipped}")
+    dst = Path(out) if out else Path.cwd() / "gd3.mathpix.lines.json"
+    dst.write_text(json.dumps({"source": "mathpix /v3/text line_data, TIFF frame (pdfdrill snip --for gd3)",
+                               "pages": pages}, ensure_ascii=False, indent=1), encoding="utf-8")
+    tl = sum(len(p["lines"]) for p in pages)
+    tc = sum(sum(c.isalpha() for c in l["text"]) for p in pages for l in p["lines"])
+    head = [f"{len(pages)} pages → {dst}", *report, f"  total: text lines {tl}, letters {tc}"]
+    if bad:
+        head.append(f"  CHECK: pages {', '.join(map(str, bad))} fit their scan below 95 % of boxes")
+    return "\n".join(head)
+
+
 def cmd_snip_read(response: str, out: str | None = None, tif: str | None = None) -> str:
     """Offline: one saved MathPix /v3/text response with line_data → lines.json.
 
