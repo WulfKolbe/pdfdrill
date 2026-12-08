@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 from . import refine as rf
+from . import private
 
 LIB_DEFAULT = Path.home() / "pdfdrill-library"
 MAX_MODEL_BYTES = 300 * 1024 * 1024
@@ -94,7 +95,7 @@ def collect(lib: Path | None = None) -> list:
     """Every accepted correction in the corpus."""
     lib = Path(lib or LIB_DEFAULT)
     out = []
-    for d in sorted(p for p in lib.iterdir() if p.is_dir()):
+    for d in private.library_dirs(lib):
         out.extend(pairs_in(d))
     return out
 

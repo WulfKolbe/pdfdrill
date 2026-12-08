@@ -1,6 +1,9 @@
 import sys,json,pathlib,re,collections
 sys.path.insert(0,'/home/wkolbe/MX/PDFDRILL/src')
 from pdfdrill import report_tex as rt
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 LIB=pathlib.Path.home()/"pdfdrill-library"
 SP=pathlib.Path("/tmp/claude-1000/-home-wkolbe-MX-PDFDRILL/ae99387a-8fcf-4b96-b9d9-5dc00cc6f8da/scratchpad")
 
@@ -23,7 +26,7 @@ ref_ns=0                          # REFUSED rows with a non-standard one
 pass_ns=0                         # rows that PASS with a non-standard one
 byd=collections.Counter(); bysym_ref=collections.Counter()
 bysym_pass=collections.Counter(); examples=[]
-for d in sorted(LIB.iterdir()):
+for d in private.library_dirs(LIB):
     if not d.is_dir(): continue
     tids=list(d.glob("*.tiddlers.json"))
     if not tids: continue

@@ -21,6 +21,9 @@ import pathlib
 import subprocess
 import sys
 import time
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LIB = pathlib.Path(os.environ.get("PDFDRILL_LIBRARY", pathlib.Path.home() / "pdfdrill-library"))
@@ -51,7 +54,7 @@ SITE_ALIAS = {
 def population():
     """Documents with a docmodel; the site's own first, then the rest."""
     docs = {}
-    for d in sorted(LIB.iterdir()):
+    for d in private.library_dirs(LIB):
         if not d.is_dir() or d.name == "reports":
             continue
         try:

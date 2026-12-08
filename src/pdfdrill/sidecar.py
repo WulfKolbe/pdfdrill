@@ -15,6 +15,16 @@ import json
 import time
 from pathlib import Path
 from typing import Any, Optional
+# the private-documents guard. sidecar.py is also loaded straight from its file, outside the
+# package (scandrill/tools.py: "we depend on neither pdfdrill's __init__ nor its deps"), so the
+# guard comes from the file beside it then; private.py is stdlib-only as well.
+try:
+    from . import private
+except ImportError:
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("pdfdrill_private", Path(__file__).with_name("private.py"))
+    private = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(private)
 
 
 VERSION = "0.4.0"
@@ -70,7 +80,7 @@ def iter_documents(root: "str | Path", *, recursive: bool = True):
         return
     dirs = [root]
     if recursive:
-        dirs += [d for d in sorted(root.iterdir()) if d.is_dir()]
+        dirs += private.library_dirs(root)
     for d in dirs:
         for pdf in sorted(d.glob("*.pdf")):
             if _is_derived_pdf(pdf):

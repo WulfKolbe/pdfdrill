@@ -26,6 +26,7 @@ from .doclock import writer as _writes, ensure_doc_folder as _ensure_doc_folder
 from .sidecar import Sidecar
 from .model_io import load_model, save_model
 from . import prompts
+from . import private
 
 
 # ---------------------------------------------------------------------------
@@ -24509,7 +24510,7 @@ def cmd_conformance(pdf: Path | None = None, *, library: Path | None = None,
 
     targets = []
     if all_docs or pdf is None:
-        for folder in sorted(p for p in library.iterdir() if p.is_dir()):
+        for folder in private.library_dirs(library):
             cand = folder / f"{folder.name}.pdf"
             if cand.exists() and _mc.reference_for(cand):
                 targets.append(cand)

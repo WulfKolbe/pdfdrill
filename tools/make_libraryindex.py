@@ -17,6 +17,9 @@ import re
 import sys
 import time
 from pathlib import Path
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 MAX_MODEL_MB = 150
 ABSTRACT_CAP = 2000
@@ -204,7 +207,7 @@ def main() -> None:
     add_limit(ap)                                # 032: required, 0 = all
     args = ap.parse_args()
     root = Path(args.root).expanduser().resolve()
-    folders = apply_limit(sorted(p for p in root.iterdir() if p.is_dir()),
+    folders = apply_limit(private.library_dirs(root),
                           args.limit)
     # page counts are cheap here (sidecar/lines.json), and the whole library
     # is 3,363 folders — the operator should see that number before it starts

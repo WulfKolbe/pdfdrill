@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from . import private
 
 
 def _reassemble_spaced_path(rest: list) -> list:
@@ -287,7 +288,7 @@ def _not_found_message(arg: str, resolved: Path) -> str:
         # "Zwiebln" contains nothing of "Zwiebeln". difflib answers both.
         import difflib
         stem = Path(arg).stem
-        names = [d.name for d in root.iterdir() if d.is_dir()]
+        names = [d.name for d in private.library_dirs(root)]
         near = difflib.get_close_matches(stem, names, n=3, cutoff=0.7)
         low = stem.lower()
         near += [n for n in names

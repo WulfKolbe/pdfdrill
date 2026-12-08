@@ -10,6 +10,9 @@ confidence, because a Formula tiddler carries none of its own.
 import sys, json, re, pathlib, collections
 sys.path.insert(0, "/home/wkolbe/MX/PDFDRILL/src")
 from pdfdrill import taskout
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 LIB = pathlib.Path.home() / "pdfdrill-library"
 # $...$ and \( ... \), non-greedy, skipping escaped \$
@@ -24,7 +27,7 @@ lines_total = 0
 by_hosttype = collections.Counter()
 per_doc = []
 
-for d in sorted(LIB.iterdir()):
+for d in private.library_dirs(LIB):
     if not d.is_dir():
         continue
     lj = list(d.glob("*.lines.json"))

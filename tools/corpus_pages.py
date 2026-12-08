@@ -34,6 +34,9 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "src"))
@@ -153,7 +156,7 @@ def plan_library(root: Path, *, per_doc: int = 3, limit: int | None = None,
     """What still has to be rendered, document by document. Nothing is written."""
     plan: list[DocPlan] = []
     skipped: list[tuple[str, str]] = []
-    for doc in sorted(p for p in Path(root).iterdir() if p.is_dir()):
+    for doc in private.library_dirs(root):
         pdfs = sorted(doc.glob("*.pdf"))
         if not pdfs:
             skipped.append((doc.name, "no pdf"))
@@ -231,7 +234,7 @@ def corpus_stats(root: Path) -> dict:
     """The corpus as it stands. `pages` counts IMAGES, not directory entries."""
     docs = with_pages = pages = 0
     per_doc: list[int] = []
-    for doc in sorted(p for p in Path(root).iterdir() if p.is_dir()):
+    for doc in private.library_dirs(root):
         if not (doc / "model.docmodel.json").exists():
             continue
         docs += 1

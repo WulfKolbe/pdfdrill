@@ -26,6 +26,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pdfdrill import report_tex as rt          # noqa: E402
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 ARXIV = re.compile(r"^(\d{4}\.\d{4,5}(v\d+)?|[a-z-]+(\.[A-Z]{2})?_?\d{7})$")
 TYPED = re.compile(r"_(EQ|FOX?|TAB)\d")
@@ -110,7 +113,7 @@ def bed_for(d: Path):
 if __name__ == "__main__":
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "pdfdrill-library"
     bed, n, seen = [], 0, 0
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+    for d in private.library_dirs(root):
         if not ARXIV.match(d.name):
             continue
         n += 1

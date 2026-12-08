@@ -22,6 +22,9 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 DOCCLASS = re.compile(r"\\documentclass\s*(\[[^\]]*\])?\s*\{([^}]+)\}")
 USEPKG = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}")
@@ -134,7 +137,7 @@ MANGLED: list = []
 if __name__ == "__main__":
     lib = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "pdfdrill-library"
     out, n = {}, 0
-    for d in sorted(p for p in lib.iterdir() if p.is_dir()):
+    for d in private.library_dirs(lib):
         pdfs = [p for p in d.glob("*.pdf") if not p.name.startswith("report")]
         if not pdfs:
             continue

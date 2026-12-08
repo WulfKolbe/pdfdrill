@@ -13,6 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pdfdrill import refine as rf          # noqa: E402
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 MAXB = 300 * 1024 * 1024
 
@@ -36,7 +39,7 @@ if __name__ == "__main__":
     tally = collections.Counter()
     bad = []
     docs = 0
-    for d in sorted(p for p in lib.iterdir() if p.is_dir()):
+    for d in private.library_dirs(lib):
         f = d / "model.docmodel.json"
         if not f.is_file() or f.stat().st_size > MAXB:
             continue

@@ -21,6 +21,9 @@ sys.path.insert(0, str(pathlib.Path.home() / "inkdrill"))
 from pdfdrill import refine as rf                              # noqa: E402
 from recover_prompt import SYSTEM, PROMPT, wrap                # noqa: E402
 from datikz_recover392 import compare, render                  # noqa: E402
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 LIB = pathlib.Path.home() / "pdfdrill-library"
 
@@ -34,7 +37,7 @@ def sample(n, seed, min_kb):
     not on whoever has the most figures.
     """
     rng = random.Random(seed)
-    zips = sorted(LIB.glob("*/*.tex.zip"))
+    zips = private.library_glob(LIB, "*.tex.zip")
     rng.shuffle(zips)
     out = []
     for z in zips:

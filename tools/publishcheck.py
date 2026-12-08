@@ -65,6 +65,9 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 from pdfdrill.reports import gate  # noqa: E402 — path set up above
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 SITE_URL = "https://github.com/PDFDRILL/PDFDRILL.github.io.git"
 
@@ -159,7 +162,7 @@ def resolve_folders(library: pathlib.Path, slugs) -> tuple[dict, list]:
     """
     by_slug = {}
     try:
-        folders = [d for d in library.iterdir() if d.is_dir()]
+        folders = private.library_dirs(library)
     except OSError:
         folders = []
     for d in folders:

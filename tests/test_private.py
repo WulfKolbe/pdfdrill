@@ -1,0 +1,113 @@
+"""pdfdrill.private: the owner's private documents are dropped by folder name before anything inside them is
+opened (drillgroup fe33ddee; inkdrill's private.py and tests/test_private.py are the model)."""
+import ast
+import builtins
+import hashlib
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from pdfdrill import private  # noqa: E402
+
+#: a private document whose folder name is known only by its id: the tests name a stand-in folder and give it that role
+INVOICE = "Rechnung 2026-07 Kunde (privat) – Scan"
+
+
+class PrivateIds(unittest.TestCase):
+    def test_the_list_is_drillgroups(self):
+        self.assertEqual(private.PRIVATE_DOCS,
+                         {"lib:9027b2a8b957", "scan-20260723-1130", "scan_20260530_213608"})
+
+    def test_doc_id_is_of_the_name(self):
+        self.assertEqual(private.doc_id("2004.05631v1"), "2004.05631v1")
+        self.assertEqual(private.doc_id("arxiv.2002.06055"), "arxiv.2002.06055")
+        long = "Infineon-motorcontrol_handbook-v01"
+        self.assertEqual(private.doc_id(long), "lib:" + hashlib.sha256(long.encode()).hexdigest()[:12])
+
+    def test_private_by_name(self):
+        for n in ("scan-20260723-1130", "scan_20260530_213608", "lib_9027b2a8b957-p0003", "lib:9027b2a8b957"):
+            self.assertTrue(private.is_private(n), n)
+        for n in ("arxiv.2002.06055", "scan-20260723-1131", "lib_9027b2a8b958-p0003", "2004.05631v1"):
+            self.assertFalse(private.is_private(n), n)
+
+
+class NeverOpened(unittest.TestCase):
+    """a library with a private folder in it: the walk lists the library and never lists, stats or opens the
+    private folder or anything under it"""
+
+    def test_the_private_folder_is_never_opened(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as lib:
+            for n in (INVOICE, "arxiv.2002.06055", "2004.05631v1"):
+                os.makedirs(os.path.join(lib, n))
+                with open(os.path.join(lib, n, n + ".lines.json"), "w") as fh:
+                    fh.write("{}")
+            bad = os.path.join(lib, INVOICE)
+            touched = []
+
+            def guard(real):
+                def f(p, *a, **k):
+                    if os.fspath(p).startswith(bad):
+                        touched.append((real.__name__, os.fspath(p)))
+                    return real(p, *a, **k)
+                return f
+            with mock.patch.object(private, "PRIVATE_DOCS", private.PRIVATE_DOCS | {private.doc_id(INVOICE)}), \
+                    mock.patch.object(builtins, "open", guard(builtins.open)), \
+                    mock.patch.object(os, "stat", guard(os.stat)), \
+                    mock.patch.object(os, "scandir", guard(os.scandir)), \
+                    mock.patch.object(os, "listdir", guard(os.listdir)):
+                names = private.library_names(lib)
+                dirs = private.library_dirs(lib)
+                files = private.library_glob(lib, "*.lines.json")
+            self.assertEqual(names, ["2004.05631v1", "arxiv.2002.06055"])
+            self.assertEqual([d.name for d in dirs], names)
+            self.assertEqual([f.parent.name for f in files], names)
+            self.assertEqual(touched, [])
+            # the other side: without the stand-in on the list, the same walk does reach it
+            self.assertIn(INVOICE, [d.name for d in private.library_dirs(lib)])
+
+
+class EveryLibraryWalkIsFiltered(unittest.TestCase):
+    """a module, tool or test that names the library and walks a root does it through `private`"""
+
+    WALK = re.compile(r"\.iterdir\(\)|os\.listdir\(|\.glob\(\s*[\"']\*/|os\.walk\(|os\.scandir\(|\.rglob\(")
+    LIBRARY = re.compile(r"pdfdrill-library|library_root\(|LIB_DEFAULT|--library|PDFDRILL_LIBRARY")
+    #: walks inside ONE document's folder, the run's own output, a work tree, a dataset or a temporary directory:
+    #: never over the library (each read by hand, 2026-12-08)
+    INSIDE = {"src/pdfdrill/sources.py", "src/pdfreader/inspectserver.py", "src/pdfreader/out/corpusrun.py",
+              "src/streamreader/twinbench.py", "tests/test_a_move_the_user_did_not_ask_for.py",
+              "tests/test_an_install_outside_the_owners_tree.py", "tests/test_report_tex.py",
+              "tools/annot337.py", "tools/annot337b.py", "tools/annot337c.py", "tools/cellroute407.py",
+              "tools/datikz_report369.py", "tools/goldcd.py"}
+
+    def test_walkers_import_private(self):
+        missing = []
+        files = (list((ROOT / "src").rglob("*.py")) + list((ROOT / "tools").rglob("*.py"))
+                 + list((ROOT / "tests").glob("*.py")))
+        for p in sorted(files):
+            rel = p.relative_to(ROOT).as_posix()
+            if rel in self.INSIDE or rel in ("tests/test_private.py", "src/pdfdrill/private.py"):
+                continue
+            src = p.read_text(errors="replace")
+            if self.LIBRARY.search(src) and self.WALK.search(src):
+                tree = ast.parse(src)
+                imported = any(
+                    (isinstance(n, ast.ImportFrom) and any(a.name == "private" for a in n.names)
+                     and (n.module in ("pdfdrill", None) or n.level == 1))
+                    for n in ast.walk(tree))
+                if not imported:
+                    missing.append(rel)
+        self.assertEqual(missing, [])
+
+    def test_the_guard_can_fail(self):
+        src = 'L = "~/pdfdrill-library"\nfor d in L.iterdir(): pass\n'
+        self.assertTrue(self.LIBRARY.search(src) and self.WALK.search(src))
+
+
+if __name__ == "__main__":
+    unittest.main()

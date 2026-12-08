@@ -33,6 +33,9 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 #: \command | {…} braces | any single character (CJK included)
 TOKEN = re.compile(r"\\[a-zA-Z]+|\\.|[{}]|\s+|.", re.S)
@@ -190,7 +193,7 @@ def scan(tiddlers_path: Path) -> list:
 if __name__ == "__main__":
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "pdfdrill-library"
     allhits, ndocs, nscanned = [], 0, 0
-    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+    for d in private.library_dirs(root):
         tp = list(d.glob("*.tiddlers.json"))
         if not tp:
             continue

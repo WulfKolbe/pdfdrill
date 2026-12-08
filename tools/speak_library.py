@@ -22,6 +22,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+import pathlib as _pd_pl, sys as _pd_sys                            # the private-documents guard
+_pd_sys.path.insert(0, str(_pd_pl.Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill import private                                      # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PDFDRILL_NO_PREFLIGHT": "1"}
@@ -79,7 +82,7 @@ def main() -> int:
                          "change), not only the ones still missing")
     a = ap.parse_args()
 
-    models = sorted(Path(a.lib).rglob("model.docmodel.json"))
+    models = sorted(p for d in private.library_dirs(a.lib) for p in d.rglob("model.docmodel.json"))
     work = []
     for m in models:
         total, spoken = math_state(m)
