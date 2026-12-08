@@ -4,8 +4,12 @@ A reading is a lines.json (with line boxes) or plain text, from any reader (gd3,
 MathPix /v3/text response with line_data (mathpix_snip.response_to_lines), its boxes put into the TIFF's pixel frame
 (snip_frame). pdfdrill runs no OCR engine: the reading is made elsewhere and only read here.
 
-Words, exactly as glyphdrill4's T-0183 gate counts them (g1lib.py words/acc), so the two cannot disagree:
-- from the text remove \\( .. \\), \\[ .. \\], $ .. $ (non-greedy, across lines), then every \\command;
+Words, as glyphdrill4's T-0183 gate counts them (g1lib.py words/acc):
+- from the TRUTH remove \\( .. \\), \\[ .. \\], $ .. $ (non-greedy, across lines), then every \\command;
+- never from the READING, which is taken as it is: a reader's "$" is a misread "§", "8" or "S" (57 of
+  glyphdrill4's 483 Tesseract files have one), and stripping "$ .. $" from it deleted everything between two of
+  them (006/00000200 read 0.3830 where the reading scores 0.94). A reading's own LaTeX adds words such as "frac":
+  inserted words, which cost CER and not word accuracy (truth words found);
 - a word is a run of 2 or more letters ([^\\W\\d_]{2,}), lowercased;
 - word accuracy = matched words / truth words, matched = the sizes of difflib's matching blocks (autojunk off).
 CER: the edit distance between the two texts reduced to their words joined by one space, over the truth's length.
@@ -31,11 +35,19 @@ _CMD = re.compile(r"\\[a-zA-Z]+")
 _WORD = re.compile(r"[^\W\d_]{2,}")
 
 
-def words(text: str) -> list[str]:
-    """glyphdrill4's g1lib.words: maths and commands out, runs of >= 2 letters, lowercased"""
-    t = _MATHS.sub(" ", text or "")
-    t = _CMD.sub(" ", t)
+def words(text: str, maths: bool = True) -> list[str]:
+    """glyphdrill4's g1lib.words: maths and commands out (`maths=False`: nothing removed), runs of >= 2 letters,
+    lowercased"""
+    t = text or ""
+    if maths:
+        t = _MATHS.sub(" ", t)
+        t = _CMD.sub(" ", t)
     return [w.lower() for w in _WORD.findall(t)]
+
+
+def reading_words(texts: list[str]) -> list[str]:
+    """a reading's words, the text taken as it is: nothing is stripped from a reading"""
+    return words("\n".join(texts), maths=False)
 
 
 def matched(truth: list[str], got: list[str]) -> int:
@@ -182,20 +194,20 @@ def score(tiff, response: dict, reading_path, page: Optional[str] = None,
                 owner.setdefault(home, []).append(rl["text"])
             if home is None or not _is_maths(mp[home]):
                 kept.append(rl["text"])
-        got = words("\n".join(kept))
+        got = reading_words(kept)
         unmatched = 0
         for i, l in enumerate(mp):
             if _is_maths(l):
                 continue
             tw = words(l["text"])
-            gw = words("\n".join(owner.get(i, [])))
+            gw = reading_words(owner.get(i, []))
             if i not in owner:
                 unmatched += 1
             per_line.append({"page": page, "line": l["id"], "words": len(tw),
                              "acc": accuracy(tw, gw) if tw else None, "cer": cer(tw, gw) if tw else None,
                              "matched": i in owner})
     else:
-        got = words(rd["text"])
+        got = reading_words([rd["text"]])
     row = {"page": page, "hyphens": hyphens, "words": len(truth), "acc": accuracy(truth, got), "cer": cer(truth, got),
            "maths_lines": maths_lines, "unmatched_lines": unmatched, "frame": frame}
     return row, per_line

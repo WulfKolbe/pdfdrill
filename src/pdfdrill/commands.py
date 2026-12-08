@@ -13295,7 +13295,7 @@ def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
     f = row["frame"]
     return (zbscore.tsv(row, per_line, with_lines=lines)
             + f"\n# frame {f['how']} scale {f['sx']:.4f} offset {f['dx']:+d},{f['dy']:+d}; "
-              f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}")
+              f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}; reading as it is")
 
 
 def cmd_snip_read(response: str, out: str | None = None, tif: str | None = None) -> str:

@@ -149,3 +149,22 @@ def test_page_picks_one_page_of_a_multi_page_reading(tmp_path):
     assert first["acc"] < 0.1 and second["acc"] == 1.0
     with pytest.raises(ValueError, match="no page 7"):
         zs.score(tif, resp, rd, page="p", reading_page=7)
+
+
+def test_stray_dollars_in_a_reading_cut_nothing(tmp_path):
+    """a reader's "$" is a misread character, not a formula: two of them on a page once deleted every word between
+    (glyphdrill4's 006/00000200, 0.3830 for a reading worth 0.94). The truth's maths is still stripped."""
+    tif, resp = _page(tmp_path)
+    lines = [t for i, t in enumerate(TEXT) if i != 4]
+    clean = tmp_path / "clean.txt"
+    clean.write_text("\n".join(lines))
+    stray = list(lines)
+    stray[0] = stray[0].replace("Beweis", "$ Beweis", 1)            # "§" read as "$" ...
+    stray[5] = stray[5].replace("Methode", "Methode $", 1)          # ... and again four lines further down
+    dirty = tmp_path / "dirty.txt"
+    dirty.write_text("\n".join(stray))
+    a, _ = zs.score(tif, resp, clean, page="p")
+    b, _ = zs.score(tif, resp, dirty, page="p")
+    # "$" is no letter, so the stray characters cost nothing here: the two readings score the same
+    assert b["acc"] == a["acc"] == 1.0 and b["cer"] == a["cer"]
+    assert b["words"] == a["words"] == len(_truth_words())
