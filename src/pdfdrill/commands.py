@@ -13407,7 +13407,38 @@ def _zbmath_build(pdf: Path, triples: list, vol: str) -> tuple[str, list[str]]:
     built = cmd_model(pdf)
     if not (pdf.parent / "model.docmodel.json").is_file():
         raise SnipReadFailed("the model was not built:\n" + built)
-    return said, [built]
+    return said, [built, _zbmath_inspect(pdf, d)]
+
+
+def _zbmath_inspect(pdf: Path, lines_json: dict) -> str:
+    """inspect in chunks of zbmath_doc.CHUNK pages (inspect --pages), at nice 10, and an index linking them with
+    each page's boxes-on-ink share; the sidecar's inspect_path is the index"""
+    import os
+    from . import zbmath_doc
+    try:
+        os.nice(10)                               # the owner works on this machine: inspect renders every page
+    except (OSError, AttributeError):
+        pass
+    n = len(lines_json["pages"])
+    stem = pdf.name[:-4]
+    whole = pdf.parent / f"{stem}.inspect.html"          # inspect names it after the bibkey, the stem here
+    parts, said = [], []
+    for a, b in zbmath_doc.chunks(n):
+        r = cmd_inspect(pdf, pages=f"{a}-{b}" if n > zbmath_doc.CHUNK else None)
+        if not whole.is_file():
+            raise SnipReadFailed(f"inspect wrote nothing for pages {a}-{b}:\n{r}")
+        name = zbmath_doc.chunk_name(stem, a, b) if n > zbmath_doc.CHUNK else whole.name
+        if name != whole.name:
+            whole.replace(pdf.parent / name)
+        parts.append((a, b, name))
+        said.append(f"  {name}: {r.split('.', 1)[0]}")
+    idx = pdf.parent / f"{stem}.index.html"
+    idx.write_text(zbmath_doc.index_html(stem, lines_json, parts), encoding="utf-8")
+    sc = Sidecar(pdf)
+    sc.set_evidence("inspect_path", idx.name)
+    sc.save()
+    return "\n".join([f"inspect: {len(parts)} page{'s' if len(parts) != 1 else ''} of at most "
+                       f"{zbmath_doc.CHUNK} pages, index {idx}", *said])
 
 
 def cmd_zbmath(vol: str, pages: str | None = None, out: str | None = None, data: str | None = None,
@@ -13449,7 +13480,7 @@ def cmd_zbmath(vol: str, pages: str | None = None, out: str | None = None, data:
             f"{triples[0][2]}..{triples[-1][2]}) → {pdf}",
             f"  reading: {zbmath_doc.PROVENANCE}; paired by {mapf}",
             *("  " + l for l in said.splitlines()[1:]), *(f"  skipped: {p}" for p in problems), "", *built,
-            f"Next: pdfdrill inspect {pdf}"]
+            f"Open: {pdf.parent / (stem + '.index.html')}"]
     return "\n".join(head)
 
 

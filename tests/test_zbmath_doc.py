@@ -62,6 +62,11 @@ def test_one_page_becomes_a_document_with_its_reading(tmp_path, monkeypatch):
     side = json.loads((folder / "zbmath-033-p12.drill.json").read_text())
     assert side["evidence"]["reading_provenance"]["bought_by_pdfdrill"] is False
     assert (folder / "model.docmodel.json").is_file()
+    # one page: one inspect page under inspect's own name, and the index linking it with the page's ink share
+    assert "pdfdrill-inspect/1 " in (folder / "zbmath-033-p12.inspect.html").read_text()
+    idx = (folder / "zbmath-033-p12.index.html").read_text()
+    assert "pages=1 chunks=1 below95=0" in idx and 'href="zbmath-033-p12.inspect.html"' in idx and "(100%)" in idx
+    assert side_after(folder)["evidence"]["inspect_path"] == "zbmath-033-p12.index.html"
     from pdfdrill.commands import _lines_source
     assert _lines_source(folder / "zbmath-033-p12.lines.json") == "mathpix-shaped"      # not a bought reading
     assert "cdn.mathpix.com" not in (folder / "model.docmodel.json").read_text()
@@ -71,6 +76,16 @@ def test_one_page_becomes_a_document_with_its_reading(tmp_path, monkeypatch):
     with pytest.raises(SnipReadFailed, match="not in the map"):
         cmd_zbmath("033", pages="4", out=str(tmp_path / "docs"), data=str(data), map_dir=str(maps))
     assert not (tmp_path / "docs" / "zbmath-033-p4").exists()
+
+
+def side_after(folder):
+    return json.loads((folder / (folder.name + ".drill.json")).read_text())
+
+
+def test_chunks_cover_every_page_once():
+    assert zd.chunks(1) == [(1, 1)] and zd.chunks(20) == [(1, 20)]
+    assert zd.chunks(431)[-1] == (421, 431) and sum(b - a + 1 for a, b in zd.chunks(431)) == 431
+    assert zd.chunk_name("zbmath-006", 21, 40) == "zbmath-006.inspect.p021-040.html"
 
 
 def test_a_missing_map_or_page_exits_non_zero(tmp_path):

@@ -1488,7 +1488,8 @@ commands:
   summary: 'A zbMATH Open OCR volume as a pdfdrill document: the GDZ TIFFs as a lossless PDF (G4 streams
     embedded as they are, 400 dpi page size) and their MathPix /v3/text JSONs (2024), paired by eqlists''
     map, as <stem>.lines.json in the PDF route''s MathPix shape with boxes in each TIFF''s frame; then
-    the model. inspect, status, report and the drill UI read it as any library document. The provenance
+    the model, and inspect in pages of at most 20 scans (at nice 10) with <stem>.index.html linking them and
+    each page''s boxes-on-ink share. status, report and the drill UI (`add <folder>`) read it as any library document. The provenance
     is marked (not a reading pdfdrill bought). Offline, no key; needs the scan extra (img2pdf, Pillow).'
   offline_ok: true
   positionals:
