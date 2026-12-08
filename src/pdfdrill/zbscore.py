@@ -87,14 +87,24 @@ def _is_maths(line: dict) -> bool:
     return line.get("type") == "math"
 
 
-def read_reading(path) -> dict:
-    """{"text": str, "lines": [{"text", "box": (x0, y0, x1, y1) in its own frame}] or None, "size": (w, h) or None}"""
+def read_reading(path, page: Optional[int] = None) -> dict:
+    """{"text": str, "lines": [{"text", "box": (x0, y0, x1, y1) in its own frame}] or None, "size": (w, h) or None}
+
+    `page`: in a multi-page lines.json, the page whose "page" is that number (else its first page)."""
     p = Path(path)
     raw = p.read_text(encoding="utf-8", errors="replace")
     if p.suffix.lower() == ".json":
         d = json.loads(raw)
         if isinstance(d, dict) and d.get("pages"):
-            page = d["pages"][0]
+            if page is None:
+                pg = d["pages"][0]
+            else:
+                found = [q for q in d["pages"] if q.get("page") == page]
+                if not found:
+                    raise ValueError(f"{p.name} has no page {page} (pages: "
+                                     f"{', '.join(str(q.get('page')) for q in d['pages'])})")
+                pg = found[0]
+            page = pg
             out = []
             for l in page.get("lines") or []:
                 r = l.get("region")
@@ -126,7 +136,7 @@ def printed_text(lines: list[dict], hyphens: str = "printed") -> str:
 
 
 def score(tiff, response: dict, reading_path, page: Optional[str] = None,
-          hyphens: str = "printed") -> tuple[dict, list[dict]]:
+          hyphens: str = "printed", reading_page: Optional[int] = None) -> tuple[dict, list[dict]]:
     """(the page row, the per-line rows) of a reading against MathPix's lines in the TIFF's frame.
 
     hyphens: "printed" (default) scores against the words as the scan prints them, a word split at a line end as
@@ -142,7 +152,7 @@ def score(tiff, response: dict, reading_path, page: Optional[str] = None,
     lj, frame = snip_frame.to_tiff_frame(lj, ink)
     H, W = ink.shape
     mp = lj["pages"][0]["lines"]
-    rd = read_reading(reading_path)
+    rd = read_reading(reading_path, reading_page)
 
     text_lines = [l for l in mp if not _is_maths(l)]
     maths_lines = sum(1 for l in mp if _is_maths(l) or l.get("latex"))

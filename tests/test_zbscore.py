@@ -133,3 +133,19 @@ def test_hyphens_joined_is_the_whole_page_text(tmp_path):
     joined, _ = zs.score(tif, resp, rd, page="p", hyphens="joined")
     assert joined["words"] == printed["words"] - 1              # mittel + punktsgleichung -> mittelpunktsgleichung
     assert joined["acc"] < 1.0 == printed["acc"]                # the scan's split word is not the joined one
+
+
+def test_page_picks_one_page_of_a_multi_page_reading(tmp_path):
+    tif, resp = _page(tmp_path)
+    good = [{"text": t, "region": {"top_left_x": 100, "top_left_y": 80 + i * PITCH, "width": 1500, "height": 40}}
+            for i, t in enumerate(TEXT) if i != 4]
+    other = [{"text": "ganz andere Wörter stehen hier", "region": {"top_left_x": 100, "top_left_y": 80,
+                                                                    "width": 1500, "height": 40}}]
+    rd = tmp_path / "book.lines.json"
+    rd.write_text(json.dumps({"pages": [{"page": 1, "page_width": W, "page_height": H, "lines": other},
+                                        {"page": 2, "page_width": W, "page_height": H, "lines": good}]}))
+    first, _ = zs.score(tif, resp, rd, page="p")
+    second, _ = zs.score(tif, resp, rd, page="p", reading_page=2)
+    assert first["acc"] < 0.1 and second["acc"] == 1.0
+    with pytest.raises(ValueError, match="no page 7"):
+        zs.score(tif, resp, rd, page="p", reading_page=7)

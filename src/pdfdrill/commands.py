@@ -13271,7 +13271,7 @@ def _deliver_region_crop(pdf: Path, sc: "Sidecar", page: int,
 
 @_writes("snip")
 def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
-                hyphens: str = "printed") -> str:
+                hyphens: str = "printed", page: int | None = None) -> str:
     """Score a reading of a GDZ scan page against MathPix's lines in the TIFF's frame (zbscore, T-0187); TSV.
 
     Offline and read-only: no file is written, no OCR engine runs (the reading was made elsewhere)."""
@@ -13287,7 +13287,11 @@ def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
         return f"Cannot read {response}: {e}"
     if not isinstance(resp, dict) or "line_data" not in resp:
         return f"{Path(response).name} has no line_data: not a MathPix /v3/text response with include_line_data."
-    row, per_line = zbscore.score(tiff, resp, reading, page=Path(response).stem, hyphens=hyphens)
+    try:
+        row, per_line = zbscore.score(tiff, resp, reading, page=Path(response).stem, hyphens=hyphens,
+                                      reading_page=page)
+    except ValueError as e:
+        return str(e)
     f = row["frame"]
     return (zbscore.tsv(row, per_line, with_lines=lines)
             + f"\n# frame {f['how']} scale {f['sx']:.4f} offset {f['dx']:+d},{f['dy']:+d}; "

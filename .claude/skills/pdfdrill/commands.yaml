@@ -1507,6 +1507,10 @@ commands:
     type: flag
     flag: --lines
     help: add the per-line table (needs a reading with boxes)
+  - name: page
+    type: int
+    flag: --page
+    help: in a multi-page lines.json reading, the page numbered N (default its first page)
   - name: hyphens
     type: str
     flag: --hyphens
