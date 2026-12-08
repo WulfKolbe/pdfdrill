@@ -1550,6 +1550,19 @@ def _do_compare(args):
     return cmd_compare(_pdf(pdf_args), force="--force" in args, embed="--embed" in args)
 
 
+def _do_zbscore(args):
+    """pdfdrill zbscore <tiff> <mathpix.json> <reading> [--lines] [--hyphens printed|joined]
+    A reading (lines.json or text, from any reader) of a GDZ scan page against MathPix's lines in the TIFF's
+    pixel frame: word accuracy and CER per page, per MathPix line where the reading has boxes; maths apart. TSV."""
+    from .commands import cmd_zbscore
+    hyphens, args = _opt(args, "--hyphens")
+    lines = "--lines" in args
+    pos = [a for a in args if a != "--lines"]
+    if len(pos) != 3:
+        return "usage: pdfdrill zbscore <tiff> <mathpix.json> <reading> [--lines] [--hyphens printed|joined]"
+    return cmd_zbscore(pos[0], pos[1], pos[2], lines=lines, hyphens=hyphens or "printed")
+
+
 def _do_snip(args):
     """pdfdrill snip <pdf> [--limit N] [--force] [--gemma|--provider mathpix|gemma]
     pdfdrill snip <pdf> --image <path|url>            (OCR any special image)
@@ -3746,6 +3759,7 @@ HANDLERS = {
         "model": _do_model,
         "compare": _do_compare,
         "snip": _do_snip,
+        "zbscore": _do_zbscore,
         "candidates": _do_candidates,
         "ingest": _do_ingest,
         "vision": _do_vision,

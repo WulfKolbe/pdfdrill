@@ -13270,6 +13270,30 @@ def _deliver_region_crop(pdf: Path, sc: "Sidecar", page: int,
 
 
 @_writes("snip")
+def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
+                hyphens: str = "printed") -> str:
+    """Score a reading of a GDZ scan page against MathPix's lines in the TIFF's frame (zbscore, T-0187); TSV.
+
+    Offline and read-only: no file is written, no OCR engine runs (the reading was made elsewhere)."""
+    from . import zbscore
+    for p in (tiff, response, reading):
+        if not Path(p).is_file():
+            return f"No such file: {p}"
+    if hyphens not in ("printed", "joined"):
+        return f"--hyphens is printed or joined, not {hyphens!r}"
+    try:
+        resp = json.loads(Path(response).read_text(encoding="utf-8"))
+    except ValueError as e:
+        return f"Cannot read {response}: {e}"
+    if not isinstance(resp, dict) or "line_data" not in resp:
+        return f"{Path(response).name} has no line_data: not a MathPix /v3/text response with include_line_data."
+    row, per_line = zbscore.score(tiff, resp, reading, page=Path(response).stem, hyphens=hyphens)
+    f = row["frame"]
+    return (zbscore.tsv(row, per_line, with_lines=lines)
+            + f"\n# frame {f['how']} scale {f['sx']:.4f} offset {f['dx']:+d},{f['dy']:+d}; "
+              f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}")
+
+
 def cmd_snip_read(response: str, out: str | None = None, tif: str | None = None) -> str:
     """Offline: one saved MathPix /v3/text response with line_data → lines.json.
 

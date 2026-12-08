@@ -1483,6 +1483,36 @@ commands:
   requires:
   - model
   done_when: file:compare.html
+- name: zbscore
+  section: Introspection (fast, no extraction)
+  summary: 'Score a reading (lines.json or text, any reader) of a GDZ scan page against MathPix''s
+    /v3/text lines in the TIFF''s pixel frame: word accuracy (glyphdrill4''s word rule) and CER per
+    page, per MathPix line when the reading has boxes; maths lines apart. TSV. Offline; runs no OCR.'
+  offline_ok: true
+  positionals:
+  - name: tiff
+    type: str
+    required: true
+    help: the page's scan
+  - name: response
+    type: str
+    required: true
+    help: MathPix /v3/text JSON with line_data for that page
+  - name: reading
+    type: str
+    required: true
+    help: the reading to score, a lines.json (boxes in its page_width x page_height frame) or plain text
+  flags:
+  - name: lines
+    type: flag
+    flag: --lines
+    help: add the per-line table (needs a reading with boxes)
+  - name: hyphens
+    type: str
+    flag: --hyphens
+    help: printed (default, the scan's split words) | joined (as MathPix's whole-page text; glyphdrill4's
+      g1lib numbers)
+  typed: true
 - name: snip
   section: Introspection (fast, no extraction)
   summary: 'OCR each equation/table crop → competing column. THE STATE MACHINE picks
