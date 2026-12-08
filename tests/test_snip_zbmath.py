@@ -106,7 +106,9 @@ def test_snip_read_writes_into_the_current_directory_not_beside_the_response(tmp
     assert "lines 4, unread equation_number/image_not_supported 1" in out
     assert "NOT ACCOUNTED" not in out
     (data / "plain.json").write_text(json.dumps({"text": "x"}))
-    assert "has no line_data" in cmd_snip_read(str(data / "plain.json"))
+    from pdfdrill.commands import SnipReadFailed
+    with pytest.raises(SnipReadFailed, match="has no line_data"):
+        cmd_snip_read(str(data / "plain.json"))
 
 
 DATASET = ROOT / "work" / "run-files" / "zbmath" / "006"

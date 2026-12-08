@@ -30,6 +30,7 @@ def test_snips_file_has_the_same_shape_and_field_types(tmp_path, monkeypatch):
     d = json.loads((tmp_path / "a.lines.json").read_text())
     assert ms.shape_problems(d) == [], ms.shape_problems(d)
     assert [p["page"] for p in d["pages"]] == [1, 2] and "2 pages" in out
+    assert [p["image_id"] for p in d["pages"]] == ["a-1", "a-2"]                  # named after the file
     pdf = json.loads(PDF_ROUTE.read_text())
     ref_line = next(l for l in pdf["pages"][0]["lines"] if l["type"] == "text")
     for l in d["pages"][0]["lines"]:
@@ -37,13 +38,13 @@ def test_snips_file_has_the_same_shape_and_field_types(tmp_path, monkeypatch):
         for k in ms.LINE_FIELDS:
             if l[k] is not None and ref_line.get(k) is not None:
                 assert type(l[k]) is type(ref_line[k]) or {type(l[k]), type(ref_line[k])} <= {int, float}, k
-    assert set(d["pages"][0]) - set(pdf["pages"][0]) == {"snip"}
+    assert set(d["pages"][0]) - set(pdf["pages"][0]) == {"snip", "source"}       # source: per page, as our readers do
 
 
 def test_each_field_is_derived_as_documented():
     lj, a = ms.response_to_lines(RESPONSE, page=3, name="x.json")
     pg = lj["pages"][0]
-    assert pg["image_id"] == "r1-3" and pg["languages_detected"] == [] and pg["snip"]["detected_alphabets"] == ["en"]
+    assert pg["image_id"] == "" and pg["languages_detected"] == [] and pg["snip"]["detected_alphabets"] == ["en"]
     first, second, display, unread = pg["lines"]
     assert first["text"] == "zunächst gilt" and first["text_display"] == "\nzunächst gilt"
     assert first["conversion_output"] is True and first["line"] == 1 and first["column"] == 0
@@ -76,4 +77,17 @@ def test_with_scans_the_boxes_go_into_each_scans_frame(tmp_path, monkeypatch):
     assert p["snip"]["frame"]["how"] == "identity"
     assert [l["text"] for l in p["lines"]] == TEXT                       # every type kept; readers pick their own
     assert all(l["snip"]["ink_inside"] >= 0.9 for l in p["lines"])
-    assert "one --tif per --read" in cmd_snip_read(reads, tifs=tifs[:1])
+    import pytest
+    from pdfdrill.commands import SnipReadFailed
+    with pytest.raises(SnipReadFailed, match="one --tif per --read"):
+        cmd_snip_read(reads, tifs=tifs[:1])
+
+
+def test_a_failure_exits_non_zero_and_writes_nothing(tmp_path, monkeypatch):
+    """rule 4: `snip --read MISSING.json` printed "Cannot read" and exited 0"""
+    from pdfdrill import cli
+    monkeypatch.chdir(tmp_path)
+    r = cli._do_snip(["--read", str(tmp_path / "missing.json")])
+    assert r.exit_code == 1 and "Cannot read" in r
+    assert cli._do_snip(["--read", "x.json", "--for", "gd3"]).exit_code == 2
+    assert list(tmp_path.iterdir()) == []

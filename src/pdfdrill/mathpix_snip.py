@@ -268,7 +268,11 @@ def response_to_lines(resp: dict, page: int = 1, name: str = "") -> tuple[dict, 
     - is_printed, is_handwritten: the response's page-wide values (the PDF route repeats them per line);
     - column: 0, font_size: null -- /v3/text gives neither; 0 is the PDF route's single-column value and null its
       value for a size it did not measure;
-    - image_id: "<request_id>-<page>", the PDF route's "<pdf_id>-<page>" form;
+    - image_id: "" here; `snip --read` names it "<stem>-<page>" after the file it writes. On the PDF route it is
+      MathPix's pdf_id, from which pdfdrill builds CDN crop URLs; /v3/text keeps no such image (a made-up id sent
+      `report` to fetch two crops that do not exist, T-0189). A stem-built id is how pdfdrill identifies a reading
+      in MathPix's shape that it did not buy (`mathpix-shaped`: crops from the document's own page image), and
+      readers tell MathPix's lines.json by the key (inkdrill);
     - languages_detected: [] as the PDF route writes it on every page; the response's alphabets go to "snip".
     An entry MathPix could not read (no text, an error_id) is a line with text "" and conversion_output false, as
     the PDF route keeps its unread lines; it is counted by type and reason.
@@ -317,7 +321,7 @@ def response_to_lines(resp: dict, page: int = 1, name: str = "") -> tuple[dict, 
         }
         lines.append(line)
     out = {"pages": [{
-        "image_id": f"{rid or 'snip'}-{page}",
+        "image_id": "",
         "page": page,
         "page_width": resp.get("image_width"),
         "page_height": resp.get("image_height"),

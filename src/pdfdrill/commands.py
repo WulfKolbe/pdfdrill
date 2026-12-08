@@ -13298,6 +13298,10 @@ def cmd_zbscore(tiff: str, response: str, reading: str, lines: bool = False,
               f"{f['passed']}/{f['measured']} MathPix boxes hold their line's ink; hyphens {hyphens}; reading as it is")
 
 
+class SnipReadFailed(ValueError):
+    """snip --read could not read what it was given; the CLI prints it and exits 1"""
+
+
 def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
     """Offline: saved MathPix /v3/text responses with line_data → ONE lines.json in the PDF route's shape (T-0188).
 
@@ -13311,6 +13315,8 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
     its pixel frame (snip_frame: the identity when the sizes agree, else a scale and offset fitted to the ink),
     each box is checked against its line's ink, and the frame used is written under the page's "snip" key and
     reported (T-0186).
+
+    A response or scan that cannot be read raises SnipReadFailed: nothing is written, the command exits 1.
     """
     from .mathpix_snip import response_to_lines
     if isinstance(responses, (str, Path)):
@@ -13319,9 +13325,9 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
         tifs = [tifs]
     tifs = list(tifs or [])
     if not responses:
-        return "snip --read takes one or more saved /v3/text responses"
+        raise SnipReadFailed("snip --read takes one or more saved /v3/text responses")
     if tifs and len(tifs) != len(responses):
-        return (f"{len(responses)} responses and {len(tifs)} scans: give one --tif per --read, "
+        raise SnipReadFailed(f"{len(responses)} responses and {len(tifs)} scans: give one --tif per --read, "
                 f"in the same order, or none")
     pages, report, bad, problems = [], [], [], []
     for n, response in enumerate(responses, 1):
@@ -13329,9 +13335,9 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
         try:
             resp = json.loads(src.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            return f"Cannot read {src}: {e}"
+            raise SnipReadFailed(f"Cannot read {src}: {e}")
         if not isinstance(resp, dict) or "line_data" not in resp:
-            return (f"{src.name} has no line_data: not a /v3/text response made with "
+            raise SnipReadFailed(f"{src.name} has no line_data: not a /v3/text response made with "
                     f"include_line_data (e.g. `pdfdrill snip --preset zbmath`).")
         lj, a = response_to_lines(resp, page=n, name=src.name)
         frame = None
@@ -13340,7 +13346,7 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
             try:
                 ink = snip_frame.tif_ink(tifs[n - 1])
             except (OSError, ValueError) as e:
-                return f"Cannot read the scan {tifs[n - 1]}: {e}"
+                raise SnipReadFailed(f"Cannot read the scan {tifs[n - 1]}: {e}")
             lj, frame = snip_frame.to_tiff_frame(lj, ink)
         pg = lj["pages"][0]
         pages.append(pg)
@@ -13359,6 +13365,12 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
         if a["written"] != a["line_data"] or a["maths"] != a["maths_in_response"] or a["maths_unpaired"]:
             problems.append(f"  NOT ACCOUNTED, page {n}: {a}")
     dst = Path(out) if out else Path.cwd() / f"{Path(responses[0]).stem}.lines.json"
+    # the page ids name the document: pdfdrill then knows the reading as MathPix-shaped and not bought
+    # (_detect_lines_source), and takes crops from the document's own pages, never from MathPix's CDN
+    stem = dst.name[:-len(".lines.json")] if dst.name.endswith(".lines.json") else dst.stem
+    for pg in pages:
+        pg["image_id"] = f"{stem}-{pg['page']}"
+        pg["source"] = "mathpix-shaped"           # docmodel reads it: page pixels, crops from our own page image
     dst.write_text(json.dumps({"pages": pages}, ensure_ascii=False, indent=1), encoding="utf-8")
     types: dict[str, int] = {}
     for pg in pages:
@@ -13371,6 +13383,74 @@ def cmd_snip_read(responses, out: str | None = None, tifs=None) -> str:
         head.append(f"  CHECK: page{'s' if len(bad) > 1 else ''} {', '.join(map(str, bad))} fit their scan "
                     f"below 95 % of boxes")
     return "\n".join(head + problems)
+
+
+@_writes("zbmath")
+def _zbmath_build(pdf: Path, triples: list, vol: str) -> tuple[str, list[str]]:
+    """write `pdf` (the TIFFs as pages) and its lines.json (T-0188 shape, TIFF frames), mark the provenance, build
+    the model; (the snip report, problems) -- called by cmd_zbmath, which found the pairs"""
+    from . import zbmath_doc
+    zbmath_doc.write_pdf([t for _j, t, _n in triples], pdf)
+    lp = _lines_json_path(pdf)
+    said = cmd_snip_read([str(j) for j, _t, _n in triples], out=str(lp), tifs=[str(t) for _j, t, _n in triples])
+    d = json.loads(lp.read_text(encoding="utf-8"))
+    for pg, (j, t, n) in zip(d["pages"], triples):
+        pg["snip"].update(provenance=zbmath_doc.PROVENANCE, volume=vol, tif=t.name, tif_number=n)
+    tmp = lp.with_name(lp.name + ".part")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(lp)
+    sc = Sidecar(pdf)
+    sc.set_evidence("reading_provenance", {
+        "what": zbmath_doc.PROVENANCE, "bought_by_pdfdrill": False, "volume": vol,
+        "pages": [{"page": i + 1, "tif": t.name, "json": j.name} for i, (j, t, _n) in enumerate(triples)]})
+    sc.save()
+    built = cmd_model(pdf)
+    if not (pdf.parent / "model.docmodel.json").is_file():
+        raise SnipReadFailed("the model was not built:\n" + built)
+    return said, [built]
+
+
+def cmd_zbmath(vol: str, pages: str | None = None, out: str | None = None, data: str | None = None,
+               map_dir: str | None = None) -> str:
+    """A zbMATH Open OCR volume (or some of its pages) as a pdfdrill document (T-0189); see zbmath_doc.
+
+    `pages`: TIFF numbers ("12", "5-24", "5,9"), default every page the map pairs. Writes
+    `<out>/<stem>/<stem>.pdf` and `<stem>.lines.json` (default out: <repo>/work/zbmath), then builds the model,
+    so `inspect`, `status`, `report` and the drill UI read it as any library document. No network, no key.
+    """
+    from . import zbmath_doc
+    vol = f"{int(vol):03d}" if str(vol).isdigit() else str(vol)
+    try:
+        import img2pdf  # noqa: F401
+        import PIL  # noqa: F401
+    except ImportError as e:
+        raise SnipReadFailed(f"zbmath needs the scan extra ({e.name}): pip install -e '.[scan]'")
+    try:
+        want = zbmath_doc.parse_pages(pages)
+    except ValueError:
+        raise SnipReadFailed(f"--pages {pages!r}: TIFF numbers, e.g. 12, 5-24 or 5,9,13")
+    root = zbmath_doc.data_dir(data)
+    try:
+        mapf = zbmath_doc.map_file(vol, map_dir)
+    except FileNotFoundError as e:
+        raise SnipReadFailed(str(e))
+    triples, problems = zbmath_doc.pairs(vol, want, root, mapf)
+    if not triples:
+        raise SnipReadFailed(f"volume {vol}: no page to build (data {root}, map {mapf})"
+                             + "".join(f"\n  {p}" for p in problems[:10]))
+    if want is not None and problems:
+        raise SnipReadFailed("\n".join(problems))
+    stem = zbmath_doc.stem_for(vol, want)
+    folder = Path(out).expanduser() if out else zbmath_doc._REPO / "work" / "zbmath"
+    (folder / stem).mkdir(parents=True, exist_ok=True)
+    pdf = folder / stem / f"{stem}.pdf"
+    said, built = _zbmath_build(pdf, triples, vol)
+    head = [f"zbmath {vol}: {len(triples)} page{'s' if len(triples) != 1 else ''} (TIFF "
+            f"{triples[0][2]}..{triples[-1][2]}) → {pdf}",
+            f"  reading: {zbmath_doc.PROVENANCE}; paired by {mapf}",
+            *("  " + l for l in said.splitlines()[1:]), *(f"  skipped: {p}" for p in problems), "", *built,
+            f"Next: pdfdrill inspect {pdf}"]
+    return "\n".join(head)
 
 
 @_writes("snip")

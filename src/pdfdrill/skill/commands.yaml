@@ -1483,6 +1483,37 @@ commands:
   requires:
   - model
   done_when: file:compare.html
+- name: zbmath
+  section: Introspection (fast, no extraction)
+  summary: 'A zbMATH Open OCR volume as a pdfdrill document: the GDZ TIFFs as a lossless PDF (G4 streams
+    embedded as they are, 400 dpi page size) and their MathPix /v3/text JSONs (2024), paired by eqlists''
+    map, as <stem>.lines.json in the PDF route''s MathPix shape with boxes in each TIFF''s frame; then
+    the model. inspect, status, report and the drill UI read it as any library document. The provenance
+    is marked (not a reading pdfdrill bought). Offline, no key; needs the scan extra (img2pdf, Pillow).'
+  offline_ok: true
+  positionals:
+  - name: vol
+    type: str
+    required: true
+    help: the Zentralblatt volume, e.g. 033
+  flags:
+  - name: pages
+    type: str
+    flag: --pages
+    help: TIFF numbers (12, 5-24, 5,9,13); default every page the map pairs
+  - name: out
+    type: str
+    flag: --out
+    help: folder for <stem>/<stem>.pdf (default <repo>/work/zbmath; zbMATH data never goes into a repo)
+  - name: data
+    type: str
+    flag: --data
+    help: the dataset's root with jsons_united/ and gdz/ (default $PDFDRILL_ZBMATH_DATA, else <repo>/work/zbmath/data)
+  - name: map
+    type: str
+    flag: --map
+    help: folder of eqlists' <vol>.tsv maps (default eqlists' reports/zbmath/map)
+  typed: true
 - name: zbscore
   section: Introspection (fast, no extraction)
   summary: 'Score a reading (lines.json or text, any reader) of a GDZ scan page against MathPix''s

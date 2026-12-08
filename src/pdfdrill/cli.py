@@ -1550,6 +1550,24 @@ def _do_compare(args):
     return cmd_compare(_pdf(pdf_args), force="--force" in args, embed="--embed" in args)
 
 
+def _do_zbmath(args):
+    """pdfdrill zbmath <vol> [--pages TIF..] [--out DIR] [--data DIR] [--map DIR]
+    A zbMATH Open OCR volume (GDZ TIFFs + MathPix /v3/text JSONs, paired by eqlists' map) as a pdfdrill
+    document: <stem>.pdf + <stem>.lines.json + the model; then inspect/status/report/drill UI as usual."""
+    from .commands import cmd_zbmath
+    pages, args = _opt(args, "--pages")
+    out, args = _opt(args, "--out")
+    data, args = _opt(args, "--data")
+    mapd, args = _opt(args, "--map")
+    pos = [a for a in args if not a.startswith("-")]
+    if not pos:
+        return Report("Usage: pdfdrill zbmath <vol> [--pages TIF..] [--out DIR] [--data DIR] [--map DIR]", 2)
+    try:
+        return cmd_zbmath(pos[0], pages=pages, out=out, data=data, map_dir=mapd)
+    except ValueError as e:                      # SnipReadFailed: what is missing, and exit 1
+        return Report(f"zbmath: {e}", 1)
+
+
 def _do_zbscore(args):
     """pdfdrill zbscore <tiff> <mathpix.json> <reading> [--page N] [--lines] [--hyphens printed|joined]
     A reading (lines.json or text, from any reader) of a GDZ scan page against MathPix's lines in the TIFF's
@@ -1580,8 +1598,8 @@ def _do_snip(args):
     --preset zbmath sends the zbMATH Open dataset's exact request (T-0184)."""
     from .commands import cmd_snip, cmd_snip_read
     if "--for" in args:
-        return ("snip --for is retired (T-0188): `snip --read J1 [--tif T1] --read J2 [--tif T2] ...` writes the "
-                "PDF route's MathPix lines.json, which gd3-learn and every other reader take as it is")
+        return Report("snip --for is retired (T-0188): `snip --read J1 [--tif T1] --read J2 [--tif T2] ...` writes "
+                      "the PDF route's MathPix lines.json, which gd3-learn and every other reader take as it is", 2)
     if "--read" in args:
         out, args = _opt(args, "--out")
         reads, tifs = [], []
@@ -1591,7 +1609,10 @@ def _do_snip(args):
                 (reads if args[i] == "--read" else tifs).append(args[i + 1]); i += 2
             else:
                 i += 1
-        return cmd_snip_read(reads, out=out, tifs=tifs)
+        try:
+            return cmd_snip_read(reads, out=out, tifs=tifs)
+        except ValueError as e:                  # SnipReadFailed: what could not be read, and exit 1
+            return Report(f"snip --read: {e}", 1)
     preset, args = _opt(args, "--preset")
     image, args = _opt(args, "--image")
     page, args = _opt(args, "--page")
@@ -3770,6 +3791,7 @@ HANDLERS = {
         "model": _do_model,
         "compare": _do_compare,
         "snip": _do_snip,
+        "zbmath": _do_zbmath,
         "zbscore": _do_zbscore,
         "candidates": _do_candidates,
         "ingest": _do_ingest,
