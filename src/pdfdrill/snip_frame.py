@@ -176,8 +176,15 @@ def fit_frame(lines_json: dict, ink) -> dict:
         # scale can sit 4 px off and lose to a neighbouring one whose larger boxes happen to land on the ink
         k2 = 2
         ink2 = _shrink(ink, k2)
+        # ...and the unit scale (a crop or a pad, the commonest case) and the sizes' own ratio are always judged, even
+        # when smaller scales out-correlate them: a smaller scale lays more box on more ink, so its peak is higher
+        # whether or not it is right (volume 033: json 136 fitted at 0.81 holding 0.913 of the ink, where the unit
+        # scale holds 0.976)
+        judged = found[:12]
+        for simple in (lambda f: f[2] == 1.0, lambda f: f[1] == "size-scale"):
+            judged += [f for f in found if simple(f) and f not in judged][:3]
         top = []
-        for peak, how, sx, sy, dx, dy in found[:12]:
+        for peak, how, sx, sy, dx, dy in judged:
             m = _strips(regions, sx, sy, ink2.shape, k2)
             near = [(a * k2, b * k2) for a, b, _ in _xcorr(ink2, m, peaks=6)
                     if abs(a * k2 - dy) <= 16 and abs(b * k2 - dx) <= 16]
