@@ -13270,13 +13270,18 @@ def _deliver_region_crop(pdf: Path, sc: "Sidecar", page: int,
 
 
 @_writes("snip")
-def cmd_snip_read(response: str, out: str | None = None) -> str:
+def cmd_snip_read(response: str, out: str | None = None, tif: str | None = None) -> str:
     """Offline: one saved MathPix /v3/text response with line_data → lines.json.
 
     Written to `out`, else `<stem>.lines.json` in the current directory (never
     beside the response: a dataset folder is read, not written). Boxes stay in
     the image's pixel frame. Every line_data entry is accounted for: written, or
     counted as dropped by type and MathPix's error id.
+
+    `tif`: the page's scan as another archive keeps it. The boxes are put into
+    its pixel frame (snip_frame: the identity when the sizes agree, else a scale
+    and offset fitted to the ink), each box is checked against its line's ink,
+    and the frame used is written into the lines.json and reported (T-0186).
     """
     from .mathpix_snip import response_to_lines
     src = Path(response)
@@ -13288,12 +13293,26 @@ def cmd_snip_read(response: str, out: str | None = None) -> str:
         return (f"{src.name} has no line_data: not a /v3/text response made with "
                 f"include_line_data (e.g. `pdfdrill snip --preset zbmath`).")
     lj, a = response_to_lines(resp)
+    frame = None
+    if tif:
+        from . import snip_frame
+        try:
+            ink = snip_frame.tif_ink(tif)
+        except (OSError, ValueError) as e:
+            return f"Cannot read the scan {tif}: {e}"
+        lj, frame = snip_frame.to_tiff_frame(lj, ink)
     dst = Path(out) if out else Path.cwd() / f"{src.stem}.lines.json"
     dst.write_text(json.dumps(lj, ensure_ascii=False, indent=1), encoding="utf-8")
     dropped = ", ".join(f"{k} {n}" for k, n in sorted(a["dropped"].items())) or "none"
+    if frame:
+        where = (f"{Path(tif).name}'s pixel frame: {frame['how']}, scale {frame['sx']:.4f}×"
+                 f"{frame['sy']:.4f}, offset {frame['dx']:+d},{frame['dy']:+d} px; boxes holding "
+                 f"≥{snip_frame.INSIDE:.0%} of their line's ink {frame['passed']}/{frame['measured']}")
+    else:
+        where = "the image's pixel frame"
     lines = [f"{src.name} → {dst}",
              f"  page {lj['pages'][0]['page_width']}×{lj['pages'][0]['page_height']} px "
-             f"(boxes in the image's pixel frame)",
+             f"(boxes in {where})",
              f"  line_data {a['line_data']}: written {a['written']}, dropped {dropped}",
              f"  maths {a['maths']} of the response's {a['maths_in_response']} latex entries"]
     if a["written"] + sum(a["dropped"].values()) != a["line_data"] \

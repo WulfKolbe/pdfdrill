@@ -1558,14 +1558,16 @@ def _do_snip(args):
     --gemma routes the OCR through the Gemma-4 vision model (Novita.ai) instead of
     MathPix — the cheap image→LaTeX table route (needs NOVITA_API_KEY).
 
-    pdfdrill snip --read <response.json> [--out <lines.json>]
-        offline: one saved /v3/text response (with line_data) → lines.json
+    pdfdrill snip --read <response.json> [--tif <scan.tif>] [--out <lines.json>]
+        offline: one saved /v3/text response (with line_data) → lines.json;
+        --tif puts its boxes into that scan's pixel frame (fitted, checked by ink)
     --preset zbmath sends the zbMATH Open dataset's exact request (T-0184)."""
     from .commands import cmd_snip, cmd_snip_read
     read, args = _opt(args, "--read")
     if read:
         out, args = _opt(args, "--out")
-        return cmd_snip_read(read, out=out)
+        tif, args = _opt(args, "--tif")
+        return cmd_snip_read(read, out=out, tif=tif)
     preset, args = _opt(args, "--preset")
     image, args = _opt(args, "--image")
     page, args = _opt(args, "--page")
