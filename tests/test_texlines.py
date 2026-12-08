@@ -121,3 +121,19 @@ def test_a_document_against_its_own_source_is_matched_and_verified(tmp_path):
     # the ffi ligature is three letters, each verified
     ffi = [ln for t_, ln in lines.items() if "Office" in t_][0]
     assert all(c["status"] == "verified" for c in ffi["chars"]), [(c["text"], c["status"]) for c in ffi["chars"]]
+
+
+def test_a_display_named_by_its_last_line_is_searched_from_its_first(tmp_path):
+    """SyncTeX names a display by the line that closes it; its first line is three lines up (0806.1585)"""
+    (tmp_path / "a.tex").write_text("prose\nWe have\n$$ \\mathcal{H}_{k \\ell -1 +\n  m } \\simeq\nH^0 (K)\nK \\otimes\n"
+                                    "\\delta_{\\ell} ).$$\nThen\n")
+    text, owners = T._Sources(tmp_path).text([("a.tex", 7)])
+    assert "ℋkl-1+m≃" in text, text                                  # ℓ folds to l on both sides
+    assert ("a.tex", 3) in owners
+
+
+def test_without_an_eqlists_export_the_author_macros_are_reported_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("PDFDRILL_EQLISTS", str(tmp_path / "none"))
+    monkeypatch.setattr(T, "__file__", str(tmp_path / "src" / "pdfdrill" / "texlines.py"))
+    fn, what = T.author_expander(tmp_path)
+    assert fn is None and what.startswith("off:")

@@ -566,10 +566,55 @@ def _macros() -> dict:
 _MACRO = _macros()
 
 
+def author_expander(texsrc: Path):
+    """(expand(text) -> text, what it is) from eqlists' author_defs (folder_definitions + expand_span),
+    imported from an export of eqlists main (tools/eqlists_export.sh, or $PDFDRILL_EQLISTS naming the
+    folder that holds scripts/author_defs.py); (None, "off: ...") without one. The author's own
+    \\newcommand and \\def are what a display is written in: without them `\\Hilbert` is never found
+    as the ℋ TeX set (0806.1585 p14)."""
+    import importlib
+    import sys as _sys
+    here = Path(__file__).resolve().parents[2]
+    cands = [os.environ.get("PDFDRILL_EQLISTS", ""), str(here / "work" / "run-files" / "eqlists-main")]
+    for c in cands:
+        if c and (Path(c) / "scripts" / "author_defs.py").is_file():
+            sp = str(Path(c) / "scripts")
+            if sp not in _sys.path:
+                _sys.path.insert(0, sp)
+            try:
+                ad = importlib.import_module("author_defs")
+                defs = ad.folder_definitions(texsrc)
+            except Exception as exc:                       # noqa: BLE001 - optional, never fatal
+                return None, f"off: author_defs failed ({type(exc).__name__}: {exc})"
+            tag = (Path(c) / "EXPORT.txt").read_text().split(" ")[0] if (Path(c) / "EXPORT.txt").is_file() else "?"
+            return (lambda t: ad.expand_span(t, defs, depth=10)), f"eqlists author_defs {tag}, {len(defs)} definitions"
+    return None, "off: no export of eqlists main (tools/eqlists_export.sh)"
+
+
+_CLOSES = re.compile(r"\$\$|\\\]|\\end\{(equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}")
+_OPENS = re.compile(r"\$\$|\\\[|\\begin\{(equation|align|gather|multline|eqnarray|flalign|alignat)\*?\}")
+
+
 class _Sources:
-    def __init__(self, work: Path):
+    def __init__(self, work: Path, expand=None):
         self.work = work
         self.cache: dict = {}
+        self.expand = expand
+        self.ecache: dict = {}
+
+    def expanded(self, f: str, n: int) -> str:
+        """source line n of f with the author's macros expanded (the line alone: a use cut at its edge
+        stays as written); comments dropped first"""
+        k = (f, n)
+        if k not in self.ecache:
+            t = re.sub(r"(?<!\\)%.*", "", self.lines(f)[n - 1])
+            if self.expand:
+                try:
+                    t = self.expand(t)
+                except Exception:                          # noqa: BLE001
+                    pass
+            self.ecache[k] = t
+        return self.ecache[k]
 
     def lines(self, f: str) -> list[str]:
         if f not in self.cache:
@@ -589,13 +634,23 @@ class _Sources:
         for f, l in refs:
             L = self.lines(f)
             if L and 0 < l <= len(L):
-                want.extend((f, n) for n in range(max(1, l - 2), l + 2) if n <= len(L))
+                lo = max(1, l - 2)
+                # SyncTeX names a display by its LAST line: reach back to the line that opens it
+                # (0806.1585's display runs 1070-1073 and is named 1073)
+                if any(_CLOSES.search(L[n - 1]) for n in range(max(1, l - 1), min(len(L), l + 1) + 1)):
+                    for n in range(l - 1, max(0, l - 40), -1):
+                        if _OPENS.search(L[n - 1]):
+                            lo = min(lo, n)
+                            break
+                want.extend((f, n) for n in range(lo, l + 2) if n <= len(L))
         text, owners = [], []
         for f, n in dict.fromkeys(want):
-            t = re.sub(r"(?<!\\)%.*", "", self.lines(f)[n - 1])
+            t = self.expanded(f, n)
+            # \\mathcal{H} is set from OMS's script slots: the character TeX's glyph decodes to
+            t = re.sub(r"\\mathcal\s*\{?\s*([A-Z])\s*\}?", lambda m: _OMS[ord(m.group(1))], t)
             t = re.sub(r"\\([A-Za-z]+)", lambda m: _MACRO.get(m.group(1), ""), t)
             t = re.sub(r"\\(.)", r"\1", t)                 # \{ \% \& \$ \, : the character or nothing
-            t = re.sub(r"[\s{}_^$~&]", "", t).lower()
+            t = "".join(_FOLD.get(c, c) for c in re.sub(r"[\s{}_^$~&]", "", t).lower())
             text.append(t)
             owners.extend([(f, n)] * len(t))
         return "".join(text), owners
@@ -615,7 +670,8 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
         return {"error": comp["error"]}
     cwd = comp["log"].parent
     tex = tex_document(comp["log"], comp["synctex"], cwd)
-    srcs = _Sources(cwd)
+    expand, macros = author_expander(cwd)
+    srcs = _Sources(cwd, expand)
     pub = published_pages(pdf)
     out_pages = []
     for P in pub:
@@ -736,7 +792,7 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
         out_pages.append({"page": P["page"], "page_width": round(P["width"] * K),
                           "page_height": round(P["height"] * K), "lines": rec_lines})
     return {"format": FORMAT, "doc": doc_id, "px_per_pt": K, "mathpix_px_per_pt": 250.0 / 72.0,
-            "engine": comp["engine"], "main": comp["main"],
+            "engine": comp["engine"], "main": comp["main"], "author_macros": macros,
             "method": "characters and boxes from the published PDF's text layer (pdfminer); each matched, by "
                       "aligning glyph streams in reading order, to a glyph TeX set in a traced recompile of the "
                       "author's source (\\tracingoutput box dump: lines, fonts, ligatures, maths on/off, "
@@ -792,6 +848,7 @@ def cmd_texlines(pdf: Path, pages: str | None = None, keep_build: bool = False) 
             f"texlines: {out}",
             f"  pages {len(doc['pages'])}, lines {t['lines']}, characters {t['chars']} "
             f"(engine {doc['engine']}, root {doc['main']})",
+            f"  author macros: {doc['author_macros']}",
             f"  matched to a glyph TeX set: {t['verified'] + t['generated']} = "
             f"{100.0 * (t['verified'] + t['generated']) / n:.1f}%",
             f"    verified (in the author's source):  {t['verified']}",
