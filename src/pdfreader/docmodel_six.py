@@ -6185,6 +6185,32 @@ def _ocr_layer_page(glyphs, invisible: int, items, bbox) -> bool:
                for o in items)
 
 
+def _group_by_stream(glyphs: list[GlyphNode]) -> "list[list[GlyphNode]] | None":
+    """An OCR layer's lines, cut where its content stream returns.
+
+    In stream order a new line starts where a glyph stands left of the one
+    before it by more than two of its sizes (a carriage return), or where
+    its baseline moves by more than 0.6 of its size (a jump to another
+    block). The skew's rise between neighbouring words is a few tenths of a
+    point, so it never cuts. None when any glyph has no stream position: the
+    caller groups by baseline as before.
+    """
+    if not glyphs or any(g.stream < 0 for g in glyphs):
+        return None
+    seq = sorted(glyphs, key=lambda g: g.stream)
+    out, cur = [], [seq[0]]
+    for prev, g in zip(seq, seq[1:]):
+        size = max(g.size, prev.size, 1.0)
+        back = g.rect[0] < prev.rect[0] - 2.0 * size
+        jump = abs(g.rect[1] - prev.rect[1]) > 0.6 * size
+        if back or jump:
+            out.append(cur)
+            cur = []
+        cur.append(g)
+    out.append(cur)
+    return [sorted(grp, key=lambda g: g.rect[0]) for grp in out]
+
+
 def _group_lines(glyphs: list[GlyphNode],
                  tol_factor: float = 0.45,
                  rect: Rect | None = None,
@@ -7181,8 +7207,17 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # per-page scatter cut nor a per-line rule beat this grouping --
         # board 118. The OCR flag still turns off the operator merge and the
         # text superscripts.
-        groups = _group_lines(upright_glyphs, rect=layout.bbox,
-                              line_bands=line_bands_by_page.get(pno))
+        # AN INVISIBLE OCR LAYER WRITES ITS LINES IN ITS OWN STREAM ORDER.
+        # The Internet Archive's layer (zbMATH 71_1, T-0194) sets each line
+        # on the scan's skew, about 3 pt of rise over a 10.8 pt pitch, and
+        # the baseline grouping below cut its lines where they drift past
+        # the next ("free p" / "roduct"). The stream says where a line ends:
+        # a carriage return. On a page whose text is ALL invisible only.
+        groups = (_group_by_stream(upright_glyphs)
+                  if ocr_page and page.invisible else None)
+        if groups is None:
+            groups = _group_lines(upright_glyphs, rect=layout.bbox,
+                                  line_bands=line_bands_by_page.get(pno))
         # not on an OCR layer: its word sizes are the engine's fit to their
         # widths and scatter, and the cut fell inside its lines (025f p153)
         if not ocr_page:
