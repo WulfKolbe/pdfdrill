@@ -149,3 +149,53 @@ def test_of_two_alike_displays_the_one_its_box_names_wins(tmp_path):
     own, share = T._verify_line(L, [("a.tex", 6)], srcs)
     assert share >= 0.5 and {v[1] for v in own.values()} == {6}
     assert {v[1] for v in allhit.values()} == {3}            # what the alignment alone would have said
+
+
+def _pub(rows, page=1):
+    """a published page: rows of (text, y, in_figure); one fake LTChar per character"""
+    from types import SimpleNamespace as C
+    chars = []
+    for lid, (text, y, fig) in enumerate(rows):
+        for k, ch in enumerate(text):
+            chars.append((C(get_text=lambda ch=ch: ch, fontname="X+CMR10", x0=10.0 + 5 * k,
+                            x1=15.0 + 5 * k, y0=y, y1=y + 8), lid, fig))
+    return {"page": page, "chars": chars, "lines": [None] * len(rows), "height": 800}
+
+
+def _tex(lines, page=1):
+    return [{"page": page, "id": "t%d" % i, "items": [("g", "OT1", "cmr10", ch) for ch in t if ch != " "]}
+            for i, t in enumerate(lines)]
+
+
+def test_moved_pieces_are_matched_in_any_order():
+    """2105.00377 p3: the end of a TeX line the text layer splits off came out unmatched,
+    because one order-preserving alignment of the leftovers kept one order only"""
+    tex = _tex(["alpha beta gamma delta", "Instead the edges", "complementary relation",
+                "among the three segments"])
+    pub = _pub([("alphabetagammadelta", 700, False), ("amongthethreesegments", 690, False),
+                ("complementaryrelation", 680, False), ("Insteadtheedges", 670, False)])
+    m = T.align_page(pub, tex)
+    assert len(m) == len(pub["chars"])
+    assert {tex[li]["id"] for li, _ in m.values()} == {"t0", "t1", "t2", "t3"}
+
+
+def test_a_figures_text_is_not_aligned_with_texs():
+    """text in an included graphic (an LTFigure) was matched to TeX glyphs of the same letters"""
+    tex = _tex(["the theorem of Pythagoras"])
+    pub = _pub([("thetheoremofPythagoras", 700, False), ("Pythagoras", 400, True)])
+    m = T.align_page(pub, tex)
+    fig = {i for i, (_, _, f) in enumerate(pub["chars"]) if f}
+    assert fig and not (fig & set(m)) and len(m) == len(pub["chars"]) - len(fig)
+
+
+def test_a_substitution_pairs_letters_or_unnamed_glyphs_only():
+    """0806.1585 p14: maths TeX sets in another order was 'substituted' - { as }, | as 2"""
+    tex = _tex(["abcd2efgh"])
+    pub = _pub([("abcd|efgh", 700, False)])
+    m = T.align_page(pub, tex)
+    ch = [c.get_text() for c, _, _ in pub["chars"]]
+    for i, (li, gi) in m.items():
+        assert T.keys_of(ch[i]) == T.keys_of(tex[li]["items"][gi][3])
+    tex = _tex(["abcgdef"])
+    pub = _pub([("abcдdef", 700, False)])
+    assert len(T.align_page(pub, tex)) == 7           # д for g: a letter for a letter

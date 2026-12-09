@@ -12,13 +12,15 @@ THE TWO SIDES.
 
 A published glyph is matched to a TeX glyph by aligning the two glyph streams in reading order (runs of
 >= 3 equal characters, the TeX pages around the published one, so a float moved by a page in the
-recompile is still found). Each character then carries one of three statuses:
+recompile is still found). Each character then carries one of four statuses:
 
 - verified:  matched to a TeX glyph AND found, in order, in the source text of its TeX line's source
              lines - the character is the author's;
 - generated: matched to a TeX glyph and NOT in the source - TeX made it (numbers, labels, citations,
              class text). It is still exact: TeX set this glyph here;
 - unverified: no TeX glyph matched. The published text layer's own claim, nothing more.
+- figure:    no TeX glyph, and the character is inside an included graphic (a form XObject): text
+             TeX never set, so no recompile can confirm it.
 
 The format is `texlines/1`: the lines.json shape (pages[].lines[] with id, type, region, text) plus
 per-line `tex_text` (TeX's own line text, maths between $), `source_lines`, `truth` counts and
@@ -399,21 +401,23 @@ def tex_document(log: Path, syn: Path | None, work: Path) -> list[dict]:
 def published_pages(pdf: Path) -> list[dict]:
     """pdfminer's lines and characters, page by page"""
     from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LAParams, LTChar, LTContainer, LTTextLine
+    from pdfminer.layout import LAParams, LTChar, LTContainer, LTFigure, LTTextLine
     out = []
     for page in extract_pages(str(pdf), laparams=LAParams()):
         lines, chars = [], []
 
-        def walk(o, lid):
+        def walk(o, lid, fig):
+            # inside an LTFigure: a form XObject, i.e. an included PDF graphic - text TeX never set
+            fig = fig or isinstance(o, LTFigure)
             if isinstance(o, LTTextLine):
                 lid = len(lines)
                 lines.append(o)
             if isinstance(o, LTChar):
-                chars.append((o, lid))
+                chars.append((o, lid, fig))
             elif isinstance(o, LTContainer):
                 for c in o:
-                    walk(c, lid)
-        walk(page, None)
+                    walk(c, lid, fig)
+        walk(page, None, False)
         out.append({"page": len(out) + 1, "width": page.width, "height": page.height,
                     "lines": lines, "chars": chars})
     return out
@@ -485,7 +489,9 @@ def align_page(pub: dict, tex: list[dict], window: int = 1) -> dict:
     """published char index -> (tex line index, glyph index within its line), for one published page,
     against the TeX lines of the recompile's pages page-window .. page+window"""
     pk, pown = [], []
-    for i, (c, _) in enumerate(pub["chars"]):
+    for i, (c, _, fig) in enumerate(pub["chars"]):
+        if fig:
+            continue                          # an included graphic's text: TeX never set it
         for k in keys_of(c.get_text(), c.fontname):
             pk.append(k)
             pown.append(i)
@@ -516,22 +522,66 @@ def align_page(pub: dict, tex: list[dict], window: int = 1) -> dict:
             pairs = range(i2 - i1)
         elif op == "replace" and i2 - i1 == j2 - j1 <= 3 and long_equal(prev) and long_equal(nxt):
             # a SUBSTITUTION between two runs: the text layer's д for TeX's g, (cid:12) for the
-            # extensible |. Paired in order; the character's text becomes TeX's
-            pairs = range(i2 - i1)
+            # extensible |. Paired in order; the character's text becomes TeX's. Only letter for
+            # letter, or a glyph the text layer could not name: anything else is maths TeX set in
+            # another order, and 0806.1585 p14 had { rewritten as }, and | as 2, as ∈, as 𝒞
+            pairs = [k for k in range(i2 - i1)
+                     if pk[i1 + k].startswith("#") or tk[j1 + k].startswith("#")      # an unnamed slot
+                     or (pk[i1 + k].isalpha() and tk[j1 + k].isalpha())]
         else:
             continue
         for k in pairs:
             match.setdefault(pown[i1 + k], town[j1 + k])
-    # moved text: what is left on both sides, again, runs >= 6
+    # MOVED TEXT: what is left on both sides, runs >= 6, the longest first and again until none is left.
+    # One order-preserving alignment of the leftovers matched pieces for one order only: on
+    # 2105.00377 p3 "Instead, the edges" (the end of a TeX line the text layer splits off) and
+    # "mentary relation" stayed unmatched although both are in TeX's lines.
     left_p = [k for k in range(len(pk)) if pown[k] not in match]
     used = set(match.values())
     left_t = [k for k in range(len(tk)) if town[k] not in used]
-    sm = difflib.SequenceMatcher(None, [pk[k] for k in left_p], [tk[k] for k in left_t], autojunk=False)
-    for b in sm.get_matching_blocks():
-        if b.size >= 6:
-            for k in range(b.size):
-                match.setdefault(pown[left_p[b.a + k]], town[left_t[b.b + k]])
+    while left_p and left_t:
+        a_seq, b_seq = [pk[k] for k in left_p], [tk[k] for k in left_t]
+        b = difflib.SequenceMatcher(None, a_seq, b_seq, autojunk=False).find_longest_match(
+            0, len(a_seq), 0, len(b_seq))
+        if b.size < 6:
+            break
+        for k in range(b.size):
+            match.setdefault(pown[left_p[b.a + k]], town[left_t[b.b + k]])
+        del left_p[b.a:b.a + b.size]
+        del left_t[b.b:b.b + b.size]
+    _align_rows(pub, pk, pown, tk, town, match)
     return match
+
+
+def _align_rows(pub, pk, pown, tk, town, match) -> None:
+    """SHORT PIECES ON A ROW. A formula row reaches the text layer in fragments ("where (f (", then
+    "·, k))" elsewhere in pdfminer's order), each shorter than the leftover pass's 6. A published
+    line's unmatched characters are aligned here only against the TeX lines that matched characters
+    on the same visual row belong to, so runs of 2 are safe. 0806.1585 p14: 97 characters left
+    after the page-wide passes."""
+    chars = pub["chars"]
+    used = set(match.values())
+    rows: dict = {}
+    for k, i in enumerate(pown):
+        if i not in match and chars[i][1] is not None:
+            rows.setdefault(chars[i][1], []).append(k)
+    for lid, ks in rows.items():
+        y0 = min(chars[pown[k]][0].y0 for k in ks)
+        y1 = max(chars[pown[k]][0].y1 for k in ks)
+        mid = (y0 + y1) / 2
+        lines = {match[i][0] for i, (c, _, _f) in enumerate(chars)
+                 if i in match and c.y0 <= mid <= c.y1}
+        if not lines:
+            continue
+        tks = [j for j in range(len(tk)) if town[j][0] in lines and town[j] not in used]
+        a_seq, b_seq = [pk[k] for k in ks], [tk[j] for j in tks]
+        for blk in difflib.SequenceMatcher(None, a_seq, b_seq, autojunk=False).get_matching_blocks():
+            if blk.size >= 2:
+                for n in range(blk.size):
+                    t = town[tks[blk.b + n]]
+                    if t not in used and pown[ks[blk.a + n]] not in match:
+                        match[pown[ks[blk.a + n]]] = t
+                        used.add(t)
 
 # --------------------------------------------------------------------------- source verification
 
@@ -727,9 +777,11 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
         match = align_page(P, tex)
         H = P["height"]
         by_line: dict = {}
-        for i, (c, lid) in enumerate(P["chars"]):
+        for i, (c, lid, fig) in enumerate(P["chars"]):
             t = c.get_text()
             ch = {"text": t, "font": c.fontname.split("+")[-1], "region": _region(c.x0, c.y0, c.x1, c.y1, H)}
+            if fig:
+                ch["in_figure"] = True
             m = _CID.fullmatch(t)
             if m:
                 ch["text"] = cid_text(t, c.fontname) or "\ufffd"
@@ -772,7 +824,13 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
             refs = sorted({r for L in tlines for r in L["sources"]})
             for c in chs:
                 ix = c.pop("tex_ix", None)
-                if ix is None or c["tex"]["text"].startswith("\ufffd"):
+                if ix is not None:
+                    c.pop("in_figure", None)
+                if ix is None and c.pop("in_figure", False):
+                    # text of an included graphic (a PDF figure): TeX never set it, so nothing in a
+                    # recompile can confirm it. 2105.00377 p3: 311 such characters in one figure
+                    c["status"] = "figure"
+                elif ix is None or c["tex"]["text"].startswith("\ufffd"):
                     # no TeX glyph, or one at a slot no table names: the glyph is known, the
                     # character is not
                     c["status"] = "unverified"
@@ -805,7 +863,7 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
                 "source_latex": [srcs.lines(f)[l - 1] for f, l in (primary or refs)
                                  if srcs.lines(f) and 0 < l <= len(srcs.lines(f))],
                 "truth": {"verified": st.count("verified"), "generated": st.count("generated"),
-                          "unverified": st.count("unverified")},
+                          "unverified": st.count("unverified"), "figure": st.count("figure")},
                 "chars": chs})
         rec_lines.sort(key=lambda r: (r["region"]["top_left_y"], r["region"]["top_left_x"]))
         for n, r in enumerate(rec_lines):
@@ -822,18 +880,18 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
                       "generated text; SyncTeX: source file and line of each box). status: verified = matched "
                       "and found in order in its TeX lines' source text (+-1 line); generated = matched, not in "
                       "the source (TeX made it: numbers, labels, citations, class text); unverified = no TeX "
-                      "glyph matched.",
+                      "glyph matched; figure = in an included graphic, which TeX never set.",
             "pages": out_pages}
 
 
 def summary(doc: dict) -> dict:
-    t = {"lines": 0, "chars": 0, "verified": 0, "generated": 0, "unverified": 0}
+    t = {"lines": 0, "chars": 0, "verified": 0, "generated": 0, "unverified": 0, "figure": 0}
     for p in doc.get("pages", []):
         for ln in p["lines"]:
             t["lines"] += 1
             t["chars"] += len(ln["chars"])
-            for k in ("verified", "generated", "unverified"):
-                t[k] += ln["truth"][k]
+            for k in ("verified", "generated", "unverified", "figure"):
+                t[k] += ln["truth"].get(k, 0)
     return t
 
 # --------------------------------------------------------------------------- the command
@@ -867,6 +925,7 @@ def cmd_texlines(pdf: Path, pages: str | None = None, keep_build: bool = False) 
             shutil.rmtree(work, ignore_errors=True)
         t = summary(doc)
         n = max(1, t["chars"])
+        set_by_tex = max(1, t["chars"] - t["figure"])
         return "\n".join([
             f"texlines: {out}",
             f"  pages {len(doc['pages'])}, lines {t['lines']}, characters {t['chars']} "
@@ -876,4 +935,6 @@ def cmd_texlines(pdf: Path, pages: str | None = None, keep_build: bool = False) 
             f"{100.0 * (t['verified'] + t['generated']) / n:.1f}%",
             f"    verified (in the author's source):  {t['verified']}",
             f"    generated (TeX made it: numbers, labels, citations): {t['generated']}",
-            f"  unverified (no TeX glyph, or a slot no table names): {t['unverified']}"])
+            f"  unverified (no TeX glyph, or a slot no table names): {t['unverified']}",
+            f"  in an included graphic (TeX never set them): {t['figure']}; of the rest, matched "
+            f"{100.0 * (t['verified'] + t['generated']) / set_by_tex:.1f}%"])
