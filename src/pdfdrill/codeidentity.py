@@ -124,6 +124,39 @@ def is_checkout(root: Path) -> bool:
     return not _git_ok(root, "check-ignore", "-q", str(root))
 
 
+#: Root-level files that do run: the build, the requirements, the wrapper script.
+_RUNNING_ROOT_FILES = {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pdfdrill"}
+#: Folders nothing installed reads.
+_NEVER_RUNS = ("tests/", "tasks/", "examples/", "out/", "work/")
+
+
+def _porcelain_path(line: str) -> str:
+    """the path of one `git status --porcelain` line, the new name of a rename.
+    Split off the status token rather than cut 3 characters: the output arrives
+    stripped, so the first line has lost its leading space."""
+    parts = line.strip().split(None, 1)
+    path = parts[1] if len(parts) == 2 else ""
+    if " -> " in path:
+        path = path.split(" -> ", 1)[1]
+    return path.strip().strip('"')
+
+
+def _runs(path: str) -> bool:
+    """Can a change at this repo-relative path change what `pdfdrill` does?
+
+    The owner's launcher at the root (`resume.sh`, a commented copy of his
+    `claude --resume` line) made every session's banner say MODIFIED, and so
+    did every test and task file being written: the word then said nothing.
+    The package reads more than src/ (.claude/ commands.yaml, docs/prompts,
+    tools/, vendor/, vocab/), so what is listed is what NEVER runs.
+    """
+    if not path:
+        return True
+    if "/" not in path.rstrip("/"):
+        return path.rstrip("/") in _RUNNING_ROOT_FILES or path.endswith("/")
+    return not path.startswith(_NEVER_RUNS)
+
+
 def tree_state(root: Path) -> str:
     """`clean`, `dirty` or `(unknown)`.
 
@@ -136,8 +169,10 @@ def tree_state(root: Path) -> str:
         return _UNKNOWN
     # --porcelain prints one line per difference, untracked included.
     out = _git(root, "status", "--porcelain")
-    if out:
+    if out and any(_runs(_porcelain_path(ln)) for ln in out.splitlines() if ln.strip()):
         return "dirty"
+    if out:
+        return "clean"          # only files that never run differ (a launcher, a test)
     # Distinguish "no differences" from "the command failed and printed
     # nothing", which would otherwise both read as clean.
     return "clean" if _git_ok(root, "status", "--porcelain") else _UNKNOWN

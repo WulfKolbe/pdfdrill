@@ -114,14 +114,42 @@ def test_a_dirty_tree_is_never_reported_as_clean(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.email", "t@t"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
-    (repo / "a.py").write_text("x = 1\n")
+    (repo / "src").mkdir()
+    (repo / "src" / "a.py").write_text("x = 1\n")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "one"], cwd=repo, check=True)
     assert ci.tree_state(repo) == "clean"
-    (repo / "a.py").write_text("x = 2\n")
+    (repo / "src" / "a.py").write_text("x = 2\n")
     assert ci.tree_state(repo) == "dirty"
     # an untracked file is also a difference from the commit
-    (repo / "b.py").write_text("y = 1\n")
+    (repo / "src" / "a.py").write_text("x = 1\n")
+    (repo / "src" / "b.py").write_text("y = 1\n")
+    assert ci.tree_state(repo) == "dirty"
+
+
+def test_a_launcher_or_a_test_file_does_not_make_the_banner_say_modified(tmp_path):
+    """MODIFIED is about what runs. The owner's `resume.sh` at the root (a
+    commented copy of his resume line) made every banner say it, and a word
+    that is always there says nothing (T-0194, coordinator 2026-12-09)."""
+    repo = tmp_path / "r"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@t"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+    for f in ("resume.sh", "pyproject.toml", "src/a.py", "tests/test_a.py"):
+        (repo / f).write_text("1\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "one"], cwd=repo, check=True)
+    (repo / "resume.sh").write_text("# claude --resume ...\n")
+    (repo / "tests" / "test_a.py").write_text("2\n")
+    (repo / "tests" / "test_new.py").write_text("3\n")
+    assert ci.tree_state(repo) == "clean"
+    (repo / "pyproject.toml").write_text("2\n")
+    assert ci.tree_state(repo) == "dirty"
+    (repo / "pyproject.toml").write_text("1\n")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "prompt.md").write_text("a prompt the package loads\n")
     assert ci.tree_state(repo) == "dirty"
 
 
