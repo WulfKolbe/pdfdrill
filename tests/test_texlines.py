@@ -199,3 +199,58 @@ def test_a_substitution_pairs_letters_or_unnamed_glyphs_only():
     tex = _tex(["abcgdef"])
     pub = _pub([("abcдdef", 700, False)])
     assert len(T.align_page(pub, tex)) == 7           # д for g: a letter for a letter
+
+
+def test_a_glyph_name_names_the_character_its_variants_too():
+    assert T.glyph_char("summationtext.1") == "∑"
+    assert T.glyph_char("summationdisplay.1") == "∑"
+    assert T.glyph_char("parenleft") == "("
+    assert T.glyph_char("Delta") == "Δ"             # the letter, not the increment sign U+2206
+    assert T.glyph_char("uni2211") == "∑"
+    assert T.glyph_char("vector") is None
+
+
+def _font_pdf(path, base, names):
+    """a PDF with one font whose embedded program carries `dup N /name put` lines"""
+    prog = b"/Encoding 256 array\n" + b"".join(b"dup %d /%s put\n" % (k, v.encode()) for k, v in names.items())
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Count 0 /Kids [] >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+%s /FontDescriptor 4 0 R >>" % base.encode(),
+            b"<< /Type /FontDescriptor /FontName /ABCDEF+%s /FontFile 5 0 R >>" % base.encode(),
+            b"<< /Length %d >>\nstream\n" % len(prog) + prog + b"\nendstream"]
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    path.write_bytes(bytes(out))
+    return path
+
+
+def test_an_unnamed_tex_slot_is_named_by_the_published_fonts_glyph_name(tmp_path):
+    """1805.01788: newtx's LMX 0xcd is no table's; its font calls it summationtext.1"""
+    from types import SimpleNamespace as C
+    names = T.font_glyph_names(_font_pdf(tmp_path / "f.pdf", "txexs", {0xCD: "summationtext.1"}))
+    assert names == {"txexs": {0xCD: "summationtext.1"}}
+    tex = [{"page": 1, "id": "t0", "items": [("g", "LMX", "ntxexx/m/n/9", "�LMX:cd")]}]
+    P = {"chars": [(C(fontname="ABCDEF+txexs"), 0, False)]}
+    assert T.name_unnamed_slots(P, tex, {0: (0, 0)}, names) == 1
+    assert tex[0]["items"][0][3] == "∑"
+
+
+def test_scripts_in_texs_order_are_the_authors(tmp_path):
+    """1904.01966 p19: V_{~\\mu}^{r} is set superscript first; every pair of the display came out
+    swapped against the source, no run of two survived, and the line counted as generated"""
+    (tmp_path / "a.tex").write_text("i.e.,%\n\\[\n\\delta V_{~\\mu}^{r}V_{r}^{~\\mu}+V_{~\\mu}^{r}"
+                                    "\\delta V_{r}^{~\\mu}=0~.\n\\]\nRaising and lowering\n")
+    g = lambda enc, c: ("g", enc, "cmm", c)
+    items = [g("OML", c) for c in "δVrμVμr"] + [g("OT1", "+")] + [g("OML", c) for c in "VrμδVμr"] \
+        + [g("OT1", "="), g("OT1", "0"), g("OML", ".")]
+    hit, share = T._verify_line({"items": items}, [("a.tex", 4)], T._Sources(tmp_path))
+    assert share == 1.0 and len(hit) >= 17
+    # a line whose maths letters are NOT all in the source stays below the bar
+    items = [g("OML", c) for c in "qVwxzk"]                  # only V is in the source
+    _, share = T._verify_line({"items": items}, [("a.tex", 4)], T._Sources(tmp_path))
+    assert share < 0.5

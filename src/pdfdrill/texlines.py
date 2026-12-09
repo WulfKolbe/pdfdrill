@@ -468,6 +468,80 @@ def keys_of(t: str, font: str = "") -> list[str]:
 _FOLD = {"ϕ": "φ", "ϵ": "ε", "ϑ": "θ", "ϖ": "π", "ϱ": "ρ", "ς": "σ", "∘": "◦", "ℓ": "l"}
 
 
+# --------------------------------------------------------------------------- glyph names
+
+
+_DUP = re.compile(rb"dup (\d+) */([^\s/]+) put")
+#: a variant's name: the glyph's name plus a size or style suffix (newtx's summationtext.1)
+_VARIANT = re.compile(r"(\.\w+|text|display|big+|Big+|med|small|large|tall|ext)+$")
+#: the Adobe Glyph List names two Greek capitals by their symbol twins; a TeX slot means the letter
+_GREEK = {"\u2206": "\u0394", "\u2126": "\u03a9"}
+
+
+def font_glyph_names(pdf: Path) -> dict:
+    """{base font name (no subset tag): {code: glyph name}} from every embedded Type 1 program's own
+    Encoding. A TeX slot no table of ours names (newtx's LMX 0xcd) is that code in this font
+    (`summationtext.1`); the published PDF carries the font TeX set it in."""
+    from pdfminer.pdfdocument import PDFDocument
+    from pdfminer.pdfparser import PDFParser
+    from pdfminer.pdftypes import resolve1
+    out: dict = {}
+    with open(pdf, "rb") as fh:
+        doc = PDFDocument(PDFParser(fh))
+        for xref in doc.xrefs:
+            for oid in xref.get_objids():
+                try:
+                    o = resolve1(doc.getobj(oid))
+                    if not (isinstance(o, dict) and "FontDescriptor" in o and "BaseFont" in o):
+                        continue
+                    fd = resolve1(o["FontDescriptor"])
+                    ff = resolve1(fd.get("FontFile")) if isinstance(fd, dict) else None
+                    if ff is None:
+                        continue
+                    names = {int(m.group(1)): m.group(2).decode("latin-1")
+                             for m in _DUP.finditer(ff.get_data())}
+                    if names:
+                        base = str(resolve1(o["BaseFont"])).lstrip("/'").rstrip("'").split("+")[-1]
+                        out.setdefault(base, {}).update(names)
+                except Exception:                            # noqa: BLE001
+                    continue
+    return out
+
+
+def glyph_char(name: str) -> str | None:
+    """the character a glyph name stands for (Adobe Glyph List), its variant suffixes dropped"""
+    from pdfminer.glyphlist import glyphname2unicode as agl
+    for n in (name, name.split(".")[0], _VARIANT.sub("", name)):
+        if n in agl:
+            c = agl[n]
+            return _GREEK.get(c, c)
+        m = re.fullmatch(r"uni([0-9A-F]{4})", n)
+        if m:
+            return chr(int(m.group(1), 16))
+    return None
+
+
+def name_unnamed_slots(P: dict, tex: list[dict], match: dict, names: dict) -> int:
+    """give a matched TeX glyph at an unnamed slot the character its glyph name in the published font
+    says; returns how many were named. The glyph is TeX's own and the name is the font's, so the
+    character is no longer the text layer's claim."""
+    n = 0
+    for i, (li, gi) in match.items():
+        items = tex[li]["items"]
+        gix = [k for k, it in enumerate(items) if it[0] == "g"][gi]
+        g = items[gix]
+        m = _SLOT.fullmatch(g[3])
+        if not m:
+            continue
+        font = P["chars"][i][0].fontname.split("+")[-1]
+        name = names.get(font, {}).get(int(m.group(1), 16))
+        c = glyph_char(name) if name else None
+        if c:
+            items[gix] = (g[0], g[1], g[2], c)
+            n += 1
+    return n
+
+
 def best_tex_page(pk: list[str], tex: list[dict], default: int) -> int:
     """the recompile's page sharing the most 6-character runs with the published page's keys: a
     published page is not always the same page of the recompile (a different class file, a later
@@ -743,6 +817,27 @@ def _verify_line(L: dict, refs, srcs) -> tuple[dict, float]:
                     hit.setdefault(own_[b.a], howner[b.b])
     letters = [gi for gi, g in enumerate(glyphs) if g[3].isalpha()]
     share = (sum(1 for gi in letters if gi in hit) / len(letters)) if letters else 1.0
+    if share < 0.5:
+        # SCRIPTS IN TEX'S ORDER. TeX sets a superscript before its subscript; the author may write
+        # the subscript first (1904.01966: V_{~\mu}^{r}), and a display of such pairs keeps no run
+        # of two. When every maths-font glyph of the line is in its source window, as often as it
+        # occurs there, they are the author's - in another order. Text glyphs still need a run.
+        want = [gi for gi, g in enumerate(glyphs) if gi not in hit and g[1] in CM
+                and not g[3].startswith("\ufffd")]
+        free: dict = {}
+        for k, ch_ in enumerate(hay):
+            free.setdefault(ch_, []).append(k)
+        trial = {}
+        for gi in want:
+            n = unicodedata.normalize("NFKC", glyphs[gi][3]).lower()
+            spots = free.get(n) if len(n) == 1 else None
+            if not spots:
+                trial = None
+                break
+            trial[gi] = howner[spots.pop(0)]
+        if trial:
+            hit.update(trial)
+            share = (sum(1 for gi in letters if gi in hit) / len(letters)) if letters else 1.0
     if share >= 0.5:
         # A maths glyph TeX sets out of the source's order - a limit above its sum, the
         # pieces of an extensible delimiter (five glyphs for one \\left|) - counts when its
@@ -770,11 +865,16 @@ def build(pdf: Path, src: Path, work: Path, doc_id: str, pages: list[int] | None
     expand, macros = author_expander(cwd)
     srcs = _Sources(cwd, expand)
     pub = published_pages(pdf)
+    try:
+        names = font_glyph_names(pdf)
+    except Exception:                                        # noqa: BLE001
+        names = {}
     out_pages = []
     for P in pub:
         if pages and P["page"] not in pages:
             continue
         match = align_page(P, tex)
+        name_unnamed_slots(P, tex, match, names)
         H = P["height"]
         by_line: dict = {}
         for i, (c, lid, fig) in enumerate(P["chars"]):
