@@ -193,9 +193,12 @@ def summarize_fonts(fonts: list[dict[str, Any]]) -> dict[str, Any]:
 _IMG_HEADER = re.compile(r"^page\s+num\s+type", re.I)
 
 
-def fetch_pdfimages_list(pdf: Path) -> list[dict[str, Any]]:
-    """Parse `pdfimages -list <pdf>` into records keyed by (page, obj_id)."""
-    out = _run(["pdfimages", "-list", str(pdf)], timeout=60)
+def fetch_pdfimages_list(pdf: Path, first: int | None = None,
+                         last: int | None = None) -> list[dict[str, Any]]:
+    """Parse `pdfimages -list <pdf>` into records keyed by (page, obj_id);
+    pages `first`..`last` only when given."""
+    rng = (["-f", str(first)] if first else []) + (["-l", str(last)] if last else [])
+    out = _run(["pdfimages", "-list", *rng, str(pdf)], timeout=60)
     return _parse_pdfimages_list(out)
 
 

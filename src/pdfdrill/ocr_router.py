@@ -454,6 +454,26 @@ def scan_pages_for(pdf, page_count) -> list:
         return []
 
 
+#: The scan test lists the images of at most this many pages, spread over the
+#: document. `pdfimages -list` over a whole document parses every image stream:
+#: an Internet Archive volume (240 pages, each a JPX background, a JPX
+#: foreground and a JBIG2 mask) takes 99 s, past the 60 s the probe allows, so
+#: the list came back EMPTY and the volume's OCR layer was routed as a
+#: born-digital text layer. One page of it lists in 0.5 s.
+_IMAGE_SAMPLE_PAGES = 12
+
+
+def image_sample_pages(page_count) -> list:
+    """The 1-based pages the scan test lists: all of them up to
+    `_IMAGE_SAMPLE_PAGES`, otherwise that many spread evenly, first and last
+    included."""
+    n = int(page_count or 0)
+    if n <= _IMAGE_SAMPLE_PAGES:
+        return list(range(1, n + 1))
+    k = _IMAGE_SAMPLE_PAGES
+    return sorted({1 + round(i * (n - 1) / (k - 1)) for i in range(k)})
+
+
 def _images_and_page_size(pdf):
     from pathlib import Path as _P
 
@@ -461,8 +481,15 @@ def _images_and_page_size(pdf):
     from .pdfinfo_layers import fetch_pdfinfo_struct
     info = fetch_pdfinfo_struct(_P(pdf)) or {}
     pw, ph = _page_size_pt(info)
+    n = int(info.get("pages") or 0)
+    if n and n > _IMAGE_SAMPLE_PAGES:
+        rows = []
+        for p in image_sample_pages(n):
+            rows += fetch_pdfimages_list(pdf, first=p, last=p) or []
+    else:
+        rows = fetch_pdfimages_list(pdf) or []
     imgs = []
-    for r in fetch_pdfimages_list(pdf) or []:
+    for r in rows:
         xppi = float(r.get("x_ppi") or 0) or 72.0
         yppi = float(r.get("y_ppi") or 0) or 72.0
         imgs.append({"page": r.get("page"),
@@ -493,7 +520,8 @@ def scanned_images_for(pdf, page_count) -> "Optional[bool]":
         imgs, pw, ph = _images_and_page_size(pdf)
         if not (pw and ph):
             return None
-        return is_scanned_page_images(imgs, page_count, pw, ph)
+        # the share is taken over the pages that were listed
+        return is_scanned_page_images(imgs, len(image_sample_pages(page_count)), pw, ph)
     except Exception:                                        # noqa: BLE001
         return None
 
