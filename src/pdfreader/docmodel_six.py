@@ -9055,6 +9055,10 @@ def to_lines_json(pages: list[PageNode],
                 "page_width": round((p.rect[2] - p.rect[0]) * k),
                 "page_height": round((p.rect[3] - p.rect[1]) * k),
                 "px_per_pt": round(k, 6),
+                # drillgroup contracts/frames.md §2: the affine from these pixels to the canonical frame
+                # (points, top-left of the displayed crop box). The boxes are the crop box's, at k px per
+                # point, top-left origin, so it is a scale: px250 -> [72/250, 0, 0, 72/250, 0, 0].
+                "to_canonical": [round(1 / k, 9), 0, 0, round(1 / k, 9), 0, 0],
                 "source": "pdfminer-docmodel",
                 "diagrams": [_px_region(d, p, k) for d in p.diagrams],
                 "fills": [
