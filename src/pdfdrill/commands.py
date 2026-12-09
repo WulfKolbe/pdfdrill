@@ -13250,7 +13250,8 @@ def cmd_inspect(pdf: Path, pages: str | None = None, embed: bool = True,
         note = "" if mode != "embed" or pages_dir else " (boxes-only — no page images)"
     return (f"Docmodel inspector: {n_el} elements over {n_pages} page(s){note}. "
             f"Open {rel} in a browser (hover the tree to highlight boxes; click "
-            f"an element for its full record).")
+            f"an element for its full record)."
+            + _underlay_sentence(_lines_text_layer(_lines_json_path(pdf))))
 
 
 def _deliver_region_crop(pdf: Path, sc: "Sidecar", page: int,
@@ -18670,6 +18671,7 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     # when its pinned binaries are declared (cdisplay.py; nothing otherwise).
     from . import cdisplay as _cd
     data, _n_c, c_note = _cd.splice(pdf, data)
+    data = _mark_ocr_underlay(pdf, pages, data)
     _mio._atomic_write(lines_path, json.dumps(data))
     # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
     # --columns keeps the reader's order and moves only what a column gutter
@@ -18709,7 +18711,72 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     return (f"glyphlines: read {pdf.name} with the glyph reader — {len(data['pages'])} "
             f"page(s), {n_lines} typed line(s) ({shape}). Wrote "
             f"{lines_path.name}{proj}.{kept}{order_note} Next: `pdfdrill model {pdf.name}` "
-            f"builds the docmodel from it; every projection follows.")
+            f"builds the docmodel from it; every projection follows."
+            + _underlay_sentence(data.get("text_layer")))
+
+
+#: What a reading of a scan's OCR layer is, in the words `drill` uses.
+_UNDERLAY_NOTE = ("a scan's OCR UNDERLAY: somebody else's reading of the page, "
+                  "read as it is. It is not the page's truth and it carries no "
+                  "mathematics.")
+
+
+def _mark_ocr_underlay(pdf: Path, pages, data: dict) -> dict:
+    """T-0194 - A READING OF AN OCR LAYER SAYS SO, in the lines.json itself.
+
+    `drill` said "OCR UNDERLAY" in its report, but the file it left called
+    itself `pdfminer-docmodel` like any born page, and `inspect` repeated
+    that. The reader already knows (`ocr` on each line, `_ocr_layer_page`);
+    this writes it down: top-level `text_layer` (before `pages`, so the first
+    kilobytes carry it) and `text_layer` on each such page.
+    """
+    ocr_pages = sorted({getattr(p, "page", 0) for p in pages
+                        if any(getattr(ln, "ocr", False) for ln in getattr(p, "lines", []))})
+    if not ocr_pages:
+        return data
+    try:
+        from .pdfinfo_layers import fetch_pdfinfo_struct
+        info = fetch_pdfinfo_struct(pdf) or {}
+    except Exception:                                        # noqa: BLE001
+        info = {}
+    mark = {"kind": "ocr_underlay", "pages": ocr_pages,
+            "producer": str(info.get("producer") or ""),
+            "creator": str(info.get("creator") or ""),
+            "note": _UNDERLAY_NOTE}
+    on = set(ocr_pages)
+    for pg in data.get("pages", []):
+        if pg.get("page") in on:
+            pg["text_layer"] = "ocr_underlay"
+    out = {k: v for k, v in data.items() if k != "pages"}
+    out["text_layer"] = mark
+    out["pages"] = data.get("pages", [])
+    return out
+
+
+def _underlay_sentence(mark) -> str:
+    if not isinstance(mark, dict) or mark.get("kind") != "ocr_underlay":
+        return ""
+    by = mark.get("creator") or mark.get("producer") or "an unnamed producer"
+    return (f"\n  Its text is {_UNDERLAY_NOTE} ({len(mark.get('pages', []))} "
+            f"page(s); made by {by}).")
+
+
+def _lines_text_layer(lines_path: Path):
+    """the `text_layer` mark from the first 64 KB of a lines.json, or None"""
+    import re as _re
+    try:
+        with open(lines_path, "rb") as fh:
+            head = fh.read(65536).decode("utf-8", "replace")
+    except OSError:
+        return None
+    i = head.find('"text_layer": {')
+    if i < 0:
+        return None
+    m = _re.match(r'"text_layer": (\{.*?\})', head[i:])
+    try:
+        return json.loads(m.group(1)) if m else None
+    except ValueError:
+        return None
 
 
 def _glyph_projections(pdf: Path, pages, key: str) -> str:
