@@ -6189,20 +6189,31 @@ def _group_by_stream(glyphs: list[GlyphNode]) -> "list[list[GlyphNode]] | None":
     """An OCR layer's lines, cut where its content stream returns.
 
     In stream order a new line starts where a glyph stands left of the one
-    before it by more than two of its sizes (a carriage return), or where
-    its baseline moves by more than 0.6 of its size (a jump to another
-    block). The skew's rise between neighbouring words is a few tenths of a
-    point, so it never cuts. None when any glyph has no stream position: the
-    caller groups by baseline as before.
+    before it by more than two of the line's sizes (a carriage return), or
+    where its box does not overlap the line's band at all (a jump to another
+    block). The band runs from the median bottom to the highest top of the
+    line's last ten glyphs: it follows the skew's rise, a few tenths of a
+    point a word, and a superscript overlaps it. A glyph of the next line,
+    a pitch lower, does not. Sizes do not decide it: an OCR engine fits each
+    word's size to its width, and on lib:025f p153 a size threshold cut both
+    after a raised `2` (3.7 pt up) and before the 3.4 pt `]` that followed;
+    a median top cut the `2` too, because six 4.8 pt glyphs of "[i.e.,"
+    just before it held the median under its bottom.
+    None when any glyph has no stream position: the caller groups by
+    baseline as before.
     """
     if not glyphs or any(g.stream < 0 for g in glyphs):
         return None
+    from statistics import median
     seq = sorted(glyphs, key=lambda g: g.stream)
     out, cur = [], [seq[0]]
     for prev, g in zip(seq, seq[1:]):
-        size = max(g.size, prev.size, 1.0)
+        last = cur[-10:]
+        size = max(median(x.size for x in last), 1.0)
+        lo = median(x.rect[1] for x in last)
+        hi = max(x.rect[3] for x in last)
         back = g.rect[0] < prev.rect[0] - 2.0 * size
-        jump = abs(g.rect[1] - prev.rect[1]) > 0.6 * size
+        jump = g.rect[3] < lo or g.rect[1] > hi
         if back or jump:
             out.append(cur)
             cur = []

@@ -77,3 +77,35 @@ def test_a_born_page_carries_no_mark(tmp_path):
     from pdfdrill import commands as C
     assert C._underlay_sentence(None) == ""
     assert C._mark_ocr_underlay(tmp_path / "x.pdf", [], {"pages": []}) == {"pages": []}
+
+
+
+#: lib:025f p153 as the reader saw it (stream, text, x0, bottom, top, size): OCR word
+#: sizes fitted to their widths, a raised 2, a tiny ], then the line goes on;
+#: then the first glyphs of the next line, 10.8 pt lower.
+P153 = [(676, "number", 144.3, 47.3, 56.5, 9.21), (682, "[i.e.,", 181.5, 46.4, 51.1, 4.76),
+        (688, "in", 202.9, 47.9, 54.6, 6.68), (690, "1,", 215.5, 46.5, 51.8, 5.29),
+        (692, ",", 231.6, 46.9, 49.5, 2.59), (693, "x", 237.3, 47.9, 55.9, 7.98),
+        (694, "2", 242.5, 51.6, 56.0, 4.39), (695, "]", 245.4, 47.0, 50.4, 3.39),
+        (696, "three", 251.4, 47.9, 55.2, 7.30), (720, "taken", 37.8, 37.1, 44.4, 7.30)]
+
+
+def _glyphs(rows):
+    from types import SimpleNamespace as G
+    out = []
+    for stream, word, x0, y0, y1, size in rows:
+        w = (y1 - y0) * 0.6
+        for k, ch in enumerate(word):
+            out.append(G(stream=stream * 10 + k, text=ch, size=size,
+                         rect=(x0 + k * w, y0, x0 + (k + 1) * w, y1)))
+    return out
+
+
+def test_a_superscript_in_an_ocr_line_stays_in_its_line():
+    """Neither the pair's size (cut after the 2 and before the ]) nor the
+    line's median top (six 4.8 pt glyphs of "[i.e.," held it under the 2's
+    bottom) may decide; the next line still starts a new group."""
+    from pdfreader import docmodel_six as D
+    groups = D._group_by_stream(_glyphs(P153))
+    texts = ["".join(g.text for g in grp) for grp in groups]
+    assert texts == ["number[i.e.,in1,,x2]three", "taken"], texts
