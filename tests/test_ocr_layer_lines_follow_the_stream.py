@@ -55,8 +55,9 @@ def test_a_skewed_invisible_line_is_read_whole_and_marked_as_ocr(tmp_path):
     pytest.importorskip("pdfminer")
     from pdfdrill import commands as C
     pdf = skewed_ocr_page(tmp_path / "ocr.pdf")
+    # the mark comes with the reading itself: inspect reaches the reader through
+    # the born-digital default, not through glyphlines (zbMATH 71_1 acceptance)
     pages, data = C._glyph_reading(pdf, "ocr")
-    data = C._mark_ocr_underlay(pdf, pages, data)
     texts = [l["text"] for p in data["pages"] for l in p["lines"]
              if l["type"] != "column" and l["text"].strip()]
     words = [[w for w in re.findall(r"[a-z]+", t) if w not in ("texttt", "textsf")] for t in texts]

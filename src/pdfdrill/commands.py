@@ -2071,7 +2071,9 @@ def _glyph_reading(pdf: Path, key: str) -> "tuple":
     """
     from pdfreader import docmodel_six as _dm
     pages = _dm.build(str(pdf))
-    return pages, _dm.to_lines_json(pages, doc_id=key)
+    # T-0194: marked HERE, so every path that writes this reading carries the
+    # mark -- inspect reaches it through the born-digital default, not glyphlines
+    return pages, _mark_ocr_underlay(pdf, pages, _dm.to_lines_json(pages, doc_id=key))
 
 
 def _write_glyph_lines(pdf: Path) -> bool:
@@ -18671,7 +18673,6 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     # when its pinned binaries are declared (cdisplay.py; nothing otherwise).
     from . import cdisplay as _cd
     data, _n_c, c_note = _cd.splice(pdf, data)
-    data = _mark_ocr_underlay(pdf, pages, data)
     _mio._atomic_write(lines_path, json.dumps(data))
     # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
     # --columns keeps the reader's order and moves only what a column gutter
