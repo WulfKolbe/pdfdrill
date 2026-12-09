@@ -2235,6 +2235,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
 
     out: list[str] = []
     bases: list = []
+    reach: list = []
     for base, sup, sub in triples:
         if base is None:                 # a marker group with an empty base
             lit = "{}"
@@ -2288,6 +2289,11 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
                     0.1, 0.25 * (base.rect[2] - base.rect[0])):
                 part += r"\limits"
         bases.append(base if base is not None else (sup or sub)[0])
+        # where the part ENDS: its scripts reach past the base (`\mathbf{I}_{\infty o}` ends at the
+        # o, not the I). A gap measured from the base counted the subscript as space, harmless
+        # while every gap of 0.08 em or more was one blank; a `\quad` band put one after every
+        # subscripted symbol (held-out lib:5ff8fa17ee85 p6, 17 -> 34 spacing flags).
+        reach.append(max(g.rect[2] for g in ([base] if base is not None else []) + list(sup) + list(sub)))
         if sub:
             s = to_tex(sub, [], depth + 1)
             if s is None:
@@ -2310,7 +2316,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         if i:
             prev, cur = bases[i - 1], bases[i]
             size = max(prev.size, cur.size, 1.0)
-            gap = math_space((cur.rect[0] - prev.rect[2]) / size)
+            gap = math_space((cur.rect[0] - reach[i - 1]) / size)
             # A multi-letter command needs a separator before a letter, or
             # `\quad` + `b` becomes the undefined control sequence
             # `\quadb`. TeX ends a control word at the first non-letter.

@@ -47,7 +47,7 @@ def _text(ln):
 def test_a_semicolon_and_a_closing_bracket_stay_in_the_maths():
     t = _text(_line("semicolon"))
     assert "(Z; \\overline{M} X )" in t, t
-    assert t.endswith("\\overline{M}_{0} X )$"), t
+    assert t.endswith("\\overline{M}_{0}X )$"), t   # no blank after a script that touches (state 161)
 
 
 def test_only_the_open_bracket_is_closed_inside_the_maths():

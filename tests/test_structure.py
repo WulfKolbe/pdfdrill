@@ -158,9 +158,11 @@ class TestFractions:
         valid LaTeX saying something else.
         """
         num, den, rule = self._frac()
-        base = g("Gamma", 10.0, 100.0, 20.0)
-        sub = g("alpha", 7.0, 97.0, 26.0)
-        sup = g("star", 7.0, 104.0, 26.0)
+        # Γ 0.2 em after the fraction's end (x 5): a blank. At x 20 it stood 1.5 em off, which
+        # is a `\\quad` now that a gap of 0.7 em or more is written (state 161).
+        base = g("Gamma", 10.0, 100.0, 7.0)
+        sub = g("alpha", 7.0, 97.0, 13.0)
+        sup = g("star", 7.0, 104.0, 13.0)
         out = structure.to_tex([num, den, base, sub, sup], [rule])
         assert out == r"\frac{1}{2} \Gamma_{\alpha}^{\star}"
 

@@ -59,7 +59,7 @@ def test_a_comma_in_a_maths_font_does_not_make_a_label_maths():
     t = _text(_line("greedy"))
     # B12: whole, as one maths span (its brackets are CMR7), never split at
     # the comma.
-    assert t == (r"$\text{rrd}(\text{\textbf{\textsc{Greedy}}}_{\text{spc}} , "
+    assert t == (r"$\text{rrd}(\text{\textbf{\textsc{Greedy}}}_{\text{spc}}, "
                  r"\text{\textbf{\textsc{Greedy}}})$"), t
 
 

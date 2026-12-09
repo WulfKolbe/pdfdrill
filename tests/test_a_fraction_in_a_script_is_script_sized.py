@@ -36,4 +36,4 @@ def test_the_exponent_keeps_its_fraction():
     rules = [RuleNode(**{k: _tup(v) for k, v in r.items()}) for r in d["rules"]]
     tex = S.to_tex(sorted(glyphs, key=lambda g: g.rect[0]), rules)
     assert tex is not None, "the row is refused again"
-    assert r"\mathrm{e}^{( \frac{1}{2} t^{2} -t)}" in tex, tex
+    assert r"\mathrm{e}^{( \frac{1}{2} t^{2}-t)}" in tex, tex   # gaps from the script's end (state 161)

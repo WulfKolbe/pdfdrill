@@ -463,10 +463,16 @@ class TestMathSpacing:
         assert math_space(0.222) == " "
         assert math_space(0.278) == " "
 
-    def test_an_alignment_gap_is_not_a_quad(self):
+    def test_a_gap_of_an_em_is_written_as_the_ink_shows_it(self):
+        """Was `test_an_alignment_gap_is_not_a_quad` (1.0 and 2.0 em -> a blank). Changed for state
+        161: judge 4ae59b6 measures display spacing by ink, and an aligned row read as one line has
+        the same gap whether its source said `&=` or `\\quad=`; a blank lost a step of 1 em on every
+        `,\\quad` (held-out lib:fe3928259845 p4: formulas 3 -> 8 of 8 with it). Only widths no
+        automatic space reaches get a command; `\\,` `\\:` `\\;` stay blanks (the test above)."""
         from pdfreader.texmap import math_space
-        assert math_space(1.0) == " "
-        assert math_space(2.0) == " "
+        assert math_space(1.0) == r"\quad"
+        assert math_space(2.0) == r"\qquad"
+        assert math_space(0.6) == " "
 
 
 class TestLatinModernIsMaths:

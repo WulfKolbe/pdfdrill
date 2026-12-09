@@ -57,4 +57,4 @@ def test_sums_with_two_script_levels_and_the_tail_variable():
                      type=d["type"], glyphs=_glyphs(d), rules=_rules(d))
     text = " ".join(dm.span_reading_text(sp) for sp in ln.spans)
     assert r"\frac{\sum_{l =1}^{m} a_{i 1}^{l}}{\sum_{l =1}^{m} r_{i 1}^{l}}" in text, text
-    assert r"\forall u_{i 1} , u_{i 2} ." in text, text
+    assert r"\forall u_{i 1}, u_{i 2}." in text, text   # gaps from the script's end (state 161)
