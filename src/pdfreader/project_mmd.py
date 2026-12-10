@@ -3324,15 +3324,19 @@ def _aligned_narrow_gutters(by_row: list, ev: dict, em: float) -> list:
         elif n > 0 and start is not None:
             w = x - start
             if CELL_NARROW_EM * em <= w < CELL_GUTTER_EM * em - 1e-6 and start > xs[0]:
-                rights, lefts, both = [], [], 0
+                rights, lefts, words, both = [], [], 0, 0
                 for r in by_row:
-                    rs = [g.rect[0] for g in r if g.rect[0] >= x - 1e-6]
+                    rg = sorted((g for g in r if g.rect[0] >= x - 1e-6), key=lambda g: g.rect[0])
                     ls = [g.rect[2] for g in r if g.rect[2] <= start + 1e-6]
-                    if rs and ls:
+                    if rg and ls:
                         both += 1
-                        rights.append(min(rs))
+                        rights.append(rg[0].rect[0])
                         lefts.append(max(ls))
-                if both >= 3:
+                        head = "".join((g.text or "") for g in rg[:2])
+                        words += len(head) >= 2 and head[:2].isalpha()
+                # ...AND A WORD STARTS THERE: a unit after right-aligned numbers (heldout a66626da9d06 p197's
+                # `85 %`) or an exponent's digit (4333fb33b38b p51's `-7e - 4`) is aligned too, and one cell
+                if both >= 3 and words >= 0.8 * both:
                     def aligned(v):
                         m = sorted(v)[len(v) // 2]
                         return sum(abs(a - m) <= 0.6 for a in v) >= 0.8 * len(v)

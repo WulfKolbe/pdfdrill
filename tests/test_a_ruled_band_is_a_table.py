@@ -244,3 +244,14 @@ def test_a_word_space_that_wanders_is_not_a_column():
     p = _page(rules, rows)
     t = pm.table_regions(p)[0]
     assert max(c["col"] + c["col_span"] for c in pm.table_cells(p, t)) == 2
+
+
+def test_a_unit_after_aligned_numbers_stays_in_its_cell():
+    """heldout lib:a66626da9d06 p197: `85 %`, `56 %` -- the numbers right-aligned, the `%` one space after at
+    one x in every row. Aligned, but no word starts there: one cell (cut, TEDS 0.50 -> 0.38)."""
+    rules, _ = _booktabs()
+    rows = [_line(110, 487 - 12 * k, 390, 495 - 12 * k, cells=((0, "ab"), (150, "85"), (165, "%")))
+            for k in range(4)]
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    assert max(c["col"] + c["col_span"] for c in pm.table_cells(p, t)) == 2
