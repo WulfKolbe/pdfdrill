@@ -11,6 +11,7 @@ P6, 2103.01507 p118 and 0864 p4: maths spans and numbered displays.
 
 The lines are the pages' own, frozen.
 """
+import re
 import json
 import sys
 from pathlib import Path
@@ -23,6 +24,12 @@ from pdfreader.texmap import TexToken
 
 FIX = Path(__file__).parent / "fixtures" / "spans_at_semicolons_and_closers.lines.json"
 
+
+
+def _unspaced(s):
+    """the LaTeX without its spaces: this test is about structure; the spacing, measured from the
+    page since state 161, is tested in test_an_authors_quad_is_read_from_its_gap"""
+    return re.sub(r"\\[,:; !]|\\hspace\{[^}]*\}|\\q?quad|\s", "", s)
 
 def _tup(v):
     return tuple(v) if isinstance(v, list) else v
@@ -46,7 +53,7 @@ def _text(ln):
 
 def test_a_semicolon_and_a_closing_bracket_stay_in_the_maths():
     t = _text(_line("semicolon"))
-    assert "(Z; \\overline{M} X )" in t, t
+    assert _unspaced("(Z; \\overline{M} X )") in _unspaced(t), t
     assert t.endswith("\\overline{M}_{0}X )$"), t   # no blank after a script that touches (state 161)
 
 

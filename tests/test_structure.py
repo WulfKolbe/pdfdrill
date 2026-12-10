@@ -105,7 +105,9 @@ class TestAbstention:
         """
         sup = g("alpha", 7.0, 104.0, 0.0)
         base = g("beta", 10.0, 100.0, 6.0)
-        assert structure.to_tex([sup, base]) == r"{}^{\alpha} \beta"
+        # β stands 0.25 em after the script; TeX puts nothing between two ords, so the
+        # gap is written (state 161: only TeX's own space goes unwritten)
+        assert structure.to_tex([sup, base]) == r"{}^{\alpha}\:\beta"
 
     def test_unidentified_glyph_refuses_the_whole_span(self):
         a = g("alpha", 10.0, 100.0, 0.0)
@@ -158,13 +160,13 @@ class TestFractions:
         valid LaTeX saying something else.
         """
         num, den, rule = self._frac()
-        # Γ 0.2 em after the fraction's end (x 5): a blank. At x 20 it stood 1.5 em off, which
-        # is a `\\quad` now that a gap of 0.7 em or more is written (state 161).
-        base = g("Gamma", 10.0, 100.0, 7.0)
-        sub = g("alpha", 7.0, 97.0, 13.0)
-        sup = g("star", 7.0, 104.0, 13.0)
+        # Γ abuts the fraction's end (x 5), as TeX sets two ords. At x 20 it stood 1.5 em off,
+        # which is a `\\quad` now that the author's spaces are written (state 161).
+        base = g("Gamma", 10.0, 100.0, 5.0)
+        sub = g("alpha", 7.0, 97.0, 11.0)
+        sup = g("star", 7.0, 104.0, 11.0)
         out = structure.to_tex([num, den, base, sub, sup], [rule])
-        assert out == r"\frac{1}{2} \Gamma_{\alpha}^{\star}"
+        assert out == r"\frac{1}{2}\Gamma_{\alpha}^{\star}"
 
     def test_page209_matches_mathpix(self, page209):
         """End-to-end against an independent reading of the same page.
@@ -281,7 +283,9 @@ class TestWideAccents:
         acc = self._acc("hatwide", 127.0, 133.6, 147.1)
         right = self._base("B", 137.6, 146.5, 145.2, family="math-italic")
         out = structure.to_tex([left, base, acc, right])
-        assert out == r"A \widehat{\otimes} B"
+        # the page leaves 0.22 em either side; an accented atom is an Ord in TeX, which puts no
+        # space there, so the measured space is written (state 161)
+        assert out == r"A\:\widehat{\otimes}\:B"
 
     def test_zero_width_accent_uses_the_nearest_glyph(self):
         """The accent may carry NO advance width, so its box gives no extent."""

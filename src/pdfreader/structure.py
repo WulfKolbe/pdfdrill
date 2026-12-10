@@ -671,14 +671,14 @@ def _weave_underscores(triples, unders, depth: int) -> str | None:
         part = lit
         if sub:
             mine = _inside(sub)
-            s = to_tex(sub, list(mine), depth + 1)
+            s = _script_tex(sub, list(mine), depth + 1)
             if s is None:
                 return None
             taken.update(id(r) for r in mine)
             part += f"_{{{s}}}"
         if sup:
             mine = _inside(sup)
-            s = to_tex(sup, list(mine), depth + 1)
+            s = _script_tex(sup, list(mine), depth + 1)
             if s is None:
                 return None
             taken.update(id(r) for r in mine)
@@ -1296,6 +1296,24 @@ _NEGATED = {
 }
 
 
+#: what a fraction part's LaTeX starts with: TeX sets \\nulldelimiterspace either side of it
+_FRACTION_HEADS = (r"\frac", r"\tfrac", r"\dfrac", r"\cfrac", r"\binom", r"\tbinom", r"\dbinom", r"\genfrac")
+
+
+#: how deep inside a sub- or superscript the current to_tex call is. TeX drops its medium and thick
+#: spaces in script style; a radicand, a numerator or a matrix cell keeps them, so `depth` cannot say it.
+_SCRIPT_DEPTH = [0]
+
+
+def _script_tex(glyphs, rules, depth):
+    """to_tex for a sub- or superscript: in script style"""
+    _SCRIPT_DEPTH[0] += 1
+    try:
+        return to_tex(glyphs, rules, depth)
+    finally:
+        _SCRIPT_DEPTH[0] -= 1
+
+
 def _merge_negations(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     """Fuse a negation slash with the relation it strikes through.
 
@@ -1827,12 +1845,15 @@ def _merge_radicals(glyphs: list[GlyphNode], rules: list[RuleNode], depth: int):
             # span refused: `\sqrt{\frac{9+2\mu^2}{2(8-N_f)}}` assembled
             # correctly and was thrown away one pass later.
             base = glyphs[si]
+            # the root's box is the SIGN's and the radicand's: from the radicand alone, the gap before
+            # the root counted the sign as space (state 161: `=\\quad\\sqrt`)
+            whole = idxs + [si]
             out.append(GlyphNode(
                 id=base.id, page=base.page,
-                rect=(min(glyphs[k].rect[0] for k in idxs),
-                      min(glyphs[k].rect[1] for k in idxs),
-                      max(glyphs[k].rect[2] for k in idxs),
-                      max(glyphs[k].rect[3] for k in idxs)),
+                rect=(min(glyphs[k].rect[0] for k in whole),
+                      min(glyphs[k].rect[1] for k in whole),
+                      max(glyphs[k].rect[2] for k in whole),
+                      max(glyphs[k].rect[3] for k in whole)),
                 text=base.text, cid=-1, glyphname=base.glyphname,
                 fontname=base.fontname, family=base.family, size=base.size,
                 tex=TexToken(rf"\sqrt{{{body}}}", "atom", None, "corpus"),
@@ -1953,12 +1974,15 @@ def _merge_overlines(glyphs: list[GlyphNode],
                     return glyphs, set()
                 cmd = rf"\sqrt[{deg}]"
             base = glyphs[idxs[0]]
+            # the box takes in the radical sign and its index too (glyph i is the group's leftmost)
+            whole = list(idxs) + list(roots.get(i, [])) + [i]
+            bar = bars[bi].rect   # and the bar: it overhangs the letters it covers
             out.append(GlyphNode(
                 id=base.id, page=base.page,
-                rect=(min(glyphs[k].rect[0] for k in idxs),
-                      min(glyphs[k].rect[1] for k in idxs),
-                      max(glyphs[k].rect[2] for k in idxs),
-                      max(glyphs[k].rect[3] for k in idxs)),
+                rect=(min([glyphs[k].rect[0] for k in whole] + [bar[0]]),
+                      min(glyphs[k].rect[1] for k in whole),
+                      max([glyphs[k].rect[2] for k in whole] + [bar[2]]),
+                      max(glyphs[k].rect[3] for k in whole)),
                 text=base.text, cid=-1, glyphname=base.glyphname,
                 fontname=base.fontname, family=base.family, size=base.size,
                 tex=TexToken(rf"{cmd}{{{inner}}}", "atom", None, "corpus"),
@@ -2236,6 +2260,8 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     out: list[str] = []
     bases: list = []
     reach: list = []
+    classes: list = []
+    fracs: list = []
     for base, sup, sub in triples:
         if base is None:                 # a marker group with an empty base
             lit = "{}"
@@ -2275,7 +2301,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             if (sub and sup and base.tex.kind == "bigop"
                     and min(g.rect[0] for g in sub) < base.rect[2] - 0.1
                     and min(g.rect[0] for g in sup) >= base.rect[2] - 0.1):
-                s_up = to_tex(sup, [], depth + 1)
+                s_up = _script_tex(sup, [], depth + 1)
                 if s_up is None:
                     return None
                 part = rf"\sideset{{}}{{^{{{s_up}}}}}{part}\limits"
@@ -2294,13 +2320,16 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         # while every gap of 0.08 em or more was one blank; a `\quad` band put one after every
         # subscripted symbol (held-out lib:5ff8fa17ee85 p6, 17 -> 34 spacing flags).
         reach.append(max(g.rect[2] for g in ([base] if base is not None else []) + list(sup) + list(sub)))
+        # TeX's atom class of the part: its base's command decides (scripts do not change it)
+        classes.append(texmap.atom_class(lit, base.tex.kind if base is not None and base.tex else None))
+        fracs.append(bool(lit) and lit.lstrip().startswith(_FRACTION_HEADS))
         if sub:
-            s = to_tex(sub, [], depth + 1)
+            s = _script_tex(sub, [], depth + 1)
             if s is None:
                 return None
             part += f"_{{{s}}}"
         if sup:
-            s = to_tex(sup, [], depth + 1)
+            s = _script_tex(sup, [], depth + 1)
             if s is None:
                 return None
             part += f"^{{{s}}}"
@@ -2316,7 +2345,29 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         if i:
             prev, cur = bases[i - 1], bases[i]
             size = max(prev.size, cur.size, 1.0)
-            gap = math_space((cur.rect[0] - reach[i - 1]) / size)
+            # only what TeX would NOT have put there is written: the gap less its own atom space,
+            # and less the italic correction TeX adds after an italic letter that carries no script
+            raw = g_em = (cur.rect[0] - reach[i - 1]) / size
+            # TeX's \\nulldelimiterspace (1.2 pt) stands either side of a fraction, outside its bar;
+            # like the italic correction below it explains a gap and never makes one negative
+            if g_em > 0:
+                g_em -= min(g_em, (fracs[i - 1] + fracs[i]) * 1.2 / size)
+            # cmmi's italic correction, which TeX adds after a letter without scripts; it explains
+            # a gap and never makes one negative (another font's letter may have none)
+            font = (prev.fontname or "").upper()
+            if g_em > 0 and reach[i - 1] == prev.rect[2] and "CMMI" in font:
+                g_em -= min(g_em, texmap.italic_correction(prev.tex.latex if prev.tex else None))
+            # cmex's and esint's integral sign carries one too (0.444 em displayed, 0.194 in text)
+            elif g_em > 0 and reach[i - 1] == prev.rect[2] and ("CMEX" in font or "ESINT" in font):
+                g_em -= min(g_em, texmap.integral_italic_correction(
+                    prev.tex.latex if prev.tex else None, (prev.rect[2] - prev.rect[0]) / size))
+            # TeX's \\scriptspace (0.5 pt) follows every sub- and superscript
+            elif g_em > 0 and reach[i - 1] > prev.rect[2]:
+                g_em -= min(g_em, 0.5 / size)
+            gap = texmap.math_space_between(g_em, classes[i - 1], classes[i],
+                                            script=_SCRIPT_DEPTH[0] > 0)
+            if gap == "" and raw >= 0.08:
+                gap = " "   # the glyphs do not touch: a blank keeps the source readable
             # A multi-letter command needs a separator before a letter, or
             # `\quad` + `b` becomes the undefined control sequence
             # `\quadb`. TeX ends a control word at the first non-letter.

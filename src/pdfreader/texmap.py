@@ -2105,6 +2105,123 @@ _SPACING_TABLE = {
 }
 
 
+#: TeX's atom class of a maths command (plain.tex's \mathchardef and \mathcode classes). What a part of a
+#: row EMITS is the evidence: the token kinds say atom for `=`, `+` and `,` alike.
+_REL = frozenset(r"""= < > : \leq \le \geq \ge \neq \ne \equiv \sim \simeq \approx \cong \propto \in \ni
+\notin \subset \supset \subseteq \supseteq \sqsubseteq \sqsupseteq \to \rightarrow \leftarrow \gets
+\Rightarrow \Leftarrow \Leftrightarrow \leftrightarrow \Longrightarrow \Longleftarrow \Longleftrightarrow
+\longrightarrow \longleftarrow \longleftrightarrow \mapsto \longmapsto \iff \implies \impliedby \mid
+\parallel \perp \models \vdash \dashv \prec \succ \preceq \succeq \ll \gg \asymp \doteq \smile
+\frown \bowtie \uparrow \downarrow \updownarrow \Uparrow \Downarrow \hookrightarrow \hookleftarrow
+\rightharpoonup \leftharpoonup \nearrow \searrow \swarrow \nwarrow \leqslant \geqslant \lesssim
+\gtrsim \coloneqq \triangleq \nleq \ngeq \nsubseteq \twoheadrightarrow \rightleftharpoons""".split())
+_BIN = frozenset(r"""+ - * \pm \mp \times \div \cdot \ast \star \circ \bullet \cap \cup \uplus \sqcap \sqcup
+\vee \wedge \lor \land \setminus \wr \diamond \oplus \ominus \otimes \oslash \odot \bigcirc \dagger
+\ddagger \amalg \triangleleft \triangleright \bigtriangleup \bigtriangledown \rhd \lhd \unlhd \unrhd""".split())
+_PUNCT = frozenset((",", ";", r"\colon", r"\ldotp"))
+_OPEN = frozenset(("(", "[", r"\{", r"\lbrace", r"\langle", r"\lfloor", r"\lceil", r"\lvert", r"\lVert"))
+_CLOSE = frozenset((")", "]", r"\}", r"\rbrace", r"\rangle", r"\rfloor", r"\rceil", r"\rvert", r"\rVert", "!", "?"))
+_OP = frozenset(r"""\sum \prod \coprod \int \iint \iiint \oint \bigcup \bigcap \bigvee \bigwedge \bigoplus
+\bigotimes \bigodot \biguplus \bigsqcup \lim \liminf \limsup \max \min \sup \inf \det \gcd \Pr \log
+\ln \exp \sin \cos \tan \cot \sec \csc \arcsin \arccos \arctan \sinh \cosh \tanh \coth \arg \deg
+\dim \hom \ker \lg \operatorname""".split())
+_SIZE = re.compile(r"^\\(?:left|right|middle|[bB]ig+[lrm]?)(?![a-zA-Z])\s*")
+
+
+def atom_class(latex: "str | None", kind: "str | None" = None) -> str:
+    """TeX's atom class of what a part of a row emits (its base's command, scripts aside): Ord, Op, Bin,
+    Rel, Open, Close or Punct. A sized delimiter is its delimiter's; a fraction is Ord (LaTeX's \\frac
+    sets its \\over inside a group); anything not named here is Ord."""
+    if not latex:
+        return "Ord"
+    t = latex.strip()
+    if kind == "bigop":
+        return "Op"
+    m = _SIZE.match(t)
+    if m:
+        t = t[m.end():].strip()
+        if latex.lstrip().startswith(("\\left", "\\bigl", "\\Bigl", "\\biggl", "\\Biggl")):
+            return "Open"
+        if latex.lstrip().startswith(("\\right", "\\bigr", "\\Bigr", "\\biggr", "\\Biggr")):
+            return "Close"
+    head = re.match(r"\\[a-zA-Z]+|.", t)
+    h = head.group(0) if head else t
+    for cls, names in (("Rel", _REL), ("Bin", _BIN), ("Punct", _PUNCT), ("Open", _OPEN),
+                       ("Close", _CLOSE), ("Op", _OP)):
+        if h in names:
+            return cls
+    return "Ord"
+
+
+def auto_space(left: str, right: str, script: bool = False) -> float:
+    """the space, in em, TeX puts between two atoms of these classes. A Bin with no entry is an Ord (TeX's
+    rules 5 and 6: a unary minus); in scripts only the thin spaces next to an Op remain (the TeXbook's
+    parenthesised entries are dropped)."""
+    cls = _SPACING_TABLE[left][right]
+    if cls is None:
+        left = "Ord" if left == "Bin" else left
+        right = "Ord" if right == "Bin" else right
+        cls = _SPACING_TABLE[left][right] or 0
+    if script and not (cls == 1 and "Op" in (left, right)):
+        return 0.0
+    return SPACE_CLASS[cls]
+
+
+#: cmmi10's italic corrections in em (`tftopl cmmi10.tfm`, CHARIC / design size): TeX adds one after an
+#: italic letter in maths unless a script follows, so the gap is the font's, not the author's.
+_ITALIC_CORRECTION = {
+    "B": 0.05, "C": 0.072, "D": 0.028, "E": 0.058, "F": 0.139, "H": 0.081, "I": 0.078, "J": 0.096,
+    "K": 0.072, "M": 0.109, "N": 0.109, "O": 0.028, "P": 0.139, "R": 0.008, "S": 0.058, "T": 0.139,
+    "U": 0.109, "V": 0.222, "W": 0.139, "X": 0.078, "Y": 0.222, "Z": 0.072, "f": 0.108, "g": 0.036,
+    "j": 0.057, "k": 0.031, "l": 0.02, "q": 0.036, "r": 0.028, "v": 0.036, "w": 0.027, "y": 0.036,
+    "z": 0.044, r"\varGamma": 0.139, r"\varTheta": 0.028, r"\varXi": 0.076, r"\varPi": 0.081,
+    r"\varSigma": 0.058, r"\varUpsilon": 0.139, r"\varPsi": 0.11, r"\varOmega": 0.05, r"\alpha": 0.004,
+    r"\beta": 0.053, r"\gamma": 0.056, r"\delta": 0.038, r"\zeta": 0.074, r"\eta": 0.036,
+    r"\theta": 0.028, r"\nu": 0.064, r"\xi": 0.046, r"\pi": 0.036, r"\sigma": 0.036, r"\tau": 0.113,
+    r"\upsilon": 0.036, r"\psi": 0.036, r"\omega": 0.036, r"\varpi": 0.028, r"\varsigma": 0.08,
+    r"\partial": 0.056,
+}
+
+
+def italic_correction(latex: "str | None") -> float:
+    """the italic correction, in em, TeX adds after this maths-italic letter (cmmi10's), 0 if none"""
+    return _ITALIC_CORRECTION.get((latex or "").strip(), 0.0)
+
+
+def integral_italic_correction(latex: "str | None", width_em: float) -> float:
+    """cmex10's italic correction of an integral sign, in em: 0.444 for the displayed sign (0.555 em
+    wide), 0.194 for the text one (0.472 em; `tftopl cmex10.tfm`, characters "5A/"49 and "52/"48).
+    esint10 copies cmex's metrics."""
+    if (latex or "").strip() not in (r"\int", r"\oint", r"\intop", r"\ointop"):
+        return 0.0
+    return 0.444 if width_em > 0.51 else 0.194
+
+
+#: an author's space command and its width in em (`\\ ` is cmr10's interword space, 3.33 pt)
+_SPACES = ((r"\,", 3 * _MU), (r"\:", 4 * _MU), (r"\;", 5 * _MU), (r"\ ", 1 / 3))
+
+
+def math_space_between(gap_em: float, left: str, right: str, script: bool = False) -> str:
+    """The LaTeX for a measured gap between two parts of a row whose atom classes are known: TeX's own
+    space is subtracted and only the EXCESS is written, as the author's command. Within 0.12 em of
+    TeX's own space nothing is added (a blank where the glyphs do not touch, so the source stays
+    readable); a negative gap is a `\\!`."""
+    if gap_em < -0.08:
+        return r"\!"
+    excess = gap_em - auto_space(left, right, script)
+    # 0.12: a glyph's box is its advance, so neighbours with no space between them abut within about
+    # 0.05 em; TeX's smallest space, `\\,`, is 0.167 em
+    if excess < 0.12:
+        return "" if gap_em < 0.08 else " "
+    if excess < 0.42:
+        return min(_SPACES, key=lambda s: abs(s[1] - excess))[0]
+    if abs(excess - 1.0) <= 0.2:
+        return r"\quad"
+    if abs(excess - 2.0) <= 0.3:
+        return r"\qquad"
+    return r"\hspace{%.2fem}" % excess
+
+
 def space_class(gap_em: float, tol: float = 0.03) -> int | None:
     r"""Which of TeX's four spacing classes a measured gap is, or None.
 

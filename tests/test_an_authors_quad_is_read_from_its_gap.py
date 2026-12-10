@@ -46,3 +46,31 @@ def test_a_quad_after_a_comma_and_none_after_a_subscript():
     assert tex.count(r"\quad") == 1, tex
     assert r",\quad" in tex.replace(" ", ""), tex
     assert r"_{oa}=" in tex.replace(" ", ""), tex
+
+
+def test_tex_s_own_space_is_subtracted_and_the_excess_written():
+    """Board lib:6d90e8d27b8b p174 (state 161): the author's space before `dt` and around `⇒` is about
+    1/3 em, all of it below the old 0.7 em band, so each was a blank; the judge flagged 18 gaps."""
+    a, m = texmap.atom_class, texmap.math_space_between
+    assert [a("="), a(r"\Rightarrow"), a("+"), a(","), a("("), a(r"\biggl("), a(r"\sum"), a("x"),
+            a(r"\frac{1}{2}")] == ["Rel", "Rel", "Bin", "Punct", "Open", "Open", "Op", "Ord", "Ord"]
+    assert m(0.278, "Ord", "Rel") == " "             # TeX's own thick space: nothing to add
+    assert m(0.61, "Ord", "Rel") == r"\ "            # 1/3 em more than TeX's
+    assert m(0.34, "Ord", "Ord") == r"\ "            # `2\ \mathrm{d}t`: TeX puts nothing between ords
+    assert m(0.17, "Ord", "Ord") == r"\,"
+    assert m(1.11, "Punct", "Ord") == r"\quad"       # the quad plus TeX's thin space after a comma
+    assert m(1.27, "Ord", "Bin") == r"\quad"         # a table column: TeX's medium space plus a quad
+    assert m(3.3, "Ord", "Ord") == r"\hspace{3.30em}"
+    assert m(0.05, "Ord", "Ord") == ""
+    # in a script TeX drops its medium and thick spaces: the whole gap is the author's
+    assert m(0.27, "Ord", "Bin", script=True) == r"\;"
+
+
+def test_a_space_before_a_differential_is_written():
+    # 2 t \  d t : the d stands 0.34 em after the t
+    row = [_g("2", 100.0, 105.0, 500.0, "2", family="text"),
+           _g("t", 105.0, 108.6, 500.0, "t"),
+           _g("d", 112.0, 117.5, 500.0, r"\mathrm{d}", family="text"),
+           _g("t", 117.6, 121.2, 500.0, "t")]
+    tex = st.to_tex(row, [])
+    assert tex is not None and r"t\ \mathrm{d}" in tex, tex

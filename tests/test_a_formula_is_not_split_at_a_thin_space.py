@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+import re
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from pdfreader import docmodel_six as dm
@@ -16,6 +17,12 @@ from pdfreader.texmap import TexToken
 
 FIX = Path(__file__).parent / "fixtures" / "integral_with_thin_spaces.line.json"
 
+
+
+def _unspaced(s):
+    """the LaTeX without its spaces: this test is about structure; the spacing, measured from the
+    page since state 161, is tested in test_an_authors_quad_is_read_from_its_gap"""
+    return re.sub(r"\\[,:; !]|\\hspace\{[^}]*\}|\\q?quad|\s", "", s)
 
 def _tup(v):
     return tuple(v) if isinstance(v, list) else v
@@ -33,4 +40,4 @@ def test_the_integral_is_one_formula():
                      rules=[dm.RuleNode(**{k: _tup(v) for k, v in r.items()})
                             for r in d["rules"]])
     text = " ".join(dm.span_reading_text(sp) for sp in ln.spans)
-    assert text.startswith(r"$\int \mathrm{e}^{-x} \mathrm{d}x = \int \sin t \mathrm{d}t ,$"), text
+    assert _unspaced(text).startswith(_unspaced(r"$\int \mathrm{e}^{-x} \mathrm{d}x = \int \sin t \mathrm{d}t ,$")), text
