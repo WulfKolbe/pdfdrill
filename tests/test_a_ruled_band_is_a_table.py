@@ -139,3 +139,56 @@ def test_a_table_caption_joins_its_rules_at_any_distance():
 def test_without_a_caption_two_rules_far_apart_stay_apart():
     # the quarter-page chain stands: a page's top and bottom furniture rules are no table
     assert all(r["rect"][3] - r["rect"][1] < 200 for r in pm.table_regions(_long_table(caption=False)))
+
+
+def _ruled_wrapped(top=600.0):
+    """Four rows between five full rules; in every row the second cell wraps onto a second line."""
+    rules = [(100, top - 30 * k, 400, top - 30 * k + 0.4) for k in range(5)]
+    rows = []
+    for k in range(4):
+        y = top - 30 * k
+        rows.append(_line(110, y - 13, 390, y - 4, cells=((0, "ab"), (150, "cd"))))
+        rows.append(_line(110, y - 25, 390, y - 16, cells=((150, "ef"),)))
+    return rules, rows
+
+
+def test_a_ruled_row_holds_its_wrapped_lines():
+    """board lib:d68e0271bd4d p334: 18 lines between 11 rules are MathPix's 10 rows, not 18;
+    the wrapped second line joins its cell above it."""
+    rules, rows = _ruled_wrapped()
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    cells = pm.table_cells(p, t)
+    assert {(c["row"], c["col"]) for c in cells} == {(r, k) for r in range(4) for k in range(2)}
+    second = next(c for c in cells if c["row"] == 0 and c["col"] == 1)
+    assert "".join(g.text for g in second["glyphs"]) == "cdef"
+
+
+def test_without_inner_rules_every_line_is_a_row():
+    rules, rows = _ruled_wrapped()
+    p = _page([rules[0], rules[-1]], rows)
+    t = pm.table_regions(p)
+    if t:                                               # the band may or may not stand without inner rules
+        assert max(c["row"] for c in pm.table_cells(p, t[0])) == 7
+
+
+def test_a_gutter_of_one_monospaced_advance_cuts_every_column():
+    """board RE4B-DE p559: a hex dump in DejaVu Sans Mono 8.97 pt, glyph boxes of one advance (5.4 pt), byte
+    pairs one blank apart. The gutter is 0.602 em; sampled at whole points it was 5 samples or 6 by where it
+    fell, and 16 columns read as 8."""
+    def mono(x, y0, y1, ch):
+        g = _g(x, y0, y1, ch)
+        g.size = 8.9664
+        g.rect = (x, y0, x + 5.4, y1)
+        return g
+
+    def row(y):
+        gs = [mono(103.3 + 16.2 * k + 5.4 * j, y - 9, y, "6f"[j]) for k in range(8) for j in range(2)]
+        gs += [mono(250 + 5.4 * j, y - 9, y, ".") for j in range(8)]        # the dump's ASCII column
+        return dm.LineNode(id="h%s" % y, page=1, rect=(100, y - 9, 400, y), type="text", glyphs=gs)
+
+    rules = [(100, 600, 400, 600.4), (100, 589, 400, 589.4), (100, 540, 400, 540.4)]
+    p = _page(rules, [row(586 - 11 * k) for k in range(4)])
+    t = pm.table_regions(p)[0]
+    cells = pm.table_cells(p, t)
+    assert max(c["col"] + c["col_span"] for c in cells) == 9

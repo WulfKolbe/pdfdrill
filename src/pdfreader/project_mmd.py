@@ -3207,12 +3207,17 @@ def table_cells(page: PageNode, t: dict) -> list:
                    key=lambda i: -_line_base(page.lines[i]))
     row_of: dict = {}
     rows: list = []
+    seps = _row_rules(page, t)
     for i in lines:
         b = _line_base(page.lines[i])
-        if rows and rows[-1][0] - b <= CELL_ROW_EM * em:
+        # A RULED ROW IS THE SPACE BETWEEN TWO RULES: a cell that wraps puts two or three lines there
+        # (board lib:d68e0271bd4d p334: 18 lines between 11 rules, MathPix's 10 rows). Without inner
+        # rules, lines on one baseline share a row as before.
+        slot = sum(1 for s in seps if s > b) if seps else None
+        if rows and (rows[-1][2] == slot if seps else rows[-1][0] - b <= CELL_ROW_EM * em):
             rows[-1][1].append(i)
         else:
-            rows.append([b, [i]])
+            rows.append([b, [i], slot])
         row_of[i] = len(rows) - 1
     by_row: list = [[] for _ in rows]
     for i in lines:
@@ -3220,21 +3225,33 @@ def table_cells(page: PageNode, t: dict) -> list:
                                  if (g.text or "").strip() and _in(g))
     lo = int(min(g.rect[0] for g in gs))
     hi = int(max(g.rect[2] for g in gs)) + 1
-    occ = [sum(1 for r in by_row if any(g.rect[0] <= x + 0.5 <= g.rect[2] for g in r))
-           for x in range(lo, hi)]
+    # THE GUTTERS, MEASURED EXACTLY: how many rows hold ink at x changes only at glyph edges. Sampled at
+    # whole points, a gutter of one monospaced advance (board RE4B-DE p559's hex dump: 5.4 pt at 8.97 pt,
+    # 0.602 em) covered five samples or six by where it fell, and 16 byte columns read as 8.
+    ev: dict = {}
+    for r in by_row:
+        iv = sorted((g.rect[0], g.rect[2]) for g in r)
+        merged: list = []
+        for a, b in iv:
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        for a, b in merged:
+            ev[a] = ev.get(a, 0) + 1
+            ev[b] = ev.get(b, 0) - 1
     allow = len(by_row) // 5
     cuts = []
-    x = 0
-    while x < len(occ):
-        if occ[x] > allow:
-            x += 1
-            continue
-        y = x
-        while y < len(occ) and occ[y] <= allow:
-            y += 1
-        if y - x >= CELL_GUTTER_EM * em and x > 0 and y < len(occ):
-            cuts.append(lo + (x + y) / 2)
-        x = y
+    n, start = 0, None
+    xs = sorted(ev)
+    for x in xs:
+        n += ev[x]
+        if n <= allow and start is None:
+            start = x
+        elif n > allow and start is not None:
+            if x - start >= CELL_GUTTER_EM * em - 1e-6 and start > xs[0]:
+                cuts.append((start + x) / 2)
+            start = None
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):
@@ -3242,15 +3259,28 @@ def table_cells(page: PageNode, t: dict) -> list:
 
     out = []
     for r, row in enumerate(by_row):
-        row = sorted(row, key=lambda g: g.rect[0])
-        runs = [[row[0]]]
-        for g in row[1:]:
-            prev = runs[-1][-1]
-            crosses = any(prev.rect[2] <= e <= g.rect[0] for e in cuts)
-            if crosses and g.rect[0] - prev.rect[2] >= 0.15 * em:
-                runs.append([g])
-            else:
-                runs[-1].append(g)
+        # runs per LINE, then the runs of one column joined across the row's lines, top line first
+        runs: list = []
+        for i in rows[r][1]:
+            mine = sorted((g for g in row if src.get(id(g)) == i), key=lambda g: g.rect[0])
+            if not mine:
+                continue
+            lr = [[mine[0]]]
+            for g in mine[1:]:
+                prev = lr[-1][-1]
+                crosses = any(prev.rect[2] <= e <= g.rect[0] for e in cuts)
+                if crosses and g.rect[0] - prev.rect[2] >= 0.15 * em:
+                    lr.append([g])
+                else:
+                    lr[-1].append(g)
+            for run in lr:
+                span = (col_of((run[0].rect[0] + run[0].rect[2]) / 2), col_of((run[-1].rect[0] + run[-1].rect[2]) / 2))
+                same = next((x for x in runs if x[0] == span), None)
+                if same:
+                    same[1].extend(run)
+                else:
+                    runs.append((span, run))
+        runs = [run for _, run in sorted(runs, key=lambda x: x[0])]
         for run in runs:
             c0 = col_of((run[0].rect[0] + run[0].rect[2]) / 2)
             c1 = col_of((run[-1].rect[0] + run[-1].rect[2]) / 2)
@@ -3259,6 +3289,17 @@ def table_cells(page: PageNode, t: dict) -> list:
                         "rect": (min(g.rect[0] for g in run), min(g.rect[1] for g in run),
                                  max(g.rect[2] for g in run), max(g.rect[3] for g in run))})
     return out
+
+
+def _row_rules(page: PageNode, t: dict) -> list:
+    """the y of a table's inner horizontal rules that run across at least 0.6 of it (a `\\cmidrule` under a
+    spanner does not end a row), top first; [] when it draws fewer than two"""
+    x0, y0, x1, y1 = t["rect"]
+    w = x1 - x0
+    ys = sorted({round((r[1] + r[3]) / 2, 1) for r in (getattr(page, "page_rules", None) or [])
+                 if r[2] - r[0] >= 0.6 * w and (r[3] - r[1]) < 2.0 and min(r[2], x1) - max(r[0], x0) >= 0.6 * w
+                 and y0 + 1.0 < (r[1] + r[3]) / 2 < y1 - 1.0}, reverse=True)
+    return ys if len(ys) >= 2 else []
 
 
 def table_regions(page: PageNode) -> list:
