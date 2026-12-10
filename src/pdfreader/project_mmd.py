@@ -2985,6 +2985,19 @@ def _page_rule_bands(page: PageNode) -> list:
     groups: dict = {}
     for r in hz:
         groups.setdefault((round(r[0] / 6.0), round(r[2] / 6.0)), []).append(r)
+    # A TABLE CAPTION JOINS ITS RULES AT ANY DISTANCE: heldout2 pomp_2024 p13's Table 1 runs 600 pt from
+    # its top rule (the caption right above it) to its bottom rule, with only the head's rules, cut at a
+    # spanner, in between; a quarter page apart, the two were never one band and the table was 40 lines
+    # of text. The caption is the anchor here as in `_captioned_table_regions`.
+    lead = _modal_leading(page) or 12.0
+    caps = [ln.rect for ln in page.lines
+            if ln.glyphs and (c := _caption_of(ln)) and c["label"] == "table"]
+
+    def _captioned(upper, lower) -> bool:
+        w = upper[2] - upper[0]
+        return any(min(c[2], upper[2]) - max(c[0], upper[0]) > 0.4 * min(w, c[2] - c[0])
+                   and (0 <= c[1] - upper[3] <= 3 * lead or 0 <= lower[1] - c[3] <= 3 * lead)
+                   for c in caps)
     out = []
     for rs in groups.values():
         if len(rs) < 2:
@@ -2992,7 +3005,8 @@ def _page_rule_bands(page: PageNode) -> list:
         rs.sort(key=lambda r: -r[3])
         cur = [rs[0]]
         for r in rs[1:] + [None]:
-            if r is not None and cur[-1][1] - r[3] < 0.25 * ph:
+            if r is not None and (cur[-1][1] - r[3] < 0.25 * ph
+                                  or (len(cur) == 1 and _captioned(cur[0], r))):
                 cur.append(r)
                 continue
             for piece in _split_at_double_rules(cur):
@@ -3070,7 +3084,9 @@ def _uncaptioned_tables(page: PageNode, taken: list) -> list:
             continue
         cap = None
         for ci, cln, c in caps:
-            if (min(cln.rect[2], x1) - max(cln.rect[0], x0) > 0.4 * (x1 - x0)
+            # 0.4 of the NARROWER: pomp_2024 p13's `Table 1.` line is 84 pt over a 498 pt table
+            if (min(cln.rect[2], x1) - max(cln.rect[0], x0)
+                    > 0.4 * min(x1 - x0, cln.rect[2] - cln.rect[0])
                     and (0 <= cln.rect[1] - y1 <= 3 * lead or 0 <= y0 - cln.rect[3] <= 3 * lead)):
                 cap = (ci, c)
                 break

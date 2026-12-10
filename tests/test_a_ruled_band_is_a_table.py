@@ -118,3 +118,24 @@ def test_a_glyph_outside_the_rules_is_not_a_cell():
     p = _page(rules, rows)
     t = pm.table_regions(p)[0]
     assert all(c["rect"][0] >= 98 for c in pm.table_cells(p, t))
+
+
+def _long_table(caption: bool):
+    """heldout2 pomp_2024 p13's shape: a full-width top rule with `Table 1.` right above it, a bottom rule
+    600 pt below, and between them only the head's rules, cut at a spanner (another width)."""
+    rules = [(100, 700, 500, 700.8), (100, 100, 500, 100.8), (100, 670, 380, 670.5), (380, 670, 500, 670.5),
+             (380, 685, 500, 685.5)]
+    rows = [_line(110, 650 - 14 * k, 490, 658 - 14 * k) for k in range(36)]
+    lines = ([_line(100, 703, 140, 711, cells=((0, "Table1."),))] if caption else []) + rows
+    return _page(rules, lines)
+
+
+def test_a_table_caption_joins_its_rules_at_any_distance():
+    t = pm.table_regions(_long_table(caption=True))
+    assert len(t) == 1 and t[0]["rect"][1] == 100 and t[0]["rect"][3] == 700.8
+    assert len(t[0]["lines"]) == 36 and t[0]["caption"] == {"label": "table", "number": "1"}
+
+
+def test_without_a_caption_two_rules_far_apart_stay_apart():
+    # the quarter-page chain stands: a page's top and bottom furniture rules are no table
+    assert all(r["rect"][3] - r["rect"][1] < 200 for r in pm.table_regions(_long_table(caption=False)))
