@@ -1549,6 +1549,38 @@ commands:
     help: printed (default, the scan's split words) | joined (as MathPix's whole-page text; glyphdrill4's
       g1lib numbers)
   typed: true
+- name: zbbeside
+  section: Introspection (fast, no extraction)
+  summary: 'A second reading of a `zbmath` volume beside MathPix''s: one <tif number>.json per page (any
+    reader, any frame, e.g. glyphdrill3''s read/<arm>/) fitted into the GDZ TIFF frame (scale and first offset
+    from lines paired by text, offset and vertical scale then from the page''s ink), written as one
+    <stem>-<name>.lines.json, and side-by-side pages of 20 (the scan with both box sets, the lines in MathPix''s
+    order beside the reading''s) with <stem>-<name>.beside.index.html. Scans are linked from the volume''s
+    inspect/pages, not copied. Offline; runs no OCR; writes only into --out.'
+  offline_ok: true
+  positionals:
+  - name: volume
+    type: str
+    required: true
+    help: the folder `pdfdrill zbmath` built (<stem>.lines.json, inspect/pages/)
+  - name: reading
+    type: str
+    required: true
+    help: folder of the reading's <tif number>.json lines.json files
+  flags:
+  - name: out
+    type: str
+    flag: --out
+    help: output folder (default <volume>-<name>-beside beside the volume); never the volume's or the reading's
+  - name: name
+    type: str
+    flag: --name
+    help: the reading's label (default the reading folder's name)
+  - name: pages
+    type: str
+    flag: --pages
+    help: volume page numbers (5, 5-24, 5,9,13); default every page
+  typed: true
 - name: snip
   section: Introspection (fast, no extraction)
   summary: 'OCR each equation/table crop → competing column. THE STATE MACHINE picks

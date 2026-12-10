@@ -1583,6 +1583,20 @@ def _do_zbscore(args):
                        page=int(page) if page else None)
 
 
+def _do_zbbeside(args):
+    """pdfdrill zbbeside <zbmath folder> <reading dir> [--out DIR] [--name NAME] [--pages N-M]
+    A second reading of a zbMATH volume (one <tif number>.json per page, any frame) beside MathPix's: its boxes
+    fitted into the TIFF frame (scale from text pairs, offset and vertical scale from the ink), one lines.json,
+    and side-by-side pages of 20 with an index."""
+    from .zbbeside import cmd_zbbeside
+    out, args = _opt(args, "--out")
+    name, args = _opt(args, "--name")
+    pages, args = _opt(args, "--pages")
+    if len(args) != 2:
+        return "usage: pdfdrill zbbeside <zbmath folder> <reading dir> [--out DIR] [--name NAME] [--pages N-M]"
+    return cmd_zbbeside(args[0], args[1], out=out, name=name, pages=pages)
+
+
 def _do_snip(args):
     """pdfdrill snip <pdf> [--limit N] [--force] [--gemma|--provider mathpix|gemma]
     pdfdrill snip <pdf> --image <path|url>            (OCR any special image)
@@ -3793,6 +3807,7 @@ HANDLERS = {
         "snip": _do_snip,
         "zbmath": _do_zbmath,
         "zbscore": _do_zbscore,
+        "zbbeside": _do_zbbeside,
         "candidates": _do_candidates,
         "ingest": _do_ingest,
         "vision": _do_vision,
