@@ -52,12 +52,20 @@ _CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\
 #: replaces (see `splice`).
 _SYMBOLS_KEPT = 0.5
 _COMMAND = re.compile(r"\\[A-Za-z]+|\\.|[{}\s$&^_]")
+#: a space command, with its width: it sets no symbol. `\hspace{1.37em}` counted
+#: six (c6b9d2e8 writes the measured width), and heldout2 lib:31f55b2d27c8 p4's
+#: matrices lost the C reading to the symbols-kept guard (2/2 -> 1/2).
+_SPACE_CMD = re.compile(r"\\[hv]space\*?\s*\{[^{}]*\}|\\q?quad(?![A-Za-z])|\\[,:;! ]")
+
+
+def _unspaced(text) -> str:
+    return _SPACE_CMD.sub(" ", text or "")
 
 
 def _symbols(text) -> int:
     """How many symbols a reading sets: its text without commands, braces,
     spaces, script marks and maths delimiters."""
-    return len(_COMMAND.sub("", text or ""))
+    return len(_COMMAND.sub("", _unspaced(text)))
 
 
 def fence_balance(text: str) -> int:
@@ -204,7 +212,7 @@ _CONTAINERS = {"page_info", "column", "table", "table_row", "table_column", "foo
 
 def _alnum(text) -> "collections.Counter":
     """Letters and digits of a line's text, commands removed, as a multiset."""
-    t = re.sub(r"\\[A-Za-z]+", " ", text or "")
+    t = re.sub(r"\\[A-Za-z]+", " ", _unspaced(text))
     return collections.Counter(ch for ch in t if ch.isalnum())
 
 

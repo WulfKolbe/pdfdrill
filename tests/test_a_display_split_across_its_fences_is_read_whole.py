@@ -375,3 +375,14 @@ def test_a_flat_reading_of_a_matrix_takes_the_c_reading(monkeypatch):
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in mine]}]}
     out, n, _ = C.splice("x.pdf", data)
     assert n == 1 and out["pages"][0]["lines"][0]["text"] == c["text"]
+
+
+def test_a_space_command_is_no_symbol_of_the_reading():
+    """c6b9d2e8 writes a measured gap as `\\hspace{1.37em}`. Counted as six symbols and five letters or
+    digits, it kept our split matrix rows against the C reading (heldout2 lib:31f55b2d27c8 p4, 2/2 -> 1/2)
+    and kept a display's limit row `p+1\\hspace{4.94em}p+q` as a stray header beside it (lib:7d0e122ab412
+    p391, 6/10 -> 5/10)."""
+    from pdfdrill import cdisplay
+    spaced = r"a\quad a\hspace{1.37em}b\hspace{1.22em}.\,.\,.\ \;b\qquad c\!d"
+    assert cdisplay._symbols(spaced) == cdisplay._symbols("a a b . . . b c d")
+    assert cdisplay._alnum(r"p+1\hspace{4.94em}p+q") == cdisplay._alnum("p+1 p+q")
