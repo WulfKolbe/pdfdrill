@@ -221,3 +221,26 @@ def test_a_booktabs_group_between_two_midrules_keeps_its_rows():
     p = _page(rules, rows)
     t = pm.table_regions(p)[0]
     assert max(c["row"] for c in pm.table_cells(p, t)) == 5
+
+
+def test_an_aligned_narrow_gutter_is_a_column():
+    """board lib:d68e0271bd4d p334: `100 DC`, `209 QUIZ` -- two columns one word space (0.5 em) apart, the
+    second starting at one x in every row. MathPix reads them as two columns."""
+    rules, _ = _booktabs()
+    rows = [_line(110, 487 - 12 * k, 390, 495 - 12 * k, cells=((0, "abc"), (20, "de"), (150, "fg")))
+            for k in range(4)]
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    assert max(c["col"] + c["col_span"] for c in pm.table_cells(p, t)) == 3
+
+
+def test_a_word_space_that_wanders_is_not_a_column():
+    """...but a word space inside a cell falls at a different x in every row (`100 DC` must not teach the
+    reader to cut `xml:id, type` in two)."""
+    rules, _ = _booktabs()
+    rows = [_line(110, 487 - 12 * k, 390, 495 - 12 * k,
+                  cells=((0, "a" * (2 + 2 * k)), (5 * (2 + 2 * k) + 5, "de"), (150, "fg")))
+            for k in range(4)]
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    assert max(c["col"] + c["col_span"] for c in pm.table_cells(p, t)) == 2

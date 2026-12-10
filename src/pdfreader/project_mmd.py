@@ -3156,6 +3156,8 @@ def _column_gutter(page: PageNode, inner: list, x0: float, x1: float) -> bool:
 #: most a fifth of the rows ink (a spanning head may cross it); baselines
 #: within this many em are one row.
 CELL_GUTTER_EM = 0.6
+#: ...and a narrower gutter is a column only where it is aligned (`_aligned_narrow_gutters`)
+CELL_NARROW_EM = 0.2
 CELL_ROW_EM = 0.4
 
 
@@ -3252,6 +3254,7 @@ def table_cells(page: PageNode, t: dict) -> list:
             if x - start >= CELL_GUTTER_EM * em - 1e-6 and start > xs[0]:
                 cuts.append((start + x) / 2)
             start = None
+    cuts = sorted(cuts + [c for c in _aligned_narrow_gutters(by_row, ev, em) if all(abs(c - k) > 1.0 for k in cuts)])
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):
@@ -3303,6 +3306,39 @@ def table_cells(page: PageNode, t: dict) -> list:
                         "lines": sorted({src[id(g)] for g in run if id(g) in src}),
                         "rect": (min(g.rect[0] for g in run), min(g.rect[1] for g in run),
                                  max(g.rect[2] for g in run), max(g.rect[3] for g in run))})
+    return out
+
+
+def _aligned_narrow_gutters(by_row: list, ev: dict, em: float) -> list:
+    """Gutters narrower than CELL_GUTTER_EM that are still columns: white in EVERY row, and what stands right
+    of them starts at one x (or what stands left of them ends at one x) in at least 0.8 of at least three rows.
+    board lib:d68e0271bd4d p334 sets `209 QUIZ`, `100 DC` and `+ CMP*` one word space apart, and MathPix reads
+    each as two columns; a word space inside a cell falls at a different x in every row and is not aligned."""
+    out = []
+    n, start = 0, None
+    xs = sorted(ev)
+    for x in xs:
+        n += ev[x]
+        if n == 0 and start is None:
+            start = x
+        elif n > 0 and start is not None:
+            w = x - start
+            if CELL_NARROW_EM * em <= w < CELL_GUTTER_EM * em - 1e-6 and start > xs[0]:
+                rights, lefts, both = [], [], 0
+                for r in by_row:
+                    rs = [g.rect[0] for g in r if g.rect[0] >= x - 1e-6]
+                    ls = [g.rect[2] for g in r if g.rect[2] <= start + 1e-6]
+                    if rs and ls:
+                        both += 1
+                        rights.append(min(rs))
+                        lefts.append(max(ls))
+                if both >= 3:
+                    def aligned(v):
+                        m = sorted(v)[len(v) // 2]
+                        return sum(abs(a - m) <= 0.6 for a in v) >= 0.8 * len(v)
+                    if aligned(rights) or aligned(lefts):
+                        out.append((start + x) / 2)
+            start = None
     return out
 
 
