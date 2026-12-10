@@ -192,3 +192,32 @@ def test_a_gutter_of_one_monospaced_advance_cuts_every_column():
     t = pm.table_regions(p)[0]
     cells = pm.table_cells(p, t)
     assert max(c["col"] + c["col_span"] for c in cells) == 9
+
+
+def test_a_wrapped_cell_reads_as_one_cell_and_is_set_as_its_lines():
+    """The grid's cell is its lines joined by a blank, as MathPix writes it; the judge sets every leaf as one
+    line in its box, so the cell's lines are its children (d68e p334: set as one line, 366 of 1408 glyphs went
+    unpaired and the residual rose 0 -> 0.58)."""
+    rules, rows = _ruled_wrapped()
+    out = dm.to_lines_json([_page(rules, rows)])["pages"][0]["lines"]
+    cell = next(l for l in out if l["type"] == "simple_cell" and l["cell_row"] == 0 and l["cell_column"] == 1)
+    assert cell["text"] == "cd ef"
+    kids = [l for l in out if l.get("parent_id") == cell["id"]]
+    assert [k["text"] for k in kids] == ["cd", "ef"] and cell["children_ids"] == [k["id"] for k in kids]
+    assert kids[0]["region"]["top_left_y"] < kids[1]["region"]["top_left_y"]
+    table = next(l for l in out if l["type"] == "table")
+    assert not set(table["children_ids"]) & {k["id"] for k in kids}
+
+
+def test_a_booktabs_group_between_two_midrules_keeps_its_rows():
+    """heldout2 2024.emnlp-main.153 p6: rules between GROUPS of rows; every line starts a first-column cell,
+    so each is a row of its own (as one ruled row, the group read `20 930 930 812`, TEDS 0.89 -> 0)."""
+    top = 600.0
+    rules = [(100, top, 400, top + 0.4), (100, top - 15, 400, top - 14.6),
+             (100, top - 55, 400, top - 54.6), (100, top - 95, 400, top - 94.6)]
+    rows = [_line(110, top - 13, 390, top - 4)]
+    rows += [_line(110, top - 28 - 12 * k, 390, top - 19 - 12 * k) for k in range(3)]
+    rows += [_line(110, top - 68 - 12 * k, 390, top - 59 - 12 * k) for k in range(2)]
+    p = _page(rules, rows)
+    t = pm.table_regions(p)[0]
+    assert max(c["row"] for c in pm.table_cells(p, t)) == 5

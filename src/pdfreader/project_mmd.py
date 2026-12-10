@@ -3214,7 +3214,7 @@ def table_cells(page: PageNode, t: dict) -> list:
         # (board lib:d68e0271bd4d p334: 18 lines between 11 rules, MathPix's 10 rows). Without inner
         # rules, lines on one baseline share a row as before.
         slot = sum(1 for s in seps if s > b) if seps else None
-        if rows and (rows[-1][2] == slot if seps else rows[-1][0] - b <= CELL_ROW_EM * em):
+        if rows and rows[-1][0] - b <= CELL_ROW_EM * em:
             rows[-1][1].append(i)
         else:
             rows.append([b, [i], slot])
@@ -3256,6 +3256,21 @@ def table_cells(page: PageNode, t: dict) -> list:
 
     def col_of(v):
         return max(c for c in range(len(edges) - 1) if edges[c] <= v)
+
+    # ...WITHIN ONE RULED SLOT, a row that starts no first-column cell continues the row above: that is a
+    # wrapped cell. A row that does start one is a row of its own, so a booktabs group between two
+    # \midrule's stays its rows (heldout2 2024.emnlp-main.153 p6: one row of 20 930 930 812 ...).
+    if seps and len(edges) > 2:
+        merged: list = []
+        for r, row in enumerate(by_row):
+            starts = any(col_of((g.rect[0] + g.rect[2]) / 2) == 0 for g in row)
+            if merged and not starts and rows[r][2] == merged[-1][0]:
+                merged[-1][1].extend(rows[r][1])
+                merged[-1][2].extend(row)
+            else:
+                merged.append([rows[r][2], list(rows[r][1]), list(row)])
+        rows = [[None, m[1], m[0]] for m in merged]
+        by_row = [m[2] for m in merged]
 
     out = []
     for r, row in enumerate(by_row):

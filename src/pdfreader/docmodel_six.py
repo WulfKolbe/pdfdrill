@@ -9679,7 +9679,7 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
                 for i in used:
                     if i in by_index:
                         gone[by_index[i]["id"]] = tid
-                kids = [c["id"] for c in cells] + [by_index[i]["id"] for i in t["lines"]
+                kids = [c["id"] for c in cells if c["type"] == "simple_cell"] + [by_index[i]["id"] for i in t["lines"]
                                                    if i in by_index and i not in used]
                 recs.extend(cells)
             containers.append({
@@ -9731,7 +9731,7 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
     A line gives way only when ALL its glyphs went into cells: one that also
     reaches outside the table (a row merged with the theorem before it) stays
     a line rather than losing what is outside."""
-    from pdfreader.project_mmd import table_cells
+    from pdfreader.project_mmd import table_cells, _line_base as _pm_line_base
     try:
         cells = table_cells(p, t)
     except Exception:                                    # noqa: BLE001
@@ -9766,15 +9766,22 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
         x0c, x1c = c["rect"][0] - 1.0, c["rect"][2] + 1.0
         rules = [r for i in c["lines"] for r in p.lines[i].rules
                  if r.rect[0] >= x0c and r.rect[2] <= x1c]
+        # A CELL OF SEVERAL LINES keeps them in their order, each read left to right (a ruled row holds a
+        # wrapped cell's lines, board lib:d68e0271bd4d p334): sorted by x alone, two lines interleaved
+        # letter by letter (gate fc729ffa, residual 0 -> 0.58).
+        order = sorted({i for i in c["lines"]}, key=lambda i: -_pm_line_base(p.lines[i]))
+        rank = {i: k for k, i in enumerate(order)}
+        src_of = {id(g): i for i in c["lines"] for g in p.lines[i].glyphs}
         ln = _dc.replace(src, id=f"{tid}-c{c['row']}-{c['col']}", rect=c["rect"],
-                         glyphs=sorted(c["glyphs"], key=lambda g: g.rect[0]),
+                         glyphs=sorted(c["glyphs"], key=lambda g: (rank.get(src_of.get(id(g)), 0), g.rect[0])),
                          rules=rules)
         # ...AND ITS LINE'S SPANS, cut to the cell: which run is TEXT is the
         # whole line's decision (d68e's code row keeps `<<CMel>>` as text with
         # kerned brackets; re-split alone, the five glyphs read as maths).
         mine = {id(g) for g in c["glyphs"]}
-        cut = []
-        for i in c["lines"]:
+        texts = []
+        for i in order:
+            cut = []
             for sp in p.lines[i].spans:
                 sub = [g for g in sp.glyphs if id(g) in mine]
                 if sub and sp.kind == "math":
@@ -9789,7 +9796,13 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
                         rect=(min(g.rect[0] for g in sub), min(g.rect[1] for g in sub),
                               max(g.rect[2] for g in sub), max(g.rect[3] for g in sub)),
                         rules=[r for r in sp.rules if r.rect[0] >= x0c and r.rect[2] <= x1c]))
-        text = _join_faces(_join_span_texts(cut or ln.spans))
+            mine_i = [g for g in c["glyphs"] if src_of.get(id(g)) == i]
+            if cut and mine_i:
+                texts.append((_join_faces(_join_span_texts(cut)).strip(),
+                              (min(g.rect[0] for g in mine_i), min(g.rect[1] for g in mine_i),
+                               max(g.rect[2] for g in mine_i), max(g.rect[3] for g in mine_i))))
+        texts = [(t, r) for t, r in texts if t]
+        text = " ".join(t for t, _ in texts) or _join_faces(_join_span_texts(ln.spans))
         rec = {key: v for key, v in tmpl.items()
                if key not in ("_i", "id", "children_ids", "rules", "deferred_glyphs",
                               "text", "text_display", "region", "cnt", "type", "parent_id")}
@@ -9802,6 +9815,19 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
             "text": text, "text_display": text,
         })
         out.append(rec)
+        if len(texts) > 1:
+            # ...AND ITS LINES AS ITS CHILDREN: the judge sets each leaf as one line in its box, and a cell of
+            # three lines set as one left two of them unpaired (d68e p334, 366 glyphs). The cell's text is the
+            # grid's (MathPix: one cell, its lines joined by a blank); its lines are the page's.
+            rec["children_ids"] = []
+            for n, (t, r) in enumerate(texts):
+                kid = {key: v for key, v in rec.items()
+                       if key not in ("children_ids", "cell_row", "cell_column", "cell_row_span", "cell_col_span")}
+                kid.update({"id": f"{ln.id}-l{n}", "type": "text", "parent_id": ln.id,
+                            "region": _px_region(r, p, k), "cnt": _contour(r, p, k),
+                            "text": t, "text_display": t})
+                rec["children_ids"].append(kid["id"])
+                out.append(kid)
     return out, used
 
 
