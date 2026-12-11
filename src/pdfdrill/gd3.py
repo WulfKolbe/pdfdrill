@@ -309,9 +309,10 @@ def reading_path(blob_dir: Path, pdf: Path) -> Path:
 
 
 def _env() -> dict:
-    """The child's environment: TMPDIR inside pdfdrill's own work folder, so
-    ghostscript's short-lived files never land in /tmp (owner, 2026-10-30) nor
-    in GLYPHDRILL3's tree (T-0145)."""
+    """The child's environment: TMPDIR = `config.scratch_dir()`, i.e. the
+    caller's own TMPDIR when set, else a visible folder in pdfdrill's work
+    tree, so ghostscript's short-lived files never land in /tmp (owner,
+    2026-10-30) or in a hidden folder."""
     e = dict(os.environ)
     scratch = config.scratch_dir()
     scratch.mkdir(parents=True, exist_ok=True)

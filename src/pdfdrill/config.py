@@ -112,17 +112,27 @@ def library_root() -> Path:
 
 
 def scratch_dir() -> Path:
-    """Scratch parent for transient work (latex→dvisvgm compiles, .tgz extraction)
-    — a hidden `.pdfdrill-tmp/` UNDER the download dir, NOT `/tmp`. So everything
-    pdfdrill creates lives in one place (e.g. ~/Downloads), and any leftovers from
-    a killed run are findable next to your docs instead of scattered in /tmp."""
-    d = download_dir() / ".pdfdrill-tmp"
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        return d
-    except OSError:
-        import tempfile
-        return Path(tempfile.gettempdir())
+    """Scratch parent for transient work (latex→dvisvgm compiles, .tgz
+    extraction, ghostscript children).
+
+    The caller's `TMPDIR` when it is set: the owner's sessions point it into
+    their project's `work/run-files`, and pdfdrill must not overrule that.
+    Otherwise a visible `work/run-files/pdfdrill-tmp` in pdfdrill's own tree.
+    It used to be a hidden `.pdfdrill-tmp/` under the download dir, which broke
+    the house rule (owner, 2026-10-30): no hidden folders, nothing outside the
+    project folder. That old folder is left where it is, for the owner."""
+    env = os.environ.get("TMPDIR", "").strip()
+    cands = [Path(env).expanduser()] if env else []
+    cands.append(Path(__file__).resolve().parents[2] / "work" / "run-files"
+                 / "pdfdrill-tmp")
+    for d in cands:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            return d
+        except OSError:
+            continue
+    import tempfile
+    return Path(tempfile.gettempdir())
 
 
 def set_key(key: str, value: str) -> Path:

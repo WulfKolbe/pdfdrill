@@ -3264,7 +3264,7 @@ def _doctor_storage_and_gate() -> list[str]:
                           "declared" if declared.get("download_dir")
                           else "fallback: ~/Downloads, else the CWD"))
         out.append(_probe("scratch_dir", cfg.scratch_dir(),
-                          "latex/tgz work, under download_dir"))
+                          "latex/tgz work: $TMPDIR, else work/run-files/pdfdrill-tmp"))
     except Exception as e:                               # noqa: BLE001
         out.append(f"  [ERR ] could not resolve the storage paths: {e}")
     out.append(f"  cwd              {Path.cwd()}  "

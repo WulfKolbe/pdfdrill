@@ -63,17 +63,18 @@ def test_default_is_downloads_or_cwd(monkeypatch):
     assert dd == (Path.home() / "Downloads") or dd == Path.cwd()
 
 
-def test_scratch_dir_under_download_dir_not_system_tmp(monkeypatch):
-    with tempfile.TemporaryDirectory() as d:
-        d = Path(d)
-        cfgfile = d / "config.json"
-        cfgfile.write_text(json.dumps({"download_dir": str(d / "dl")}))
-        monkeypatch.setenv("PDFDRILL_CONFIG", str(cfgfile))
-        cfg.load(refresh=True)
-        sd = cfg.scratch_dir()
-        assert sd == (d / "dl" / ".pdfdrill-tmp")   # under the download dir…
-        assert sd.is_dir()                           # …created on demand
-    cfg.load(refresh=True)
+def test_scratch_dir_is_the_callers_tmpdir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "mine"))
+    sd = cfg.scratch_dir()
+    assert sd == tmp_path / "mine" and sd.is_dir()
+
+
+def test_scratch_dir_without_tmpdir_is_visible_and_in_pdfdrills_tree(monkeypatch):
+    monkeypatch.delenv("TMPDIR", raising=False)
+    sd = cfg.scratch_dir()
+    root = Path(cfg.__file__).resolve().parents[2]
+    assert sd == root / "work" / "run-files" / "pdfdrill-tmp" and sd.is_dir()
+    assert not any(part.startswith(".") for part in sd.relative_to(root).parts)
 
 
 def test_library_root_defaults_to_download_dir(monkeypatch):
