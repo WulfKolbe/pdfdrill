@@ -255,3 +255,28 @@ def test_a_unit_after_aligned_numbers_stays_in_its_cell():
     p = _page(rules, rows)
     t = pm.table_regions(p)[0]
     assert max(c["col"] + c["col_span"] for c in pm.table_cells(p, t)) == 2
+
+
+def _continued(caption: str):
+    """1511.08771 p2709's shape: `Table 560 (continued)` over a double rule, one head line, a double rule,
+    then the body to a closing rule far below and no rule between."""
+    rules = [(100, 700, 500, 700.4), (100, 698.5, 500, 698.9), (100, 684, 500, 684.4), (100, 682.5, 500, 682.9),
+             (100, 100, 500, 100.4)]
+    head = _line(110, 687, 490, 696, cells=((0, "head"),))
+    rows = [_line(110, 660 - 14 * k, 490, 668 - 14 * k) for k in range(30)]
+    return _page(rules, [_line(200, 703, 300, 711, cells=((0, caption),)), head] + rows)
+
+
+def test_a_continued_table_caption_is_a_caption():
+    t = pm.table_regions(_continued("Table560(continued)"))
+    assert len(t) == 1 and t[0]["caption"] == {"label": "table", "number": "560"}
+
+
+def test_a_captioned_head_band_goes_on_to_its_closing_rule():
+    t = pm.table_regions(_continued("Table560(continued)"))
+    assert t[0]["rect"][1] == 100 and len(t[0]["lines"]) == 31
+
+
+def test_a_line_that_merely_starts_with_table_n_is_no_caption():
+    t = pm.table_regions(_continued("Table560shows"))
+    assert all(r["rect"][3] - r["rect"][1] < 200 for r in t)

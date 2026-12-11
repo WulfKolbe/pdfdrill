@@ -2892,7 +2892,10 @@ _CAPTION_LABELS = {
 #: separator. The separator matters: without it `Table 2 shows that …` in
 #: running prose reads as a caption, and a sentence becomes a figure.
 _CAPTION_RE = re.compile(
-    r"^\s*([A-Za-zÄÖÜäöü]+)\s*\.?\s*(\d+(?:[.\-]\d+)*)\s*[-:.\u2013\u2014)]",
+    r"^\s*([A-Za-zÄÖÜäöü]+)\s*\.?\s*(\d+(?:[.\-]\d+)*)"
+    # a table carried over a page break is captioned `Table 560 (continued)`
+    # and nothing else (1511.08771 p2709), so `(cont...)` ends a caption too
+    r"\s*(?:[-:.\u2013\u2014)]|\(\s*cont[a-z.]*\s*\)\s*$)",
     re.UNICODE)
 
 
@@ -2998,6 +3001,15 @@ def _page_rule_bands(page: PageNode) -> list:
         return any(min(c[2], upper[2]) - max(c[0], upper[0]) > 0.4 * min(w, c[2] - c[0])
                    and (0 <= c[1] - upper[3] <= 3 * lead or 0 <= lower[1] - c[3] <= 3 * lead)
                    for c in caps)
+    def _holds_only_its_head(chain) -> bool:
+        # A CAPTIONED TABLE'S HEAD IS NOT YET THE TABLE: 1511.08771 p2709
+        # draws a double rule above and below its one head line, and its
+        # closing rule 665 pt further down, under 49 body lines. The band
+        # from caption to head rule holds one line; it goes on to the next
+        # rule of its width.
+        y0, y1 = min(r[1] for r in chain), max(r[3] for r in chain)
+        return sum(1 for ln in page.lines
+                   if ln.glyphs and ln.rect[1] >= y0 - 2.0 and ln.rect[3] <= y1 + 2.0) <= 1
     out = []
     for rs in groups.values():
         if len(rs) < 2:
@@ -3006,7 +3018,8 @@ def _page_rule_bands(page: PageNode) -> list:
         cur = [rs[0]]
         for r in rs[1:] + [None]:
             if r is not None and (cur[-1][1] - r[3] < 0.25 * ph
-                                  or (len(cur) == 1 and _captioned(cur[0], r))):
+                                  or ((len(cur) == 1 or _holds_only_its_head(cur))
+                                      and _captioned(cur[0], r))):
                 cur.append(r)
                 continue
             for piece in _split_at_double_rules(cur):
