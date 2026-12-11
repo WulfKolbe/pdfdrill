@@ -9748,8 +9748,23 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
     if len(cells) < CELL_FILL_MIN * n_rows * n_cols:
         return [], set()
     taken = {id(g) for c in cells for g in c["glyphs"]}
-    used = {i for c in cells for i in c["lines"]
-            if all(id(g) in taken for g in p.lines[i].glyphs if (g.text or "").strip())}
+    # ...EXCEPT WHERE WHAT IS LEFT STANDS ABOVE OR BELOW THE TABLE: a line the
+    # reader joined across the top rule (lib:8ca48a6a4709 p130's prose
+    # `following values.` and the head row `A1(a) A2(a) ...`) gives its row
+    # to the cells, and the rest is a line of its own (`rest` below).
+    ty0, ty1 = t["rect"][1] - 2.0, t["rect"][3] + 2.0
+
+    def _outside(g) -> bool:
+        cy = 0.5 * (g.rect[1] + g.rect[3])
+        return cy < ty0 or cy > ty1
+    used, split = set(), set()
+    for i in {i for c in cells for i in c["lines"]}:
+        left = [g for g in p.lines[i].glyphs if (g.text or "").strip() and id(g) not in taken]
+        if not left:
+            used.add(i)
+        elif all(_outside(g) for g in left) and i in by_index:
+            used.add(i)
+            split.add(i)
     cells = [c for c in cells if c["lines"] and all(i in used for i in c["lines"])]
     if not cells:
         return [], set()
@@ -9828,6 +9843,29 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
                             "text": t, "text_display": t})
                 rec["children_ids"].append(kid["id"])
                 out.append(kid)
+    if out:
+        import dataclasses as _dc
+        for i in sorted(split):
+            src = p.lines[i]
+            keep = {id(g) for g in src.glyphs if id(g) not in taken}
+            gl = [g for g in src.glyphs if id(g) in keep and (g.text or "").strip()]
+            r = (min(g.rect[0] for g in gl), min(g.rect[1] for g in gl),
+                 max(g.rect[2] for g in gl), max(g.rect[3] for g in gl))
+            cut = []
+            for sp in src.spans:
+                sub = [g for g in sp.glyphs if id(g) in keep]
+                if sub:
+                    cut.append(_dc.replace(sp, glyphs=sub, rect=(
+                        min(g.rect[0] for g in sub), min(g.rect[1] for g in sub),
+                        max(g.rect[2] for g in sub), max(g.rect[3] for g in sub))))
+            text = _join_faces(_join_span_texts(cut)).strip()
+            if not text:
+                continue
+            orig = by_index[i]
+            rest = {key: v for key, v in orig.items() if key not in ("_i", "children_ids", "parent_id")}
+            rest.update({"id": f"{orig['id']}-rest", "region": _px_region(r, p, k),
+                         "cnt": _contour(r, p, k), "text": text, "text_display": text})
+            out.append(rest)
     return out, used
 
 

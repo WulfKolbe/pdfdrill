@@ -3101,10 +3101,20 @@ def _uncaptioned_tables(page: PageNode, taken: list) -> list:
         # row with what stands beside it (lib:5fd87021b5be p166's first row
         # carries the `6.6.` of the theorem before it), and a line two
         # leadings tall is two rows it merged (lib:8ca48a6a4709 p130).
+        # ...or a line MOST OF WHOSE GLYPHS stand in the band: the reader
+        # joined lib:8ca48a6a4709 p130's head row `A1(a) A2(a) ...` with the
+        # prose line above the top rule (`following values.`); the line
+        # crosses the rule, and its head glyphs are the table's.
+        def _mostly_in(ln) -> bool:
+            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            return bool(gs) and sum(1 for g in gs
+                                    if x0 - 6.0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 6.0
+                                    and y0 - 2.0 <= 0.5 * (g.rect[1] + g.rect[3]) <= y1 + 2.0) > 0.5 * len(gs)
         inner = [i for i, ln in enumerate(page.lines)
-                 if ln.glyphs and ln.rect[1] >= y0 - 2.0 and ln.rect[3] <= y1 + 2.0
-                 and min(ln.rect[2], x1 + 6.0) - max(ln.rect[0], x0 - 6.0)
-                 >= 0.6 * (ln.rect[2] - ln.rect[0])]
+                 if ln.glyphs and ((ln.rect[1] >= y0 - 2.0 and ln.rect[3] <= y1 + 2.0
+                                    and min(ln.rect[2], x1 + 6.0) - max(ln.rect[0], x0 - 6.0)
+                                    >= 0.6 * (ln.rect[2] - ln.rect[0]))
+                                   or _mostly_in(ln))]
         rows = sum(2 if page.lines[i].rect[3] - page.lines[i].rect[1] > 1.6 * lead else 1
                    for i in inner)
         if rows < 2:
@@ -3220,9 +3230,13 @@ def table_cells(page: PageNode, t: dict) -> list:
     # row's baseline and the reader joined them; its line then is not wholly
     # cells, and stays a line.
     tx0, tx1 = t["rect"][0] - 2.0, t["rect"][2] + 2.0
+    # ...nor one above or below them: the prose that a row's line carried in
+    # from over the top rule (lib:8ca48a6a4709 p130)
+    ty0, ty1 = t["rect"][1] - 2.0, t["rect"][3] + 2.0
 
     def _in(g):
-        return tx0 <= (g.rect[0] + g.rect[2]) / 2 <= tx1
+        return (tx0 <= (g.rect[0] + g.rect[2]) / 2 <= tx1
+                and ty0 <= (g.rect[1] + g.rect[3]) / 2 <= ty1)
 
     gs = [g for i in idx for g in page.lines[i].glyphs if (g.text or "").strip() and _in(g)]
     if not gs:

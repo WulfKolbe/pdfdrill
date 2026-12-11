@@ -333,3 +333,19 @@ def test_a_rule_through_a_merged_line_parts_its_rows():
     cells = pm.table_cells(p, t[0])
     assert sorted({c["row"] for c in cells}) == [0, 1]
     assert {"".join(g.text for g in c["glyphs"]) for c in cells if c["row"] == 0} == {"a", "b", "c"}
+
+
+def test_a_head_row_joined_with_the_prose_above_the_top_rule_is_the_tables():
+    """lib:8ca48a6a4709 p130: the reader joined `following values.` (above the top rule) with the head
+    row `A1(a) A2(a) ...` (below it) into one line."""
+    rules = [(100, 500, 400, 500.4), (100, 486, 400, 486.4), (100, 460, 400, 460.4)]
+    prose = [_g(60 + 5 * k, 506, 514, "p") for k in range(4)]
+    head = [_g(110 + 60 * k, 489, 497, ch) for k, ch in enumerate("abcde")]
+    merged = dm.LineNode(id="m", page=1, rect=(60, 489, 400, 514), type="text", glyphs=prose + head)
+    body = _line(110, 470, 390, 478, cells=((0, "x"), (60, "y"), (120, "z"), (180, "u"), (240, "v")))
+    p = _page(rules, [merged, body])
+    t = pm.table_regions(p)
+    assert len(t) == 1 and 0 in t[0]["lines"]
+    cells = pm.table_cells(p, t[0])
+    assert all(g.text != "p" for c in cells for g in c["glyphs"])
+    assert {"".join(g.text for g in c["glyphs"]) for c in cells if c["row"] == 0} == set("abcde")
