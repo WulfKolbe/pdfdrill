@@ -908,6 +908,10 @@ _AMS = {
     "squareoriginal": r"\sqsupset",
     "subsetsqequal": r"\sqsubseteq", "supersetsqequal": r"\sqsupseteq",
     "trianglesolid": r"\blacktriangle", "circlesolid": r"\bullet",
+    # msam10's other solid triangles: `trianglerightsld` set as a list bullet
+    # (held-out lib:2d00cd5eafc2 p194) read as (cid:3), the drill DEGRADED
+    "trianglerightsld": r"\blacktriangleright", "triangleleftsld": r"\blacktriangleleft",
+    "triangledownsld": r"\blacktriangledown",
     "lessmuch": r"\lll", "greatermuch": r"\ggg",
     # newtx/newpx symbol fonts (txsya, txsyc, pxsys, zplx), unread on
     # held-out lib:840d3e7b6fef p242 (one of the three worst pages of ours in

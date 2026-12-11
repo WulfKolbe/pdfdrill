@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "f5993a0721509cd6b3c16d38c09d36288cf9a67705ad50bf81baa6197015eaa4",
+"texmap_sha256": "8984d0feed10727e818f94587cb0de219f21a5095a91aa033c91006fd5562ede",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1354,13 +1354,28 @@ null
 "accent",
 null
 ],
+"triangledownsld": [
+"\\blacktriangledown",
+"atom",
+"amssymb"
+],
 "triangleleft": [
 "\\vartriangleleft",
 "atom",
 "amssymb"
 ],
+"triangleleftsld": [
+"\\blacktriangleleft",
+"atom",
+"amssymb"
+],
 "triangleright": [
 "\\vartriangleright",
+"atom",
+"amssymb"
+],
+"trianglerightsld": [
+"\\blacktriangleright",
 "atom",
 "amssymb"
 ],
@@ -4956,13 +4971,28 @@ null
 "atom",
 null
 ],
+"triangledownsld": [
+"\\blacktriangledown",
+"atom",
+null
+],
 "triangleleft": [
 "\\triangleleft",
 "atom",
 null
 ],
+"triangleleftsld": [
+"\\blacktriangleleft",
+"atom",
+null
+],
 "triangleright": [
 "\\triangleright",
+"atom",
+null
+],
+"trianglerightsld": [
+"\\blacktriangleright",
 "atom",
 null
 ],

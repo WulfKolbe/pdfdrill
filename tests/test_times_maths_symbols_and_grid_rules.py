@@ -415,3 +415,9 @@ def test_the_glyphs_of_a_word_are_its_rows():
     for g in small:
         g.size = 6.3                      # a script-size word (`(-1)^{even}`)
     assert not dm._word_glyphs(small, 9.0)
+
+
+def test_the_solid_ams_triangles_are_read():
+    """held-out lib:2d00cd5eafc2 p194: MSAM10 code 3, glyph `trianglerightsld`, a list bullet, read as (cid:3)."""
+    f = "BCLPLB+MSAM10"
+    assert tm.project(tm.family_of(f), "trianglerightsld", 3, f).latex == r"\blacktriangleright"
