@@ -362,3 +362,29 @@ def test_a_tables_cells_stand_where_its_lines_stood():
     k_cell = max(n for n, l in enumerate(leaves) if str(l.get("parent_id", "")).startswith(tab))
     k_after = next(n for n, l in enumerate(leaves) if l["text"] == "zz")
     assert k_cell < k_after
+
+
+
+def test_a_row_rule_drawn_in_pieces_is_one_rule():
+    """heldout2 lib:482886358b85 p1: each row rule is four pieces (25, 304, 59, 70 pt) with a 0.5 pt square at
+    every crossing; the 25 pt piece over the first column fell under the band's width floor and the table
+    lost that column."""
+    pieces = []
+    for y in (600, 570, 540):
+        xs = [(66.8, 91.9), (92.4, 396.6), (397.1, 456.1), (456.6, 526.9)]
+        for a, b in xs:
+            pieces.append((a, y, b, y + 0.4))
+            pieces.append((b, y, b + 0.5, y + 0.5))
+    for x in (66.4, 91.9, 396.6, 456.1, 526.9):      # the column rules, stopping short of each crossing
+        for y0, y1 in ((540.5, 569.9), (570.5, 599.9)):
+            pieces.append((x, y0, x + 0.5, y1))
+    joined = [r for r in pm._joined_pieces(pieces) if r[2] - r[0] > 10 and r[3] - r[1] < 2]
+    assert len(joined) == 3 and all(abs(r[0] - 66.8) < 0.01 and abs(r[2] - 527.4) < 0.01 for r in joined)
+
+
+def test_a_head_rule_cut_at_a_spanner_stays_two_rules():
+    """heldout2 pomp_2024 p13: the rule under the head is cut where a spanner's rule begins (52-447, 447-550 pt)
+    and no column rule meets the cut; joined, it was a full-width rule that ended the table after its head."""
+    rules = [(52.0, 669.0, 447.25, 669.5), (447.25, 669.0, 550.0, 669.5), (447.25, 687.1, 550.0, 687.6)]
+    flat = sorted(r for r in pm._joined_pieces(rules) if abs(r[1] - 669.0) < 0.1)
+    assert flat == [(52.0, 669.0, 447.25, 669.5), (447.25, 669.0, 550.0, 669.5)]

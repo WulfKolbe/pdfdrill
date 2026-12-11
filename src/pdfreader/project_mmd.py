@@ -2970,6 +2970,41 @@ def _split_at_double_rules(chain: list) -> list:
     return pieces
 
 
+def _joined_pieces(rules) -> list:
+    """Horizontal rules drawn in pieces, one per cell, joined into one rule.
+
+    heldout2 lib:482886358b85 p1 draws every row rule of its grid as four
+    pieces (25, 304, 59 and 70 pt) with a 0.5 pt square at each crossing; the
+    25 pt piece over the first column was under the band's width floor, so
+    the band began at the second column and the column's rows (I-1 .. II-1)
+    stayed lines outside the table. Pieces on one y that touch (a gap of at
+    most 1 pt, the crossing squares included) are one rule WHERE A COLUMN
+    RULE MEETS THE JOINT: heldout2 pomp_2024 p13 cuts the rule under its head
+    at a spanner, with no column rule there, and joined it became a full-width
+    rule that ended the table after its head. Rules that are not horizontal
+    pass through unchanged.
+    """
+    flat, rest = [], []
+    for r in rules:
+        (flat if (r[2] - r[0]) >= (r[3] - r[1]) and (r[3] - r[1]) <= 1.5 else rest).append(tuple(r[:4]))
+    cols = [r for r in rest if (r[3] - r[1]) > 3.0 and (r[3] - r[1]) > (r[2] - r[0])]
+
+    def _crossed(a, r) -> bool:
+        return any(v[0] <= r[0] + 1.0 and v[2] >= a[2] - 1.0
+                   and v[1] - a[3] <= 1.5 and a[1] - v[3] <= 1.5 for v in cols)
+    flat.sort(key=lambda r: (round(r[1], 1), round(r[3], 1), r[0]))
+    out: list = []
+    for r in flat:
+        if out:
+            a = out[-1]
+            if (abs(a[1] - r[1]) <= 0.3 and abs(a[3] - r[3]) <= 0.3 and r[0] - a[2] <= 1.0
+                    and (r[2] <= a[2] or _crossed(a, r))):
+                out[-1] = (a[0], min(a[1], r[1]), max(a[2], r[2]), max(a[3], r[3]))
+                continue
+        out.append(r)
+    return out + rest
+
+
 def _page_rule_bands(page: PageNode) -> list:
     """T-0182 -- the bands of the page's OWN horizontal rules that a table
     draws: rules sharing an x-extent (to 6 pt), at least two, chained in y.
@@ -2983,7 +3018,7 @@ def _page_rule_bands(page: PageNode) -> list:
     rules = getattr(page, "page_rules", None) or []
     pw = page.rect[2] - page.rect[0]
     ph = page.rect[3] - page.rect[1]
-    hz = [r for r in rules
+    hz = [r for r in _joined_pieces(rules)
           if (r[2] - r[0]) > 3 * max(r[3] - r[1], 0.1) and (r[2] - r[0]) > 0.08 * pw]
     groups: dict = {}
     for r in hz:
