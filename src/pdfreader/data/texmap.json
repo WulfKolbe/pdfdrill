@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "6a5977bdae4f148ff753acc709d6d9ac723fc86e856655a4f767caa0b239883b",
+"texmap_sha256": "f5993a0721509cd6b3c16d38c09d36288cf9a67705ad50bf81baa6197015eaa4",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1121,6 +1121,16 @@
 ],
 "arrowparrrightleft": [
 "\\rightleftarrows",
+"atom",
+"amssymb"
+],
+"arrowtailleft": [
+"\\leftarrowtail",
+"atom",
+"amssymb"
+],
+"arrowtailright": [
+"\\rightarrowtail",
 "atom",
 "amssymb"
 ],
@@ -4163,6 +4173,16 @@ null
 ],
 "arrowsouthwest": [
 "\\swarrow",
+"atom",
+null
+],
+"arrowtailleft": [
+"\\leftarrowtail",
+"atom",
+null
+],
+"arrowtailright": [
+"\\rightarrowtail",
 "atom",
 null
 ],

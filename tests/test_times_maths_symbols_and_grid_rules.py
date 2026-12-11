@@ -247,6 +247,14 @@ def test_newpx_equalx_is_an_equals_sign():
     assert tm.project(tm.family_of("X+zplx-regular"), "equalx", 3, "X+zplx-regular").latex == "="
 
 
+def test_the_tailed_arrow_of_a_monomorphism_is_read():
+    """held-out lib:840d3e7b6fef p241: txsya's `arrowtailright` (code 26) in
+    `m : X \\rightarrowtail Y` read as U+FFFD, twice, and the drill came out
+    DEGRADED."""
+    f = "SCMNAD+txsya"
+    assert tm.project(tm.family_of(f), "arrowtailright", 26, f).latex == r"\rightarrowtail"
+
+
 def test_the_two_epsilons_the_right_way_round():
     """cmmi's `epsilon1` (code 15) is the lunate \\epsilon, its `epsilon` (code
     34) \\varepsilon (held-out lib:6f8e6028000c p2, lib:45f88c7592a6 p159)."""

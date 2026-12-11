@@ -916,6 +916,9 @@ _AMS = {
     "rightanglenw": r"\ulcorner", "rightanglene": r"\urcorner",
     "rightanglesw": r"\llcorner", "rightanglese": r"\lrcorner",
     "colonequal": ":=", "emptysetAlt2": r"\varnothing", "equalx": "=",
+    # ...and txsya 26, the tailed arrow of a monomorphism `m : X \rightarrowtail Y`
+    # (lib:840d3e7b6fef p241, twice): read as U+FFFD, the drill was DEGRADED
+    "arrowtailright": r"\rightarrowtail", "arrowtailleft": r"\leftarrowtail",
     "curlyless": r"\prec", "curlygreater": r"\succ",
     # MSBM "7D `planckover2pi` is the SLASHED h, `\hslash` (amssymb.sty:
     # \DeclareMathSymbol{\hslash}{\mathord}{AMSb}{"7D}); "7E `planckover2pi1`
