@@ -22,7 +22,9 @@ def _lj(pdf):
 
 
 def test_the_default_reader_is_pdfminer(monkeypatch):
+    # with no pdfread installed: an installed one is the default since 5361021e
     monkeypatch.delenv("PDFDRILL_READER", raising=False)
+    monkeypatch.setattr(ps, "binary", lambda: None)
     lj = _lj(FIX[0])
     assert lj["reader"].startswith("pdfminer ")
     assert lj["reader_fallback"] is False
