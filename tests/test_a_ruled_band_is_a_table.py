@@ -280,3 +280,56 @@ def test_a_captioned_head_band_goes_on_to_its_closing_rule():
 def test_a_line_that_merely_starts_with_table_n_is_no_caption():
     t = pm.table_regions(_continued("Table560shows"))
     assert all(r["rect"][3] - r["rect"][1] < 200 for r in t)
+
+
+def _crossed(with_column_rule: bool = True):
+    """lib:840d3e7b6fef p242's truth table: one rule under the head, a column rule after the first column
+    drawn in one piece per row, no frame."""
+    rules = [(100, 500, 300, 500.2)]
+    if with_column_rule:
+        rules += [(140, 486 + 14 * k, 140, 500 + 14 * k) for k in (-3, -2, -1, 0, 1)]
+    head = _line(105, 503, 295, 511, cells=((0, "P"), (60, "Q"), (120, "PQ")))
+    rows = [_line(105, 488 - 14 * k, 295, 496 - 14 * k, cells=((0, "tr"), (60, "fa"), (120, "tr")))
+            for k in range(3)]
+    return _page(rules, [head] + rows)
+
+
+def test_a_head_rule_crossed_by_a_column_rule_is_a_table():
+    t = pm.table_regions(_crossed())
+    assert len(t) == 1 and len(t[0]["lines"]) == 4
+    assert t[0]["rect"][0] == 100 and t[0]["rect"][2] == 300
+
+
+def test_a_lone_rule_with_no_column_rule_is_no_table():
+    assert pm.table_regions(_crossed(with_column_rule=False)) == []
+
+
+def test_a_table_caption_between_two_rule_groups_parts_two_tables():
+    """830_paper p7: Table 6's caption sits 56 pt under Table 5's bottom rule, inside the quarter-page chain."""
+    def table(top):
+        rules = [(100, top, 400, top + 0.4), (100, top - 13, 400, top - 12.6), (100, top - 15, 400, top - 14.6),
+                 (100, top - 55, 400, top - 54.6)]
+        rows = [_line(110, top - 11, 390, top - 3)] + [_line(110, top - 27 - 12 * k, 390, top - 19 - 12 * k)
+                                                       for k in range(3)]
+        return rules, rows
+    r1, l1 = table(600)
+    r2, l2 = table(510)
+    cap = _line(100, 515, 400, 523, cells=((0, "Table6:"),))
+    t = pm.table_regions(_page(r1 + r2, l1 + [cap] + l2))
+    assert sorted(round(x["rect"][3]) for x in t) == [510, 600]
+    assert all(len(x["lines"]) == 4 for x in t)
+
+
+def test_a_rule_through_a_merged_line_parts_its_rows():
+    """lib:b5bb54d3f554 p163: the reader joined `x | -2 1 3` and `f(x) | ...` into one line; the head rule
+    runs between them."""
+    rules = [(100, 500, 300, 500.2)] + [(140, 486 + 14 * k, 140, 500 + 14 * k) for k in (0, 1)]
+    up = [_g(105 + 60 * k, 503, 511, ch) for k, ch in enumerate("abc")]
+    down = [_g(105 + 60 * k, 489, 497, ch) for k, ch in enumerate("def")]
+    ln = dm.LineNode(id="m", page=1, rect=(100, 489, 300, 511), type="text", glyphs=up + down)
+    p = _page(rules, [ln])
+    t = pm.table_regions(p)
+    assert len(t) == 1
+    cells = pm.table_cells(p, t[0])
+    assert sorted({c["row"] for c in cells}) == [0, 1]
+    assert {"".join(g.text for g in c["glyphs"]) for c in cells if c["row"] == 0} == {"a", "b", "c"}

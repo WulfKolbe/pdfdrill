@@ -3010,6 +3010,20 @@ def _page_rule_bands(page: PageNode) -> list:
         y0, y1 = min(r[1] for r in chain), max(r[3] for r in chain)
         return sum(1 for ln in page.lines
                    if ln.glyphs and ln.rect[1] >= y0 - 2.0 and ln.rect[3] <= y1 + 2.0) <= 1
+    def _split_at_captions(chain) -> list:
+        # A TABLE CAPTION BETWEEN TWO RULES PARTS TWO TABLES: 830_paper p7
+        # sets Table 6 (caption, then rules) 56 pt under Table 5's bottom rule,
+        # well inside the quarter-page chain, and the two read as one table
+        # that took Table 6's head.
+        parts, cur = [], [chain[0]]
+        for a, b in zip(chain, chain[1:]):
+            if any(b[3] < c[1] and c[3] < a[1]
+                   and min(c[2], a[2]) - max(c[0], a[0]) > 0.4 * min(a[2] - a[0], c[2] - c[0])
+                   for c in caps):
+                parts.append(cur)
+                cur = []
+            cur.append(b)
+        return parts + [cur]
     out = []
     for rs in groups.values():
         if len(rs) < 2:
@@ -3022,7 +3036,7 @@ def _page_rule_bands(page: PageNode) -> list:
                                       and _captioned(cur[0], r))):
                 cur.append(r)
                 continue
-            for piece in _split_at_double_rules(cur):
+            for piece in (q for part in _split_at_captions(cur) for q in _split_at_double_rules(part)):
                 if len(piece) >= 2:
                     out.append((min(x[0] for x in piece), min(x[1] for x in piece),
                                 max(x[2] for x in piece), max(x[3] for x in piece), len(piece)))
@@ -3238,6 +3252,27 @@ def table_cells(page: PageNode, t: dict) -> list:
     for i in lines:
         by_row[row_of[i]].extend(g for g in page.lines[i].glyphs
                                  if (g.text or "").strip() and _in(g))
+    # A RULE THROUGH A LINE PARTS ITS ROWS: the reader joined lib:b5bb54d3f554
+    # p163's `x | -2 1 3` and `f(x) | 1/2 ...` into one line (its fractions
+    # bridge the two baselines), but the head rule runs between them. Every
+    # glyph wholly above the rule is one row, every glyph wholly below the next.
+    hz = sorted({round(0.5 * (r[1] + r[3]), 1) for r in (getattr(page, "page_rules", None) or [])
+                 if r[2] - r[0] > 3 * max(r[3] - r[1], 0.1)
+                 and min(r[2], tx1) - max(r[0], tx0) > 0.5 * (tx1 - tx0)}, reverse=True)
+    if hz:
+        nrows, nby = [], []
+        for row, rg in zip(rows, by_row):
+            parts = [rg]
+            for y in hz:
+                last = parts[-1]
+                up = [g for g in last if g.rect[1] >= y]
+                down = [g for g in last if g.rect[3] <= y]
+                if up and down and len(up) + len(down) == len(last):
+                    parts[-1:] = [up, down]
+            for part in parts:
+                nrows.append(row)
+                nby.append(part)
+        rows, by_row = nrows, nby
     lo = int(min(g.rect[0] for g in gs))
     hi = int(max(g.rect[2] for g in gs)) + 1
     # THE GUTTERS, MEASURED EXACTLY: how many rows hold ink at x changes only at glyph edges. Sampled at
@@ -3379,7 +3414,64 @@ def table_regions(page: PageNode) -> list:
     pw = page.rect[2] - page.rect[0]
     out = [t for t in _captioned_table_regions(page)
            if t["rect"][2] - t["rect"][0] >= 0.1 * pw]
-    return out + _uncaptioned_tables(page, [t["rect"] for t in out])
+    out = out + _uncaptioned_tables(page, [t["rect"] for t in out])
+    return out + _crossed_rule_tables(page, [t["rect"] for t in out])
+
+
+def _crossed_rule_tables(page: PageNode, taken: list) -> list:
+    """A head rule crossed by a column rule is a table, with no frame at all.
+
+    A truth table or a value table is often drawn with ONE horizontal rule
+    under its head and one (or a double) vertical rule after its label column,
+    and nothing else (lib:840d3e7b6fef p242's two truth tables,
+    lib:b5bb54d3f554 p163's `x | -2 1 3` over `f(x) | ...`). No band of two
+    horizontal rules exists, so `_uncaptioned_tables` never sees it. The
+    region is the horizontal rule's width by the vertical rule's height; it is
+    a table when a line stands on each side of the head rule inside it.
+    """
+    rules = getattr(page, "page_rules", None) or []
+    vert = sorted((r for r in rules if r[2] - r[0] < 1.0 and r[3] - r[1] > 4.0),
+                  key=lambda r: (round(r[0], 1), r[1]))
+    cols: list = []                          # a column rule: its pieces chained in y
+    for r in vert:
+        c = cols[-1] if cols else None
+        if c and abs(c[0] - r[0]) < 0.5 and r[1] - c[3] < 1.0:
+            c[3] = max(c[3], r[3])
+        else:
+            cols.append([r[0], r[1], r[2], r[3]])
+    out: list = []
+    for h in sorted((r for r in rules if r[2] - r[0] > 3 * max(r[3] - r[1], 0.1)
+                     and r[2] - r[0] >= 40.0), key=lambda r: -r[3]):
+        hy = 0.5 * (h[1] + h[3])
+        cross = [c for c in cols if h[0] + 2.0 < c[0] < h[2] - 2.0
+                 and c[1] - 1.0 <= hy <= c[3] + 1.0 and c[3] - hy > 4.0 and hy - c[1] > 4.0]
+        if not cross:
+            continue
+        x0, x1 = h[0], h[2]
+        y0, y1 = min(c[1] for c in cross), max(c[3] for c in cross)
+        if any(min(x1, t[2]) - max(x0, t[0]) > 0 and min(y1, t[3]) - max(y0, t[1]) > 0
+               for t in taken + [o["rect"] for o in out]):
+            continue
+        if any(d[0] - 2 <= x0 and x1 <= d[2] + 2 and d[1] - 2 <= y0 and y1 <= d[3] + 2
+               for d in (page.diagrams or [])):
+            continue
+        # most of a line's GLYPHS inside, not most of its width: a row with
+        # its display's number far out right (840d p242's `(7.18)`) is a row
+        def _inside(ln) -> bool:
+            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            return bool(gs) and sum(1 for g in gs if x0 - 6.0 <= g.rect[0] and g.rect[2] <= x1 + 6.0) \
+                >= 0.6 * len(gs)
+        inner = [i for i, ln in enumerate(page.lines)
+                 if ln.glyphs and y0 - 3.0 <= 0.5 * (ln.rect[1] + ln.rect[3]) <= y1 + 3.0
+                 and _inside(ln)]
+        gs = [g for i in inner for g in page.lines[i].glyphs
+              if (g.text or "").strip() and x0 - 6.0 <= g.rect[0] and g.rect[2] <= x1 + 6.0]
+        # a line on each side of the head rule: a head over a body
+        if not (any(g.rect[1] > hy for g in gs) and any(g.rect[3] < hy for g in gs)):
+            continue
+        out.append({"rect": (x0, y0, x1, y1), "rules": [], "lines": inner,
+                    "caption_index": None, "caption": None})
+    return out
 
 
 def _captioned_table_regions(page: PageNode) -> list:
