@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "8984d0feed10727e818f94587cb0de219f21a5095a91aa033c91006fd5562ede",
+"texmap_sha256": "e9c7ac0e3b6292420f62719e9edd62667a971bd43612fac328689228bea56e7c",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1271,6 +1271,11 @@ null
 ],
 "minute": [
 "\\prime",
+"atom",
+"amssymb"
+],
+"notbar": [
+"\\nmid",
 "atom",
 "amssymb"
 ],
@@ -4693,6 +4698,11 @@ null
 ],
 "nine": [
 "9",
+"atom",
+null
+],
+"notbar": [
+"\\nmid",
 "atom",
 null
 ],

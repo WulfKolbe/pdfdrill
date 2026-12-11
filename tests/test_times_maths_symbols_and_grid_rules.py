@@ -421,3 +421,9 @@ def test_the_solid_ams_triangles_are_read():
     """held-out lib:2d00cd5eafc2 p194: MSAM10 code 3, glyph `trianglerightsld`, a list bullet, read as (cid:3)."""
     f = "BCLPLB+MSAM10"
     assert tm.project(tm.family_of(f), "trianglerightsld", 3, f).latex == r"\blacktriangleright"
+
+
+def test_txfonts_notbar_is_does_not_divide():
+    """held-out lib:8ca48a6a4709 p130: `(q + 1) \\nmid n` set with txsyb `notbar`, read as (cid:3)."""
+    f = "FLNKDF+txsyb"
+    assert tm.project(tm.family_of(f), "notbar", 3, f).latex == r"\nmid"

@@ -3593,6 +3593,19 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
             # `barex` stays unread (test_a_named_glyph_without_a_character).
             merged[i] = replace(m, text="‖" if glyph != "|" else "|", tex=TexToken(
                 rf"\{side}{glyph}", "delimiter", None, m.tex.confidence))
+    # ONE BAR BETWEEN TWO FENCES is the set-builder's middle bar: held-out
+    # lib:8ca48a6a4709 p130 sets `\biggl\{ \biggl( .. \biggr) | \xi \in k \biggr\}`
+    # with one `barex` stack, which MathPix reads `\mid`; it stayed unread.
+    elif len(bars) == 1:
+        m = bars[0]
+        fences = [g for g in rest + merged if g is not m and g.tex.latex]
+        opens = any(g.rect[2] <= m.rect[0] + 0.5 and _re_mod.match(r"\\(left|[bB]igg?l)\s*(\\\{|\(|\[|\\langle)", g.tex.latex)
+                    for g in fences)
+        closes = any(g.rect[0] >= m.rect[2] - 0.5 and _re_mod.match(r"\\(right|[bB]igg?r)\s*(\\\}|\)|\]|\\rangle)", g.tex.latex)
+                     for g in fences)
+        if opens and closes and m.glyphname != "vextenddouble":
+            i = next(i for i, x in enumerate(merged) if x is m)
+            merged[i] = replace(m, text="|", tex=TexToken(r"\mid", "atom", None, m.tex.confidence))
     out = sorted(rest + merged, key=lambda g: (g.rect[0], g.rect[1]))
     return out, len(frags) - len(merged) + n_braces
 

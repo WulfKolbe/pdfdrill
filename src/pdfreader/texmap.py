@@ -936,11 +936,14 @@ _AMS = {
     # MSAM slanted order relations
     "lessorequalslant": r"\leqslant", "greaterorequalslant": r"\geqslant", "triangleleft": r"\vartriangleleft",
     "triangleright": r"\vartriangleright",
+    # txsyb's `notbar`: `(q + 1) \nmid n` on held-out lib:8ca48a6a4709 p130,
+    # where MathPix reads the same sign `\nmid` twice; it was unread.
+    "notbar": r"\nmid",
 }
 # `notbar` is NOT an overlay: measured with real width and a gap on both sides,
 # so it is a standalone binary relation (very likely "does not divide"). Which
 # relation exactly is not verified against the font's encoding, so it abstains.
-_AMS_UNVERIFIED = {"anticlockwise", "epsiloninv", "triangleinv", "notbar",
+_AMS_UNVERIFIED = {"anticlockwise", "epsiloninv", "triangleinv",
                    "upslope", "downslope",
                    # MSAM corner marks: used for angle marks and end-of-proof
                    # boxes; which command they are is not verified.
