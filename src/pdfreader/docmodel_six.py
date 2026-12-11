@@ -1093,6 +1093,8 @@ def _spans_of(line: "LineNode") -> list[Span]:
         _runs_txt.append((_cur, None))
 
     _longest = 0
+    _full = [g.baseline for g in ordered if g.size >= 0.9 * max(dom, 1.0)]
+    _base_of_line = sorted(_full)[len(_full) // 2] if _full else 0.0
     for _run, _after in _runs_txt:
         _txt = "".join(g.text.strip() for g in _run)
         # An OPERATOR NAME is a function, not a word — `texmap.OPERATOR_NAMES`
@@ -1105,6 +1107,13 @@ def _spans_of(line: "LineNode") -> list[Span]:
         # the absorption rule exists to rescue was what disqualified its line.
         # No English sentence puts a word immediately before an `=`.
         if _is_rel(_after):
+            continue
+        # A WORD SET AS A SCRIPT is a script, not prose: `X_{\mathrm{pro\acute
+        # et}}` (arxiv.1205.3463v2 p34, eqlists T1) sets `proét` in CMR8 under
+        # an 11 pt line, 2.4 pt below its baseline; counted as a five-letter
+        # word it made the whole display prose.
+        if (max(g.size for g in _run) <= 0.85 * max(dom, 1.0)
+                and abs(_base_of_line - _run[0].baseline) >= 0.15 * max(dom, 1.0)):
             continue
         _longest = max(_longest, len(_run))
     _n_math = sum(1 for g in ordered if g.is_math)
@@ -1285,6 +1294,37 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 if base.size >= 0.92 * dom and not in_word:
                     mathish.add(id(base))
                 break
+
+    # A WORD SET AS A SCRIPT: `X_{\mathrm{pro\acute et}}` (arxiv.1205.3463v2
+    # p34, eqlists T1) is five CMR8 letters under an 11 pt line, 2.4 pt below
+    # its baseline, touching the `X` on its left. The rule above stops at
+    # three glyphs (a line-number gutter is a block); a run of letters that
+    # touch, share one baseline off the line's and hang on a full-size base
+    # is one subscript or superscript word.
+    k = 0
+    while k < len(ordered):
+        n = small_run.get(id(ordered[k]), 1)
+        if ordered[k].size >= 0.92 * dom or n < 4 or k == 0:
+            k += 1
+            continue
+        block = ordered[k:k + n]
+        first = next((x for x in block if (x.text or "").strip().isalpha()), None)
+        # the word's own baseline; a script stacked on the other side of the
+        # same base (`X'_{pro\acute et}`: the prime sits among its letters in
+        # x-order) is already maths and stays out of the word
+        run = [x for x in block if first is not None
+               and abs(x.baseline - first.baseline) <= 0.05 * max(dom, 1.0)]
+        rest = [x for x in block if x not in run]
+        base = ordered[k - 1]
+        if (first is not None and 3 < len(run) <= 10 and base.size >= 0.92 * dom
+                and all(_ismath(x) for x in rest)
+                and run[0].rect[0] - base.rect[2] < 0.2 * max(dom, 1.0)
+                and abs(_base_of_line - first.baseline) >= 0.15 * max(dom, 1.0)
+                and all((x.text or "").strip().isalpha() for x in run)
+                and all(y.rect[0] - x.rect[2] < 0.12 * max(dom, 1.0) for x, y in zip(run, run[1:]))):
+            mathish.update(id(x) for x in block)
+            mathish.add(id(base))
+        k += n
 
     # A structural piece that cannot project -- a radical sign, a fence
     # fragment -- must not be allowed to BREAK A WORD. One from the row below
@@ -11014,7 +11054,28 @@ def _as_display(text: str, line_type: str, ours: str | None = None) -> str:
     #: `deferred_glyphs` already say what happened to it.
     if not inner.replace("\ufffd", "").strip():
         return text
-    return "\\[\n%s\n\\]" % inner
+    return "\\[\n%s\n\\]" % _upright_accented(inner)
+
+
+#: an accented letter beside an upright word, and the upright pieces around it
+_UPRIGHT_ACC = _re.compile(
+    r"(?:\\mathrm\{([A-Za-z]*)\})?(\\(?:acute|grave|hat|ddot|tilde)\{[A-Za-z]\})(?:\\mathrm\{([A-Za-z]*)\})?")
+
+
+def _upright_accented(tex: str) -> str:
+    r"""An accented letter of an upright word stays in the word.
+
+    arxiv.1205.3463v2 (eqlists T1): `X_{\mathrm{pro\acute{e}t}}` is set in
+    CMR, and its `é` -- an `acute` over an `e` -- came out
+    `X_{\mathrm{pro}\acute{e}\mathrm{t}}`: the `e` in maths italic, 0.03 to
+    0.06 of the display's ink on four displays the author set upright.
+    Only beside a `\mathrm{..}`: a lone `\acute{e}` is the maths accent.
+    """
+    def one(m):
+        if m.group(1) is None and m.group(3) is None:
+            return m.group(0)
+        return r"\mathrm{%s%s%s}" % (m.group(1) or "", m.group(2), m.group(3) or "")
+    return _UPRIGHT_ACC.sub(one, tex)
 
 
 #: `\textit{a} \textit{b}` -> `\textit{a b}`: the same wrapper chain on both
