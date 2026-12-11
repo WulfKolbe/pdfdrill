@@ -18,10 +18,11 @@ So: each maths line of the C route whose fences balance takes the lines of
 ours inside its box when one of them has unbalanced fences (see `splice`).
 Otherwise ours stands.
 
-Configured like pdfread, by pinned binaries and never by a guessed path:
-PDFDRILL_C_ROUTE (pdf2mmd3), PDFDRILL_BLOB2TEX (GLYPHDRILL3 build/blob2tex;
-its metrics-cm-v2.tsv is taken from beside it, ../src/blob2tex/, or from
-PDFDRILL_BLOB2TEX_METRICS). Absent either, nothing changes. pdf2mmd3 is an
+Found like pdfread, and used by default when found: PDFDRILL_C_ROUTE, else
+the pdfread binary; PDFDRILL_BLOB2TEX, else `blob2tex` on PATH, else
+`blob2tex_path` in `pdfdrill config` (its metrics-cm-v2.tsv from
+PDFDRILL_BLOB2TEX_METRICS, ../src/blob2tex/, beside it, or ../share/blob2tex/).
+Absent either, nothing changes, and `doctor` says so. pdf2mmd3 is an
 external binary, as pdfread is: not an import, so the reader boundary
 (ENGINEERING 2d) is not touched (coordinator, 2026-11-30). Every line it
 supplies says so in `drill.source` with both binaries' content hashes.
@@ -82,14 +83,60 @@ def _exe(var: str) -> "Path | None":
     return p if p.is_file() and os.access(p, os.X_OK) else None
 
 
+def _found(var: str, name: str, key: str) -> "Path | None":
+    """$var, else `name` on PATH, else `key` in `pdfdrill config` -- used by
+    default when found (coordinator, 2026-12-11: the board ran these and the
+    owner's `drill` did not, so the board did not measure what he gets)."""
+    if os.environ.get(var, "").strip():
+        return _exe(var)
+    import shutil
+    w = shutil.which(name)
+    if w:
+        return Path(w)
+    try:
+        from . import config
+        c = str(config.get(key, "") or "").strip()
+    except Exception:                                        # noqa: BLE001
+        c = ""
+    p = Path(c).expanduser() if c else None
+    return p if p and p.is_file() and os.access(p, os.X_OK) else None
+
+
+def c_route() -> "Path | None":
+    """pdf2mmd3's reader: $PDFDRILL_C_ROUTE, else the pdfread the reader uses
+    (the board passes the same binary to both)."""
+    if os.environ.get("PDFDRILL_C_ROUTE", "").strip():
+        return _exe("PDFDRILL_C_ROUTE")
+    from pdfreader import pdfread_source
+    b = pdfread_source.binary()
+    return Path(b) if b else None
+
+
+def blob2tex() -> "Path | None":
+    return _found("PDFDRILL_BLOB2TEX", "blob2tex", "blob2tex_path")
+
+
+def metrics(b: Path) -> "Path | None":
+    m = os.environ.get("PDFDRILL_BLOB2TEX_METRICS", "").strip()
+    if m:
+        p = Path(m).expanduser()
+        return p if p.is_file() else None
+    real = b.resolve()
+    for p in (real.parent.parent / "src" / "blob2tex" / "metrics-cm-v2.tsv",
+              real.parent / "metrics-cm-v2.tsv",
+              real.parent.parent / "share" / "blob2tex" / "metrics-cm-v2.tsv"):
+        if p.is_file():
+            return p
+    return None
+
+
 def configured() -> "tuple | None":
     """(pdf2mmd3, blob2tex, metrics) or None."""
-    c, b = _exe("PDFDRILL_C_ROUTE"), _exe("PDFDRILL_BLOB2TEX")
+    c, b = c_route(), blob2tex()
     if c is None or b is None:
         return None
-    m = os.environ.get("PDFDRILL_BLOB2TEX_METRICS", "").strip()
-    metrics = Path(m).expanduser() if m else b.parent.parent / "src" / "blob2tex" / "metrics-cm-v2.tsv"
-    return (c, b, metrics) if metrics.is_file() else None
+    m = metrics(b)
+    return (c, b, m) if m is not None else None
 
 
 _IDENT: dict = {}

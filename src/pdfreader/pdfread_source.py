@@ -18,9 +18,14 @@ its text boxes, and its order only numbered the deferred glyphs; a glyph's id
 is now its record's drawing-order counter `n`. Only the interpretation
 (content streams, fonts, programs) is replaced, and that is the reader's cost.
 
-Selected by PDFDRILL_READER=pdfread; the binary is $PDFREAD or `pdfread` on
-PATH. pdfminer stays the default and the twin. Tested against pdf2mmd3
-bed59ed (TESTED_WITH).
+THE DEFAULT WHEN IT IS FOUND (coordinator, 2026-12-11): the board read born
+pages with pdfread while `pdfdrill drill`, what the owner types, read them with
+pdfminer, so the board did not measure what the owner gets. The binary is
+$PDFREAD, else `pdfread` on PATH (pdf2mmd3's `make install` puts it in
+~/.local/bin), else `pdfread_path` in `pdfdrill config`. PDFDRILL_READER=pdfminer
+asks for pdfminer, which stays the fallback and the twin;
+PDFDRILL_READER=pdfread asks for pdfread and says so when it is missing.
+Tested against pdf2mmd3 bed59ed (TESTED_WITH).
 """
 from __future__ import annotations
 
@@ -38,14 +43,32 @@ class ReaderUnavailable(RuntimeError):
 
 
 def wanted() -> bool:
-    return os.environ.get("PDFDRILL_READER", "").strip().lower() == "pdfread"
+    """pdfread when asked for, or when nothing is asked and it is found."""
+    v = os.environ.get("PDFDRILL_READER", "").strip().lower()
+    if v in ("pdfread", "pdfminer"):
+        return v == "pdfread"
+    return binary() is not None
 
 
 def binary() -> str | None:
-    b = os.environ.get("PDFREAD") or "pdfread"
-    if os.sep in b:
-        return b if os.access(b, os.X_OK) else None
-    return shutil.which(b)
+    b = os.environ.get("PDFREAD", "").strip()
+    if b:
+        b = os.path.expanduser(b)
+        if os.sep in b:
+            return b if os.path.isfile(b) and os.access(b, os.X_OK) else None
+        return shutil.which(b)
+    found = shutil.which("pdfread")
+    if found:
+        return found
+    try:
+        from pdfdrill import config
+        c = str(config.get("pdfread_path", "") or "").strip()
+    except Exception:                                        # noqa: BLE001
+        c = ""
+    if c:
+        c = os.path.expanduser(c)
+        return c if os.path.isfile(c) and os.access(c, os.X_OK) else None
+    return None
 
 
 _IDENT: dict = {}

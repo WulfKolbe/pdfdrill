@@ -53,6 +53,7 @@ def test_records_rebuild_pdfminers_reading(pdf):
 
 def test_the_switch_is_off_by_default(monkeypatch):
     monkeypatch.delenv("PDFDRILL_READER", raising=False)
+    monkeypatch.setattr(ps, "binary", lambda: None)
     assert not ps.wanted()
     monkeypatch.setenv("PDFDRILL_READER", "pdfread")
     assert ps.wanted()

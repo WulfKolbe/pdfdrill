@@ -3205,8 +3205,48 @@ def cmd_doctor() -> str:
                         "none — no reading key is set, which is the keyless "
                         "install the free lanes are for"))
     lines.append("")
+    lines.extend(_doctor_board_tools())
+    lines.append("")
     lines.extend(_doctor_storage_and_gate())
     return "\n".join(lines)
+
+
+def _doctor_board_tools() -> list[str]:
+    """The four tools the board reads born pages with, each FOUND or MISSING.
+
+    `drill` uses each by default when it is found (coordinator, 2026-12-11);
+    a missing one is a reading that differs from the board's, so it is named
+    with what it costs and the command that installs it."""
+    install = "`make install` in pdf2mmd3 (puts pdfread, blob2tex and the rest in ~/.local/bin)"
+    out = ["Born-page tools (`drill` uses each when found; the board runs all four):"]
+    import os
+    try:
+        from pdfreader import pdfread_source as prs
+        from . import cdisplay, gd4order
+        rd = prs.binary()
+        forced = os.environ.get("PDFDRILL_READER", "").strip().lower()
+        if rd:
+            note = "the reader" + (" -- but PDFDRILL_READER=pdfminer is set" if forced == "pdfminer" else "")
+            out.append(f"  [FOUND  ] pdfread         {rd}  ({prs.identity()}; {note})")
+        else:
+            out.append(f"  [MISSING] pdfread         -- born pages are read with pdfminer (its twin). Install: {install}")
+        c = cdisplay.c_route()
+        out.append(f"  [FOUND  ] C route         {c}" if c else
+                   f"  [MISSING] C route         -- a display split across lines (matrix, cases, set builder) stays split. Install: {install}")
+        b = cdisplay.blob2tex()
+        if b and cdisplay.metrics(b):
+            out.append(f"  [FOUND  ] blob2tex        {b}  (metrics {cdisplay.metrics(b)})")
+        elif b:
+            out.append(f"  [MISSING] blob2tex metrics -- {b} has no metrics-cm-v2.tsv beside it; set PDFDRILL_BLOB2TEX_METRICS")
+        else:
+            out.append(f"  [MISSING] blob2tex        -- with the C route, the split displays above. Install: {install}")
+        t = gd4order.tool()
+        out.append(f"  [FOUND  ] glyphdrill4     {t}" if t else
+                   "  [MISSING] glyphdrill4     -- columns and reading order are ours alone. "
+                   "Set `pdfdrill config glyphdrill4_home <glyphdrill4 tree>` or PDFDRILL_GLYPHDRILL4")
+    except Exception as e:                               # noqa: BLE001
+        out.append(f"  [ERR    ] could not probe the born-page tools: {e}")
+    return out
 
 
 def _doctor_storage_and_gate() -> list[str]:

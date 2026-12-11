@@ -2763,6 +2763,26 @@ def _layout_candidates(pdf) -> "tuple[int, str]":
                "region from the text match, so the pass would change nothing.")
 
 
+def _born_tools_line(pdf) -> str:
+    """Which reader and which of the board's tools this reading ran with:
+    the board runs all four, and a missing one is a different reading."""
+    import json as _json
+    try:
+        lj = Path(pdf).with_suffix(".lines.json")
+        reader = _json.loads(lj.read_text(encoding="utf-8")).get("reader") or "?"
+    except Exception:                                    # noqa: BLE001
+        reader = "?"
+    try:
+        from . import cdisplay, gd4order
+        disp = "C route + blob2tex" if cdisplay.configured() else "NOT INSTALLED"
+        cols = "glyphdrill4" if gd4order.tool() else "NOT INSTALLED"
+    except Exception:                                    # noqa: BLE001
+        disp = cols = "?"
+    return (f"Reader: {reader}; split displays: {disp}; columns: {cols}"
+            + ("" if "NOT" not in disp + cols and reader.startswith("pdfread")
+               else " — `pdfdrill doctor` names what is missing"))
+
+
 def _do_drill(args):
     """Drill a document the whole way, by the LANE CONTRACT, and end with an
     inspector.
@@ -3073,7 +3093,8 @@ def _do_drill(args):
                     f"{pdf.name}: born-digital → read by the glyph reader "
                     f"[free] — `glyphlines` read the page's own glyphs, "
                     f"and the model, the Markdown and the inspector are "
-                    f"built from that reading. No OCR, nothing to pay.")
+                    f"built from that reading. No OCR, nothing to pay."
+                    f"\n  {_born_tools_line(pdf)}")
         else:
             ran.append(("model", _timed("model", lambda: cmd_model(pdf))))
         ran.append(("md", _timed("md", lambda: cmd_md(pdf))))
