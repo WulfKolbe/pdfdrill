@@ -5708,6 +5708,41 @@ def _merge_enclosures(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     return out
 
 
+def _merge_stacked_relations(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
+    r"""Compose a relation TeX builds by stacking two glyphs: `\cong`.
+
+    Plain TeX and LaTeX set `\cong` as a `\sim` raised over an `=`
+    (`\mathrel{\mathpalette\@vereq\sim}`), two glyphs from two fonts, one
+    box wide. arxiv.1205.3463v2 p54: `similar` CMSY10 x=[326.4, 334.9] with
+    its baseline 3.5 pt (0.32 em) over `equal` CMR10 x=[326.4, 334.9]. Apart,
+    the `\sim` was a line of its own and the display read `=` -- 16 of the
+    300 author displays of the T1 sample lost their `\cong` this way. The
+    `=` stays, on its baseline, as `\cong` over the two glyphs' box.
+    """
+    eqs = [h for h in glyphs if h.text == "=" and h.size]
+    if not eqs:
+        return glyphs
+    drop: set = set()
+    for g in glyphs:
+        if g.glyphname != "similar" or not g.size:
+            continue
+        for h in eqs:
+            if id(h) in drop or abs(h.size - g.size) > 0.05 * g.size:
+                continue
+            em = g.size
+            if (abs(h.rect[0] - g.rect[0]) <= 0.1 * em and abs(h.rect[2] - g.rect[2]) <= 0.1 * em
+                    and 0.15 * em <= g.baseline - h.baseline <= 0.5 * em):
+                h.tex = TexToken(r"\cong", "atom", None, g.tex.confidence if g.tex else "corpus")
+                h.text = "\u2245"
+                h.family = g.family
+                h.rect = (h.rect[0], h.rect[1], max(h.rect[2], g.rect[2]), max(h.rect[3], g.rect[3]))
+                drop.add(id(g))
+                break
+    if not drop:
+        return glyphs
+    return [g for g in glyphs if id(g) not in drop]
+
+
 def _merge_stream_lines(rows: list[list["GlyphNode"]],
                        bands: list[float]) -> list[list["GlyphNode"]]:
     """Merge rows the PRODUCER says are one line.
@@ -7224,6 +7259,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         if not ocr_page:
             upright_glyphs = _merge_operator_names(upright_glyphs)
         upright_glyphs = _merge_enclosures(upright_glyphs)
+        upright_glyphs = _merge_stacked_relations(upright_glyphs)
         upright_glyphs = _merge_extenders(upright_glyphs)
         _bar_by_its_pair(upright_glyphs)
         # AN OCR LAYER'S LINES WERE TRIED AS POPPLER'S (8c686d7b) AND
@@ -9121,7 +9157,7 @@ def to_lines_json(pages: list[PageNode],
                             "height": max(1, round((ln.rect[3] - ln.rect[1]) * k)),
                         },
                         "text": _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]))),
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])),
                         # 844 — MathPix puts `text_display` on EVERY line and
                         # `inlinectx.load_spans` reads `text_display or text`
                         # (676 review B3). We emitted none, so a consumer that
@@ -9130,7 +9166,7 @@ def to_lines_json(pages: list[PageNode],
                         # — emitting it is what makes that true rather than
                         # something a reader has to know.
                         "text_display": _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]))),
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])),
                         "complete": all(
                             sp.kind == "text" or span_latex(sp) is not None
                             for sp in sps
@@ -10864,7 +10900,57 @@ def _collapse_eq_pieces(body: str) -> str:
     return body
 
 
-def _as_display(text: str, line_type: str) -> str:
+#: what may stand between the maths spans of a DISPLAY line and still be its
+#: maths: punctuation; a letter or two a text italic face set (`\textit{A}`);
+#: a connective of at most three short words
+_PIECE_PUNCT = _re.compile(r"^[,.;:]+$")
+_PIECE_LETTER = _re.compile(r"^\\textit\{([A-Za-z]{1,2})\}([,.;:]?)$")
+_PIECE_WORDS = _re.compile(r"^[A-Za-z]{1,8}(?: [A-Za-z]{1,8}){0,2}$")
+
+
+def _absorb_display_pieces(body: str, words: bool = False) -> str:
+    r"""A display line's text pieces, back into its maths: one `$...$`.
+
+    eqlists T1 (300 author displays of 10 arXiv documents): 17 lines the
+    classifier typed as displays were written as several `$...$` spans with
+    text between them, so `_as_display` kept them inline. arxiv.2002.06055
+    sets its maths in mathpazo, whose italic letters ARE the text italic, and
+    its commas in the text roman: `$\Delta_{A} = \{(a, a) : a \in A\}
+    \subseteq A \times$ \textit{A}.`; `$\mathsf{B}(X$, $Z)$`;
+    `$p_{1}^{\prime}\theta = \phi p_{1}$ and $p_{2}^{\prime}\theta =
+    \varphi p_{2}$.` Every piece between, before or after the spans must be
+    punctuation, a one- or two-letter `\textit{..}`, or a connective of at
+    most three short words (`\text{ and }`); anything else is a sentence and
+    the line is returned unchanged. Words only on a line the classifier
+    found CENTRED (`equation`): a prose line that is mostly maths is typed
+    `math` too, and `$x$ and $y$.` ending a paragraph is a sentence.
+    """
+    if body.count("$") < 2 or body.count("$") % 2 or (
+            body.count("$") == 2 and body.startswith("$") and body.endswith("$")):
+        return body
+    parts = _re.split(r"(?<!\\)(\$[^$]*\$)", body)
+    out = []
+    for k, part in enumerate(parts):
+        if k % 2:
+            out.append(part[1:-1])
+            continue
+        piece = part.strip()
+        if not piece:
+            out.append(" ")
+            continue
+        m = _PIECE_LETTER.match(piece)
+        if m:
+            out.append(" " + m.group(1) + m.group(2) + " ")
+        elif _PIECE_PUNCT.match(piece):
+            out.append(piece + " ")
+        elif words and _PIECE_WORDS.match(piece) and 0 < k < len(parts) - 1:
+            out.append(r"\text{ %s }" % piece)
+        else:
+            return body
+    return "$" + _re.sub(r"\s+", " ", "".join(out)).strip() + "$"
+
+
+def _as_display(text: str, line_type: str, ours: str | None = None) -> str:
     r"""A display equation written `\[...\]`, or `text` unchanged.
 
     T-0154/T-0156. Every maths span is written `$...$` — inline maths —
@@ -10910,9 +10996,10 @@ def _as_display(text: str, line_type: str) -> str:
         if _h:
             maths, number = _h.group(2), _h.group(1)
     if maths is not None:            # the recursion refuses a sentence
-        shown = _as_display(maths, line_type)
+        shown = _as_display(maths, line_type, ours)
         if shown.startswith("\\["):
             return shown[:-3] + "\\tag{%s}\n\\]" % number
+    body = _absorb_display_pieces(body, words=ours == "equation")
     if len(body) < 3 or not body.startswith("$") or not body.endswith("$"):
         return text
     inner = body[1:-1]
