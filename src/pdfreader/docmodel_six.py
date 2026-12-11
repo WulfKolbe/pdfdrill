@@ -9681,7 +9681,25 @@ def _add_table_containers(out: dict, pages: list["PageNode"], k: float) -> None:
                         gone[by_index[i]["id"]] = tid
                 kids = [c["id"] for c in cells if c["type"] == "simple_cell"] + [by_index[i]["id"] for i in t["lines"]
                                                    if i in by_index and i not in used]
-                recs.extend(cells)
+                # IN THE PLACE OF THE LINES THEY REPLACE, not after the page: the list's order is the reading
+                # order (order-score reads it so since state 164), and cells appended at the end read the
+                # table after everything else on the page (lib:2d00cd5eafc2 p195 0.69, lib:cf848287cc59
+                # p282 0.58).
+                ids = {by_index[i]["id"] for i in used if i in by_index}
+                at = next((n for n, r in enumerate(recs) if r.get("id") in ids), len(recs))
+                # ...and after every line that stands above the table and over its width: a full-width table
+                # under a two-column figure had its lines filed in the left column, ahead of the right
+                # column's labels and of its own caption (lib:091ad0a64004 p129, 0.98 -> 0.83). A line of the
+                # other column does not reach over a one-column table, so it is not passed.
+                tr = _px_region((x0, y0, x1, y1), p, k)
+                tl, tt, tw = tr["top_left_x"], tr["top_left_y"], tr["width"]
+                for m in range(at, len(recs)):
+                    rg = recs[m].get("region") or {}
+                    if (recs[m].get("id") not in ids and not recs[m].get("children_ids") and rg
+                            and rg["top_left_y"] + rg.get("height", 0) <= tt + 2
+                            and min(rg["top_left_x"] + rg.get("width", 0), tl + tw) - max(rg["top_left_x"], tl) > 0):
+                        at = m + 1
+                recs[at:at] = cells
             containers.append({
                 "id": tid, "type": "table", "line": 0, "font_size": 0,
                 "is_printed": True, "is_handwritten": False,

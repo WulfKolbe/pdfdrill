@@ -349,3 +349,16 @@ def test_a_head_row_joined_with_the_prose_above_the_top_rule_is_the_tables():
     cells = pm.table_cells(p, t[0])
     assert all(g.text != "p" for c in cells for g in c["glyphs"])
     assert {"".join(g.text for g in c["glyphs"]) for c in cells if c["row"] == 0} == set("abcde")
+
+
+def test_a_tables_cells_stand_where_its_lines_stood():
+    """The list's order is the reading order (order-score, state 164): cells appended after the page read the
+    table last (held-out lib:2d00cd5eafc2 p195 0.98 -> 0.69). They stand where the lines they replace stood."""
+    rules, rows = _ruled_wrapped()
+    after = _line(110, 400, 390, 409, cells=((0, "zz"),))
+    out = dm.to_lines_json([_page(rules, rows + [after])])["pages"][0]["lines"]
+    leaves = [l for l in out if not l.get("children_ids") and l.get("text")]
+    tab = next(l["id"] for l in out if l["type"] == "table")
+    k_cell = max(n for n, l in enumerate(leaves) if str(l.get("parent_id", "")).startswith(tab))
+    k_after = next(n for n, l in enumerate(leaves) if l["text"] == "zz")
+    assert k_cell < k_after
