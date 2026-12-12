@@ -138,6 +138,7 @@ def test_a_row_of_c_displays_replaces_the_one_line_of_ours(monkeypatch):
     reads less than half our line's symbols does not take it."""
     ours = [_ln(1, r"\[ Fs \mapstochar\rightarrow F\alpha s-1, vsk \mapstochar\rightarrow v\alpha ks+-11. \]",
                 716, 1766, 446, 43)]
+    ours[0]["font_size"] = 35
     a = {"type": "math", "text": r"\[ F_{s}\mapsto F_{\alpha s-1}, \]",
          "region": {"top_left_x": 716, "top_left_y": 1776, "width": 188, "height": 29}}
     b = {"type": "math", "text": r"\[ v_{s}^{k}\mapsto v_{\alpha s-1}^{k+1}. \]",
@@ -148,8 +149,11 @@ def test_a_row_of_c_displays_replaces_the_one_line_of_ours(monkeypatch):
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
     out, n, _ = C.splice("x.pdf", data)
     lines = out["pages"][0]["lines"]
-    assert n == 2 and [l["text"] for l in lines] == [a["text"], b["text"]]
-    assert all(l["drill"]["replaced"] == ["l1"] for l in lines)
+    # ...as ONE display: MathPix's record is `F_{s} \\mapsto .., \\quad v_{s}^{k} \\mapsto ..`, the author's too
+    assert n == 1 and [l["text"] for l in lines] == [
+        "\\[\nF_{s}\\mapsto F_{\\alpha s-1}, \\qquad v_{s}^{k}\\mapsto v_{\\alpha s-1}^{k+1}.\n\\]"]
+    assert lines[0]["drill"]["replaced"] == ["l1"]
+    assert lines[0]["region"] == {"top_left_x": 716, "top_left_y": 1766, "width": 445, "height": 44}
     # a C reading that carries too little of the line takes nothing
     thin = dict(b, text=r"\[ - \]")
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [thin, dict(a, text=r"\[ - \]")])
@@ -359,7 +363,16 @@ def test_a_row_of_c_displays_takes_the_stale_fragment_inside_it(monkeypatch):
     monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [a, b])
     data = {"pages": [{"page": 1, "lines": [dict(x) for x in ours]}]}
     out, n, _ = C.splice("x.pdf", data)
-    assert [l["text"] for l in out["pages"][0]["lines"]] == [a["text"], b["text"]]
+    assert [l["text"] for l in out["pages"][0]["lines"]] == [
+        "\\[\n\\mathbf{u}_{A}{}^{B^{\\prime}}=|x|^{2}, \\qquad \\mathbf{u}^{B}=|x|^{2}.\n\\]"]
+
+
+@pytest.mark.parametrize("gap, space", [(82, r"\qquad"), (44, r"\quad"), (134, r"\hspace{3.36em}")])
+def test_the_gap_of_a_row_is_the_pages(gap, space):
+    """arxiv.0806.1585 p31: 82 px at 38 px type is \\qquad and the comma's thin space."""
+    row = [{"text": r"\[ a=b, \]", "region": {"top_left_x": 100, "top_left_y": 10, "width": 100, "height": 40}},
+           {"text": r"\[ c=d \]", "region": {"top_left_x": 200 + gap, "top_left_y": 12, "width": 80, "height": 30}}]
+    assert C._one_row(row, 38)["text"] == "\\[\na=b, %s c=d\n\\]" % space
 
 
 def test_a_flat_reading_of_a_matrix_takes_the_c_reading(monkeypatch):

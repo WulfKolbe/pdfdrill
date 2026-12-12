@@ -37,6 +37,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from pdfreader.texmap import math_space_between
+
 TIMEOUT = 600
 
 #: `\left.` and `\right.` are fences too, the null one: state 153's C route
@@ -352,6 +354,24 @@ def _pmod(text: str) -> str:
     return _PAREN_MOD.sub(lambda m: "\\pmod{" + m.group(1) + "}", text)
 
 
+def _one_row(row: list, em: float) -> dict:
+    r"""The C lines of one row, left to right, as one display with the page's gaps between them. The author
+    sets `A=.., \qquad B=..` as one display and MathPix keeps it as one record; handed over line by line, the
+    T1 displays of arxiv.0806.1585 p13, p27, p28, p31 had no record of ours that covered them. `em` is the
+    type size in the page's pixels; TeX's own thin space after the comma is taken off the gap."""
+    boxes = [_box(c["region"]) for c in row]
+    out = []
+    for k, c in enumerate(row):
+        if k:
+            gap = (boxes[k][0] - boxes[k - 1][2]) / em if em else 2.0
+            out.append(math_space_between(gap, "Punct", "Ord") or " ")
+        out.append(re.sub(r"^\s*\\\[\s*|\s*\\\]\s*$", "", c.get("text") or ""))
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    return {"text": "\\[\n" + " ".join(p.strip() for p in out) + "\n\\]",
+            "region": {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}}
+
+
 def _c_line(first: dict, c: dict, who: str, replaced: list) -> dict:
     """A C maths line in place of `first`, keeping `first`'s other fields."""
     x0, y0, x1, y1 = _box(c["region"])
@@ -517,7 +537,12 @@ def splice(pdf: Path, data: dict) -> tuple:
         # over the C route's `F_{s}\mapsto F_{\alpha s-1},` and
         # `v_{s}^{k}\mapsto ..`; lib:a30b60dd1ebb p16's three formulas of one
         # row). No single C box covers half of our line, so the test above
-        # never sees it. The line is replaced by the C lines of its row.
+        # never sees it. The line takes the C lines of its row, as ONE record
+        # (`_one_row`).
+        sizes = collections.Counter()
+        for ln in lines:
+            sizes[ln.get("font_size") or 0] += len(ln.get("text") or "")
+        body = sizes.most_common(1)[0][0] if sizes else 0
         for i, ln in enumerate(lines):
             if (i in taken or not isinstance(ln.get("region"), dict) or ln.get("children_ids")
                     or ln.get("type") in _KEEP or not _is_maths(ln)):
@@ -562,9 +587,9 @@ def splice(pdf: Path, data: dict) -> tuple:
             taken.add(i)
             taken.update(stale)
             used.update(id(c) for c in row)
-            add[i] = [_c_line(ln, c, who, [ln.get("id")] + [lines[j].get("id") for j in stale])
-                      for c in row]
-            done += len(row)
+            add[i] = [_c_line(ln, _one_row(row, max(ln.get("font_size") or 0, body)), who,
+                              [ln.get("id")] + [lines[j].get("id") for j in stale])]
+            done += 1
         if taken:
             pg["lines"] = [x for i, ln in enumerate(lines)
                            for x in (add[i] if i in add else [ln] if i not in taken else [])]
