@@ -4879,9 +4879,20 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
     # `C_2(1000)=\frac94,\ \ \ T(1000)=\frac12;` whose inner gaps line up; they
     # carried the single-bin vote, every prose line ran through the "gutter",
     # and each of the seven displays was cut in two.
+    # ...but A DOZEN ROWS THAT START THERE are a column's own, more than cross it: lib:6e29eb223a57 p8, one column of
+    # prose, has a figure of two panels; 20 rows start at the right one, 12 lines of prose cross it, and without the
+    # edge the panels' headings were one line. Prose has no gap there and is not cut. Gaps inside displays start no
+    # row, and a display's continuation rows are few (2002.06055 p400: 9).
+    def _starts_a_column(k):
+        at = min(pos.get(k) or [float(k)])
+        long = [r for r in rows if len(r) > 8]
+        starts = sum(1 for r in long if at - 1.0 <= min(g.rect[0] for g in r) <= at + 18.0)
+        cross = sum(1 for r in long if any(g.rect[0] < at - 1.0 and g.rect[2] > at + 1.0 for g in r))
+        return starts >= max(12, need_old) and cross < starts
     cands = [k for k, n in ordered
              if k > first + 0.25 * (rect[2] - rect[0]) and k > mid * 0.9
-             and (n >= need_old or _votes(k) >= need) and _through(k) < _votes(k)]
+             and (n >= need_old or _votes(k) >= need)
+             and (_through(k) < _votes(k) or _starts_a_column(k))]
     if cands:
         k = min(cands, key=lambda k: abs(k - target))
         gl = [g for r in rows if r for g in r]

@@ -263,3 +263,20 @@ def test_gaps_that_line_up_in_displays_are_no_gutter():
         y = 500.0 - i * 20
         rows.append(_row(228.0, 293.0, y, n=10) + _row(305.0, 367.0, y, n=9))
     assert D._column_edge(rows, (0, 0, 595.0, 842.0)) is None
+
+
+def _figure(n_right):
+    rows = [_row(96.0, 520.0, 700.0 - i * 13) for i in range(12)]          # prose across the page
+    rows += [_row(108.0, 396.0, 520.0 - i * 13) for i in range(22)]        # the left panel, 4 pt before
+    return rows + [_row(400.0, 520.0, 514.0 - i * 13, n=12) for i in range(n_right)]   # the right one
+
+
+def test_a_dozen_rows_that_start_at_the_edge_are_a_column():
+    """lib:6e29eb223a57 p8: a two-panel figure on a one-column page."""
+    edge = D._column_edge(_figure(20), (0, 0, 595.0, 842.0))
+    assert edge is not None and 395.0 < edge <= 400.0, edge
+
+
+def test_a_few_continuation_rows_are_no_column():
+    """2002.06055 p400: nine rows of two displays start at one x."""
+    assert D._column_edge(_figure(9), (0, 0, 595.0, 842.0)) is None
