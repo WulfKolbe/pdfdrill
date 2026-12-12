@@ -459,6 +459,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # NameError on the born-digital path, which no run had taken yet. A test
     # found it; a user would have found it with a paper.
     from . import gd3 as _gd3, ocr_router as _or, probes
+    from .cli import Report
     sc = Sidecar(pdf)
     if not _gd3.available():
         return f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}"
@@ -566,7 +567,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                            "remembered, so the pages are not read again for "
                            "the same answer.")
             elif state == "failed":
-                return "\n".join(out) + "\nglyphscan stopped: gd3-learn failed."
+                return Report("\n".join(out) + "\nglyphscan stopped: gd3-learn failed.", 1)
         else:
             from . import gemma_reader as _gr, vision_router as _vr
             provider, cost = _vr.cost_of(_gr.TASK)
@@ -602,7 +603,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                            "remembered, so the five pages are not read again "
                            "for the same answer.")
             elif state == "failed":
-                return "\n".join(out) + "\nglyphscan stopped: gd3-learn failed."
+                return Report("\n".join(out) + "\nglyphscan stopped: gd3-learn failed.", 1)
 
     secs_learn = time.monotonic() - t_learn
     if self_taught:
@@ -614,7 +615,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         doc = _gd3.lines(pdf, refs=refs, pages=pages or None,
                          extra=["--math"] if math else None)
     except Exception as e:                                    # noqa: BLE001
-        return "\n".join(out) + f"\nglyphscan failed: {e}"
+        return Report("\n".join(out) + f"\nglyphscan failed: {e}", 1)
     secs = time.monotonic() - t0
 
     # WHAT READ THIS PAGE, written where the reading already says who read it.
@@ -649,11 +650,27 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # "ours", while the teacher reading beside it held the text (gd3-learn had
     # rejected the dictionary: label rate 0.117). Nothing is written then, and
     # whatever reading was there stays.
-    if n_lines and not with_text:
+    #
+    # HANDWRITING IS A READING WITHOUT TEXT. On a handwritten page gd3 marks
+    # its text and maths lines `is_handwritten`, leaves their `text` empty and
+    # keeps what it read in `text_unverified` (board lib:165201c48ce8 p21: 79
+    # of 89 boxes). It sets neither on a printed line it could not read, so the
+    # flag is what tells the two apart. `glyphscan_lines` stays 0: it counts a
+    # reading with words, and `drill --hybrid` still runs its lane for them.
+    hand = sum(1 for p in doc.get("pages") or []
+               for l in (p.get("lines") or []) if l.get("is_handwritten") is True)
+    if hand and not with_text and _has_words_of_another_reader(target):
+        sc.set_evidence("glyphscan_lines", 0)
+        sc.save()
+        return "\n".join(out + [
+            f"glyphscan: {pdf.name} is handwritten ({hand} of {n_lines} line "
+            f"boxes marked, none with text), and the reading with text that "
+            f"was already there is kept: {target.name} is unchanged."])
+    if n_lines and not with_text and not hand:
         sc.set_evidence("glyphscan_lines", 0)
         sc.set_evidence("glyphscan_dictionary", bool(refs))
         sc.save()
-        return ("\n".join(out) + ("\n" if out else "") +
+        return Report("\n".join(out) + ("\n" if out else "") +
                 f"glyphscan read {n_lines} line boxes on {n_pages} page(s) of "
                 f"{pdf.name} and NO LINE CARRIES TEXT: the compiled-in fonts "
                 f"cannot read this scan without its dictionary. Nothing was "
@@ -662,7 +679,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                 + (f" Learning {secs_learn:.1f} s, reading {secs:.1f} s."
                    if (self_taught or hybrid) else "")
                 + (f" gd3-overlay not used: {overlay_fallback}."
-                   if overlay_fallback else ""))
+                   if overlay_fallback else ""), 1)
     # A READING THAT COST MONEY IS PARKED, NOT CLOBBERED — the convention three
     # other call sites already follow. One lines.json per document means the
     # lane that runs last owns the name; it does not mean a paid reading may
@@ -692,7 +709,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     if _st in ("moved", "kept", "kept-unexpected", "failed"):
         out.append("  " + _msg + ".")
 
-    sc.set_evidence("glyphscan_lines", n_lines)
+    sc.set_evidence("glyphscan_lines", n_lines if with_text else 0)
     sc.set_evidence("glyphscan_dictionary", bool(refs))
     sc.save()
     out.append(f"Read {n_pages} page(s) with gd3"
@@ -703,10 +720,12 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                  f"-> {target.name} ({secs / max(1, n_pages):.1f} s/page)."
                + (f" Learning {secs_learn:.1f} s (once per document), "
                   f"reading {secs:.1f} s." if (self_taught or hybrid) else ""))
-    if not with_text:
-        out.append("  NO LINE CARRIES TEXT. That is what the compiled-in fonts "
-                   "do on a scan they cannot read: the boxes are right and the "
-                   "words are absent. A dictionary is what changes it.")
+    if not n_lines:
+        out.append("  No line box was found on it.")
+    if hand:
+        out.append(f"  HANDWRITING: {hand} lines are marked is_handwritten. "
+                   f"Their text is empty; what gd3 made of them is in "
+                   f"text_unverified and is not to be trusted.")
     out.append("Next: build the unified model from lines.json (pdfdrill model).")
     return "\n".join(out)
 
@@ -910,6 +929,17 @@ def _gr_lines_target(pdf: Path) -> str:
     """The document's own reading, under the name every lane writes."""
     from . import gemma_reader as _gr
     return _gr.expected_outputs(pdf)["lines.json"]
+
+
+def _has_words_of_another_reader(path: Path) -> bool:
+    """Does this lines.json carry text that gd3 did not write itself?"""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return "gd3" not in data and any(
+        (l.get("text") or "").strip()
+        for pg in (data.get("pages") or []) for l in (pg.get("lines") or []))
 
 
 def _is_a_reading(path: Path) -> bool:

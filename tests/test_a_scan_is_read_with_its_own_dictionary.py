@@ -199,3 +199,57 @@ def test_boxes_without_words_are_not_written_as_the_reading(monkeypatch, tmp_pat
     out = C.cmd_glyphscan(pdf, no_dict=True)
     assert "NO LINE CARRIES TEXT" in out and "Nothing was written" in out, out
     assert target.read_text() == before
+    assert out.exit_code == 1                       # it read nothing
+
+
+def _hand_scan(monkeypatch, tmp_path, text=""):
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    monkeypatch.setattr(GD3, "available", lambda: True)
+    monkeypatch.setattr(PROBES, "ensure", lambda p, sc: None)
+    sc = C.Sidecar(pdf)
+    sc.set_evidence("text_layer", False)
+    sc.set_evidence("pages", 3)
+    sc.save()
+    doc = {"pages": [{"page": 1, "page_width": 100, "lines": [
+        {"text": text, "type": "page_info", "is_handwritten": False},
+        {"text": "", "type": "text", "is_handwritten": True,
+         "text_unverified": "ui -n ka"},
+        {"text": "", "type": "math", "is_handwritten": True,
+         "text_unverified": "x=1"}]}]}
+    monkeypatch.setattr(GD3, "lines", lambda *a, **k: json.loads(json.dumps(doc)))
+    return pdf, Path(C._gr_lines_target(pdf))
+
+
+def test_a_handwritten_page_is_written_with_its_marked_boxes(monkeypatch, tmp_path):
+    """Board lib:165201c48ce8 p21: 89 boxes, 79 marked is_handwritten with
+    empty text, were taken for "nothing read": no file, exit 0."""
+    pdf, target = _hand_scan(monkeypatch, tmp_path)
+    out = C.cmd_glyphscan(pdf, no_dict=True)
+    lines = json.loads(target.read_text())["pages"][0]["lines"]
+    assert [l["is_handwritten"] for l in lines] == [False, True, True]
+    assert lines[1]["text"] == "" and lines[1]["text_unverified"] == "ui -n ka"
+    assert "HANDWRITING: 2 lines" in out and getattr(out, "exit_code", 0) == 0
+    # ...and `drill --hybrid` still looks for a reader of its words
+    assert C.Sidecar(pdf).get_evidence("glyphscan_lines") == 0
+
+
+def test_a_handwritten_page_does_not_replace_a_reading_with_words(monkeypatch, tmp_path):
+    pdf, target = _hand_scan(monkeypatch, tmp_path)
+    before = '{"pages": [{"page": 1, "lines": [{"text": "a reading"}]}]}'
+    target.write_text(before)
+    out = C.cmd_glyphscan(pdf, no_dict=True)
+    assert target.read_text() == before and "is kept" in out
+    # gd3's own earlier reading of it was those same letters: replaced
+    target.write_text('{"gd3": {}, "pages": [{"page": 1, "lines": [{"text": "ui -n ka"}]}]}')
+    C.cmd_glyphscan(pdf, no_dict=True)
+    assert "text_unverified" in target.read_text()
+
+
+def test_a_gd3_that_fails_does_not_exit_0(monkeypatch, tmp_path):
+    pdf, _ = _hand_scan(monkeypatch, tmp_path)
+    def boom(*a, **k):
+        raise RuntimeError("gd3 lines exit 3")
+    monkeypatch.setattr(GD3, "lines", boom)
+    out = C.cmd_glyphscan(pdf, no_dict=True)
+    assert "glyphscan failed" in out and out.exit_code == 1
