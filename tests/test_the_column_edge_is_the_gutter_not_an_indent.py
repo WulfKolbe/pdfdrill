@@ -253,3 +253,13 @@ def test_the_merged_rows_of_the_measured_page_are_cut_at_the_gutter():
     assert len(out) == len(rows) + 13, (
         f"13 merged rows should each cut in two: {len(rows)} in, "
         f"{len(out)} out")
+
+
+def test_gaps_that_line_up_in_displays_are_no_gutter():
+    r"""arxiv.1511.08771 p71, one column: seven short displays `C_2(1000)=\frac94,\ \ \ T(1000)=\frac12;` have
+    their inner gap at one x. Every line of prose runs through it, and it was taken for the gutter."""
+    rows = [_row(72.0, 526.0, 700.0 - i * 13) for i in range(12)]
+    for i in range(7):
+        y = 500.0 - i * 20
+        rows.append(_row(228.0, 293.0, y, n=10) + _row(305.0, 367.0, y, n=9))
+    assert D._column_edge(rows, (0, 0, 595.0, 842.0)) is None

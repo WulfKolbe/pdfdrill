@@ -4863,6 +4863,9 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
     # p174's single-column displays at an aligned position, so a candidate
     # that more rows run THROUGH than start or break at is no gutter.
     def _through(k):
+        # at the column's own start, not the bin's label (up to 12 pt left of
+        # it, inside the left column on 2009tiplabeling p1)
+        k = min(pos.get(k) or [float(k)])
         n_ = 0
         for r in rows:
             if len(r) <= 8:
@@ -4872,12 +4875,13 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
                     n_ += 1
                     break
         return n_
-    # A candidate the old single-bin vote admitted is admitted as before;
-    # one only the relaxed vote admits must also pass the empty-gutter test.
+    # Whichever vote admits it: 1511.08771 p71, one column, has seven rows
+    # `C_2(1000)=\frac94,\ \ \ T(1000)=\frac12;` whose inner gaps line up; they
+    # carried the single-bin vote, every prose line ran through the "gutter",
+    # and each of the seven displays was cut in two.
     cands = [k for k, n in ordered
              if k > first + 0.25 * (rect[2] - rect[0]) and k > mid * 0.9
-             and (n >= need_old
-                  or (_votes(k) >= need and _through(k) < _votes(k)))]
+             and (n >= need_old or _votes(k) >= need) and _through(k) < _votes(k)]
     if cands:
         k = min(cands, key=lambda k: abs(k - target))
         gl = [g for r in rows if r for g in r]
