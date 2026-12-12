@@ -462,7 +462,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     from .cli import Report
     sc = Sidecar(pdf)
     if not _gd3.available():
-        return f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}"
+        return Report(f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}", 1)
 
     probes.ensure(pdf, sc)
     # THIS READER IS FOR A SCAN. It can read a born-digital page from its
@@ -472,11 +472,12 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # problem later.
     text_layer = sc.get_evidence("text_layer")
     if text_layer and not _or.scanned_images_for(pdf, sc.get_evidence("pages", 0)):
-        return (f"glyphscan NOT run for {pdf.name}: this document carries its "
-                f"OWN text layer, and reading it from pixels instead would be "
-                f"a worse reading of the same page.\n"
-                f"  pdfdrill glyphlines {pdf.name}   (free: the page's own "
-                f"glyphs, with their coordinates)")
+        return Report(
+            f"glyphscan NOT run for {pdf.name}: this document carries its "
+            f"OWN text layer, and reading it from pixels instead would be "
+            f"a worse reading of the same page.\n"
+            f"  pdfdrill glyphlines {pdf.name}   (free: the page's own "
+            f"glyphs, with their coordinates)", 1)
 
     # T-0171 -- A SCAN WITH ITS OWN OCR LAYER IS TAUGHT BY THAT LAYER.
     # `gd3-overlay read` (GLYPHDRILL3 8962f5b) learns the document's
@@ -572,7 +573,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
             from . import gemma_reader as _gr, vision_router as _vr
             provider, cost = _vr.cost_of(_gr.TASK)
             if provider is None or cost != "free":
-                return ("\n".join(out) + ("\n" if out else "") +
+                return Report("\n".join(out) + ("\n" if out else "") +
                         f"glyphscan needs pages {','.join(map(str, want))} of "
                         f"{pdf.name} read to learn this document's "
                         f"dictionary, and NO FREE READER is available"
@@ -583,7 +584,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                         f"  or have those pages read another way:\n"
                         f"    pdfdrill mathpix {pdf.name} --pages "
                         f"{','.join(map(str, want))}   (PAID)\n"
-                        f"  then: pdfdrill glyphscan {pdf.name}")
+                        f"  then: pdfdrill glyphscan {pdf.name}", 1)
             out.append(f"learning this document's dictionary from pages "
                        f"{','.join(map(str, want))}, read by {provider} "
                        f"({cost}) into {teacher.parent.name}/.")
@@ -592,9 +593,9 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                                 blob_dir=sc.blob_dir,
                                 out_dir=_gd3.doc_dir(sc.blob_dir))
             except Exception as e:                            # noqa: BLE001
-                return ("\n".join(out) + f"\nThe five pages could not be "
-                        f"read: {e}\nNothing was learned and nothing was "
-                        f"written.")
+                return Report("\n".join(out) + f"\nThe five pages could not be "
+                              f"read: {e}\nNothing was learned and nothing was "
+                              f"written.", 1)
             state, msg = _gd3.learn(pdf, teacher, trees)
             out.append(f"  gd3-learn: {_gd3.tidy(msg, trees) or state}")
             if state == "rejected":

@@ -138,6 +138,7 @@ def test_an_undeclared_tool_is_a_grounded_refusal(monkeypatch, tmp_path):
     monkeypatch.setattr(GD3, "why_unavailable", lambda: "GLYPHDRILL3 is not declared: …")
     out = C.cmd_glyphscan(pdf)
     assert "NOT run" in out and "not declared" in out
+    assert out.exit_code == 1
 
 
 def test_a_born_digital_document_is_sent_to_its_own_glyphs(monkeypatch, tmp_path):
@@ -154,6 +155,7 @@ def test_a_born_digital_document_is_sent_to_its_own_glyphs(monkeypatch, tmp_path
     monkeypatch.setattr(OR, "scanned_images_for", lambda p, n: False)
     out = C.cmd_glyphscan(pdf)
     assert "NOT run" in out and "glyphlines" in out
+    assert out.exit_code == 1
 
 
 def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path):
@@ -175,6 +177,7 @@ def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path):
     assert "1,7,13" in out
     assert "PAID" in out and "pdfdrill mathpix" in out
     assert "local host" in out
+    assert out.exit_code == 1
 
 
 def test_boxes_without_words_are_not_written_as_the_reading(monkeypatch, tmp_path):
@@ -253,3 +256,17 @@ def test_a_gd3_that_fails_does_not_exit_0(monkeypatch, tmp_path):
     monkeypatch.setattr(GD3, "lines", boom)
     out = C.cmd_glyphscan(pdf, no_dict=True)
     assert "glyphscan failed" in out and out.exit_code == 1
+
+
+def test_teacher_pages_that_cannot_be_read_do_not_exit_0(monkeypatch, tmp_path):
+    """the real `pdfdrill glyphscan` on lib:165201c48ce8 p21 without a model:
+    "nothing was written", exit 0"""
+    pdf, _ = _hand_scan(monkeypatch, tmp_path)
+    from pdfdrill import gemma_reader as GR, vision_router as VR
+    monkeypatch.setattr(GD3, "pick_pages", lambda p, n=5: [1, 2, 3])
+    monkeypatch.setattr(VR, "cost_of", lambda task: ("delegate", "free"))
+    def refused(*a, **k):
+        raise RuntimeError("every part was refused")
+    monkeypatch.setattr(GR, "fetch_gemma", refused)
+    out = C.cmd_glyphscan(pdf)
+    assert "nothing was written" in out.replace("\n", " ") and out.exit_code == 1
