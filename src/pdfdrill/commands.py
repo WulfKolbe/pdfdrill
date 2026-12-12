@@ -2093,6 +2093,8 @@ def _write_glyph_lines(pdf: Path) -> bool:
     try:
         sc = Sidecar(pdf)
         data = _glyph_reading(pdf, resolve_bibkey(pdf, None, sc))[1]
+        from pdfreader import docmodel_six as _dm6
+        data = _dm6.join_aligned_rows(data)      # as glyphlines writes it
     except Exception:                                # noqa: BLE001
         return False                                 # reader unavailable or failed
     if sum(len(pg.get("lines") or []) for pg in data.get("pages", [])) < 2:
@@ -18713,6 +18715,10 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     # when its pinned binaries are declared (cdisplay.py; nothing otherwise).
     from . import cdisplay as _cd
     data, _n_c, c_note = _cd.splice(pdf, data)
+    # ...and the rows of one aligned display become one record, on the
+    # reading the splice left (docmodel_six.join_aligned_rows)
+    from pdfreader import docmodel_six as _dm6
+    data = _dm6.join_aligned_rows(data)
     _mio._atomic_write(lines_path, json.dumps(data))
     # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
     # --columns keeps the reader's order and moves only what a column gutter
@@ -24901,7 +24907,7 @@ def cmd_conformance(pdf: Path | None = None, *, library: Path | None = None,
         try:
             reference = json.load(open(ref_path, encoding="utf-8"))
             pages = _dm.build(str(p))
-            ours = _dm.to_lines_json(pages, doc_id=p.stem)
+            ours = _dm.join_aligned_rows(_dm.to_lines_json(pages, doc_id=p.stem))
         except Exception as e:                               # noqa: BLE001
             lines_out.append(f"  {p.stem}: could not read — {e}")
             continue

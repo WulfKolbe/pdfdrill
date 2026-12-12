@@ -164,7 +164,7 @@ def main(argv=None) -> int:
         return 0
 
     with open(base + ".lines.json", "w", encoding="utf-8") as fh:
-        json.dump(docmodel.to_lines_json(pages, doc_id=stem), fh, indent=1)
+        json.dump(docmodel.join_aligned_rows(docmodel.to_lines_json(pages, doc_id=stem)), fh, indent=1)
     # The pdfdrill docmodel: meta / streams / objects / alignments, with
     # objects pointing into the stream by anchor range rather than carrying
     # text of their own.

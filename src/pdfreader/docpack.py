@@ -68,8 +68,8 @@ def to_docmodel(pages: list["docmodel.PageNode"],
                 source_path: str = "",
                 px_per_pt: float = docmodel.PX_PER_PT) -> dict:
     """Project the page model into the four-section docmodel."""
-    lines_json = docmodel.to_lines_json(pages, px_per_pt=px_per_pt,
-                                        doc_id=bibkey)
+    lines_json = docmodel.join_aligned_rows(docmodel.to_lines_json(
+        pages, px_per_pt=px_per_pt, doc_id=bibkey))
 
     anchors: list[str] = []
     payload: dict[str, dict] = {}

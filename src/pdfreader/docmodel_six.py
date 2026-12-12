@@ -9246,6 +9246,7 @@ def to_lines_json(pages: list[PageNode],
     _split_runin_headings(out, pages, k)
     _split_equation_numbers(out, pages, k)
     _box_framed_displays(out, pages, k)
+    _mark_row_relations(out, pages, k)
     _split_qed_symbols(out, pages, k)
     _mark_generated_text(out)
     return out
@@ -9267,6 +9268,313 @@ def _align_at_relation(body: str) -> str:
             j = i - 1 if i and body[i - 1] == ":" else i
             return body[:j] + "&" + body[j:]
     return "&" + body
+
+
+#: relation signs a display's rows are aligned at, as glyph text or as TeX
+_ROW_REL_TEXT = frozenset("=<>≤≥≡≈≃∼⊆⊂≠≅∝→⩽⩾≔")
+_ROW_REL_TEX = frozenset((r"\leq", r"\geq", r"\le", r"\ge", r"\equiv", r"\approx", r"\simeq",
+                          r"\sim", r"\subseteq", r"\subset", r"\neq", r"\cong", r"\propto",
+                          r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq"))
+_ROW_REL_SRC = ("=", "<", ">", ":=", r"\leq", r"\geq", r"\le", r"\ge", r"\equiv", r"\approx",
+                r"\simeq", r"\sim", r"\subseteq", r"\subset", r"\neq", r"\cong", r"\propto",
+                r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq")
+
+
+def _row_relx(ln) -> tuple | None:
+    """The left and right edge of a display row's first relation sign on the row's middle, in points.
+
+    Not one in a limit or an index: the sign's middle is within a quarter of
+    the row's height of the row's middle (glyphdrill4 r9d's `sd_relx`).
+    """
+    h = ln.rect[3] - ln.rect[1]
+    mid = 0.5 * (ln.rect[1] + ln.rect[3])
+    x = None
+    for g in ln.glyphs:
+        t = (g.text or "").strip()
+        tex = g.tex.latex if getattr(g, "tex", None) else ""
+        if t not in _ROW_REL_TEXT and tex not in _ROW_REL_TEX:
+            continue
+        if abs(0.5 * (g.rect[1] + g.rect[3]) - mid) > 0.25 * h:
+            continue
+        if x is None or g.rect[0] < x[0]:
+            x = (g.rect[0], g.rect[2])
+    return x
+
+
+def _mark_row(body: str, first: bool, after: bool = False) -> str:
+    """`body` with `&` before its first relation outside braces, brackets and parentheses
+    (`after`: behind it, where a continuation row stands under what follows the sign).
+
+    A row with none takes it at its start; the first row of a display then
+    takes none.
+    """
+    depth = 0
+    i, n = 0, len(body)
+    while i < n:
+        ch = body[i]
+        if ch == "\\" and i + 1 < n and not body[i + 1].isalpha():
+            i += 2
+            continue
+        if ch in "{([":
+            depth += 1
+        elif ch in "})]":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            for r in _ROW_REL_SRC:
+                if body.startswith(r, i) and not (r[0] == "\\" and i + len(r) < n
+                                                  and body[i + len(r)].isalpha()):
+                    if after:
+                        j = i + len(r)
+                        return body[:j] + " &" + body[j:]
+                    return body[:i] + "&" + body[i:]
+        i += 1
+    return body if first else "&" + body
+
+
+#: big operators whose limits TeX sets above and below them
+_BIG_OPS = set("\u2211\u220f\u2210\u22c3\u22c2\u2a01\u2a02\u2a00\u2a04\u2a06\u22c1\u22c0")
+
+#: the same by their TeX names: a CMEX sum comes as `X`, the font's slot
+_BIG_OP_TEX = {"\\sum", "\\prod", "\\coprod", "\\bigcup", "\\bigcap", "\\bigoplus", "\\bigotimes",
+               "\\bigodot", "\\biguplus", "\\bigsqcup", "\\bigvee", "\\bigwedge"}
+
+
+def _row_metrics(ln) -> list | None:
+    """[baseline, size, top, bottom] of a display row, in points, y up.
+
+    The size is the row's text size, the largest that two of its glyphs hold
+    (a row of `\\tfrac`s has more glyphs at the script size: lib:a9647f8e368f
+    p267's at 7 pt in a 10 pt row), the baseline the commonest among the
+    glyphs of that size. Top and bottom are the ink's, and where a big
+    operator's limit stands over or under it, the box TeX gives the limits:
+    `\\bigopspacing5`, 0.1 em, past the ink (arxiv.1511.08771 p118's
+    `\\sum\\limits_{i,j=1}^{6}` rows read 2 pt further apart than their ink).
+    """
+    gs = [g for g in ln.glyphs if (g.text or "").strip() and g.size > 0]
+    if not gs:
+        return None
+    sizes = collections.Counter(round(g.size, 1) for g in gs)
+    held = [z for z, n in sizes.items() if n >= 2]
+    size = max(held) if held else sizes.most_common(1)[0][0]
+    base = collections.Counter(round(g.baseline, 1) for g in gs
+                               if abs(g.size - size) < 0.05).most_common(1)[0][0]
+    top, bottom = ln.rect[3], ln.rect[1]
+    for op in gs:
+        tex = op.tex.latex if getattr(op, "tex", None) else ""
+        if op.text.strip() not in _BIG_OPS and tex not in _BIG_OP_TEX:
+            continue
+        for g in gs:
+            cx = 0.5 * (g.rect[0] + g.rect[2])
+            if g is op or not op.rect[0] <= cx <= op.rect[2]:
+                continue
+            if g.rect[1] >= op.rect[3] - 0.05 * size:
+                top = max(top, g.rect[3] + 0.1 * size)
+            elif g.rect[3] <= op.rect[1] + 0.05 * size:
+                bottom = min(bottom, g.rect[1] - 0.1 * size)
+    return [base, size, top, bottom]
+
+
+def _mark_row_relations(out: dict, pages: list["PageNode"], k: float) -> None:
+    """Note on each display record the left edge of its first relation sign, in region pixels,
+    and its baseline, size and ink extent (`_row_metrics`)."""
+    for po, pn in zip(out.get("pages", []), pages):
+        for rc in po.get("lines") or []:
+            if rc.get("type") != "math" or rc.get("_i") is None:
+                continue
+            ln = pn.lines[rc["_i"]]
+            x = _row_relx(ln)
+            rc["_relx"] = None if x is None else [(x[0] - pn.rect[0]) * k, (x[1] - pn.rect[0]) * k]
+            rc["_row"] = _row_metrics(ln)
+
+
+#: LaTeX's \baselineskip per size (size10.clo, size11.clo, size12.clo); 1.2 times a size without an entry
+_LATEX_SKIP = ((5, 6), (6, 7), (7, 8), (8, 9.5), (9, 11), (10, 12), (10.95, 13.6), (12, 14.5), (14.4, 18),
+               (17.28, 22), (20.74, 25), (24.88, 30))
+
+
+def _row_space(up: list | None, down: list | None) -> float:
+    """How much further apart, in TeX points, a page sets two display rows than `aligned` would.
+
+    `aligned` opens its rows up by \\jot (3 pt), and a row is at least a
+    strut tall (0.7 and 0.3 of the \\baselineskip): its rows stand
+    max(baselineskip, depth above + height below + \\lineskip) + \\jot apart,
+    the depth and height here the page's own ink. Rows further apart are not
+    one `aligned` (`join_aligned_rows`): lib:b5bb54d3f554 p163's four moments
+    `M_1 = ..` to `M_4 = ..` stand 18.3 pt apart, the page judge's `aligned`
+    set them 15.1 pt apart, and from the second row on every fraction bar was
+    both missing and invented (residual 0.0065 to 0.0218). A `\\[d]` cannot
+    mend it: the pitch `aligned` gives depends on the fonts it is set in.
+    Rows closer than `aligned` sets them are not one either: lib:a9647f8e368f
+    p267's four `= \\tfrac..` rows stand 15.5 pt apart, 3 pt closer than
+    `aligned` at 10 pt (residual 0.0066 to 0.0148 joined).
+    """
+    if not up or not down:
+        return 0.0
+    tp = 72.27 / 72
+    size = max(up[1], down[1]) * tp
+    near = min(_LATEX_SKIP, key=lambda e: abs(e[0] - size))
+    bs = near[1] if abs(near[0] - size) < 0.3 else 1.2 * size
+    pitch = (up[0] - down[0]) * tp
+    depth = max(0.3 * bs, (up[0] - up[3]) * tp)
+    height = max(0.7 * bs, (down[2] - down[0]) * tp)
+    return pitch - (max(bs, depth + height + 1.0) + 3.0)
+
+
+#: a line that is nothing but an equation number, `(16)`, `(3.2a)`
+_NUMBER_ONLY = re.compile(r"^\(\s*[0-9A-Za-z][0-9A-Za-z.\-]*\s*\)$")
+
+
+def join_aligned_rows(data: dict) -> dict:
+    r"""The rows of one aligned display are one record.
+
+    eqlists T1 (300 author displays from 10 arXiv documents, and 100 from
+    others): 50 of ours' misses were an author's `align*`/`aligned` read as one
+    display record per row, so neither row matched the author's display. Two
+    display records under each other are rows of one display when the white
+    between them is at most the smaller row height, their x-ranges overlap,
+    and the second row's first relation sign stands under the first row's,
+    within 0.06 of the row height -- or the second row has none and begins at
+    or right of it (a continuation `+ ...`), and the page sets them no further
+    apart than `aligned` would (`_row_space`). Two centred displays under each
+    other have their signs apart. The record becomes
+    `\begin{aligned} .. & .. \\ & .. \end{aligned}`, `&` at each row's first
+    relation; glyphdrill4 r9d writes scan displays the same way. Where a
+    continuation row stands under what follows the first row's sign, not under
+    the sign, `&` goes behind each row's sign (`A = & -..`, `& +..`):
+    lib:3fe71b4ef018 p328 (14.4.15) set its `+` under the `=` and 20 glyphs
+    of the row stood a sign's width left of the page's. A row with a
+    second display beside it on the same line is not a row of the block
+    (lib:5ff8fa17ee85 p6 (2.25): its left half joined the four rows above, and
+    the half on its right and the number stayed outside, overlapping them).
+
+    NUMBERS STAY THEIR OWN RECORDS. A number beside a row (`equation_number`,
+    or a `text` line that is only `(16)`) does not stop the join and stays a
+    record of its own, typed `equation_number`. Folded into the block as
+    `align*` with `\tag`, it was measured worse on both judges: the page judge
+    sets each line in a 60 cm `varwidth`, so the tag stood 60 cm right of its
+    row (lib:3fe71b4ef018 p328 (14.4.15), 20 glyphs unpaired, residual 0 to
+    0.026), and the T1 rect judge's author display has no number, so the
+    region widened by the number lost the match (arxiv.1205.5935v1 p69, IoU
+    0.88 to 0.33; ink-exact 155 to 153 of 300, 42 to 39 of 100). Split out the
+    same way as a single display's number (`_split_equation_numbers`).
+
+    ON THE FINAL READING. `glyphlines` replaces a display's text by the C
+    route's afterwards (`cdisplay.splice`, matched by region); joined before
+    it, the rows kept our first reading (eqlists T1 held-out:
+    arxiv.2605.30882v1 p8 joined as `\nabla\eta ql`, residual 0.57). So
+    `to_lines_json` notes each display row's relation sign (`_relx`, region
+    pixels), the writers join after the splice, and the note is removed here.
+    """
+    tag_re = _re.compile(r"\\tag\{[^{}]*\}")
+
+    def display(rc):
+        t = rc.get("text") or ""
+        return (rc.get("type") == "math" and "top_left_x" in (rc.get("region") or {})
+                and t.startswith("\\[") and "\\begin{" not in t)
+
+    def box(rc):
+        r = rc["region"]
+        return r["top_left_x"], r["top_left_y"], r["top_left_x"] + r["width"], r["top_left_y"] + r["height"]
+
+    def number(rc):
+        """An equation number standing as its own record: split (`equation_number`), or a
+        `text` line that is nothing else (the C route replaced its row, arxiv.1705.02669 p6's `(16)`)."""
+        return ("top_left_x" in (rc.get("region") or {})
+                and (rc.get("type") == "equation_number"
+                     or (rc.get("type") == "text" and _NUMBER_ONLY.match((rc.get("text") or "").strip()))))
+
+    def beside(n, recs):
+        """another maths record on the same line as recs[n], left or right of it"""
+        x0, y0, x1, y1 = box(recs[n])
+        for m, rc in enumerate(recs):
+            if m == n or rc.get("type") != "math" or "top_left_x" not in (rc.get("region") or {}):
+                continue
+            u0, v0, u1, v1 = box(rc)
+            share = min(y1, v1) - max(y0, v0)
+            if share > 0.5 * min(y1 - y0, v1 - v0) and (u0 >= x1 or u1 <= x0):
+                return True
+        return False
+
+    for po in data.get("pages", []):
+        recs = po.get("lines") or []
+        drop: set[int] = set()
+        a = 0
+        while a < len(recs):
+            if not display(recs[a]) or beside(a, recs):
+                a += 1
+                continue
+            group = [a]
+            after = False
+            b = a + 1
+            while b < len(recs):
+                if number(recs[b]):
+                    b += 1
+                    continue
+                if not display(recs[b]) or beside(b, recs):
+                    break
+                ax0, ay0, ax1, ay1 = box(recs[group[-1]])
+                bx0, by0, bx1, by1 = box(recs[b])
+                lim = min(ay1 - ay0, by1 - by0)
+                gap = by0 - ay1
+                if gap > lim or gap < -0.3 * lim or bx0 >= ax1 or bx1 <= ax0:
+                    break
+                ra = recs[a].get("_relx")
+                if ra is None:
+                    break
+                xa, xr = ra
+                rb = recs[b].get("_relx")
+                tol = 0.06 * lim
+                if (abs(rb[0] - xa) > tol) if rb is not None else (bx0 < xa - tol):
+                    break
+                sp = _row_space(recs[group[-1]].get("_row"), recs[b].get("_row"))
+                if sp >= 1.0 or sp <= -1.5:
+                    break           # the page sets them further apart, or closer, than `aligned` does
+                if rb is None and bx0 >= xr - tol:
+                    after = True    # `+ ...` under what follows the sign: `A = & -..`, `& +..`
+                group.append(b)
+                b += 1
+            if len(group) > 1:
+                # the rows' numbers stay records of their own, typed as what they are
+                for ni in range(group[0] + 1, b):
+                    if ni not in group and number(recs[ni]):
+                        recs[ni]["type"] = "equation_number"
+                rows, tags = [], []
+                for n, gi in enumerate(group):
+                    body = recs[gi]["text"].strip()[2:-2].strip()
+                    t = tag_re.findall(body)
+                    tags.append(t[0] if t else "")
+                    rows.append(_mark_row(tag_re.sub("", body).strip(), n == 0, after))
+                if any(tags):
+                    rows = [r + (" " + t if t else " \\notag") for r, t in zip(rows, tags)]
+                body = " \\\\ ".join(rows)
+                if any(tags):
+                    text = "\\begin{align*}" + body + "\\end{align*}"
+                else:
+                    text = "\\[\n\\begin{aligned}" + body + "\\end{aligned}\n\\]"
+                rs = [recs[gi] for gi in group]
+                first = rs[0]
+                boxes = [box(r) for r in rs]
+                x0, y0 = min(q[0] for q in boxes), min(q[1] for q in boxes)
+                x1, y1 = max(q[2] for q in boxes), max(q[3] for q in boxes)
+                first["region"] = {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}
+                first["cnt"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+                first["text"] = first["text_display"] = text
+                first["complete"] = all(r.get("complete", True) for r in rs)
+                first["rules"] = [x for r in rs for x in r.get("rules", [])]
+                drop.update(id(r) for r in rs[1:])
+                a = b
+            else:
+                a += 1
+        if drop:
+            gone = {r.get("id") for r in recs if id(r) in drop}
+            po["lines"] = recs = [r for r in recs if id(r) not in drop]
+            for r in recs:
+                if r.get("children_ids"):
+                    r["children_ids"] = [c for c in r["children_ids"] if c not in gone]
+        for r in recs:
+            r.pop("_relx", None)
+            r.pop("_row", None)
+    return data
 
 
 def _box_framed_displays(out: dict, pages: list["PageNode"], k: float) -> None:
