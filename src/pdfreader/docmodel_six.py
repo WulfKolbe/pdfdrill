@@ -9495,6 +9495,14 @@ def join_aligned_rows(data: dict) -> dict:
                 return True
         return False
 
+    def marked(r) -> bool:
+        """Can `_mark_row` set `&` at a relation of this row? One inside its
+        brackets is measured by `_row_relx` and has no place for it: held-out
+        lib:75d36b26d9b3 p11's `v_{2}(2 = row#(D_1^1))` rows joined with the
+        first unmarked and the second behind `&`, in two columns."""
+        body = tag_re.sub("", r["text"].strip()[2:-2]).strip()
+        return _mark_row(body, True) != body
+
     for po in data.get("pages", []):
         recs = po.get("lines") or []
         drop: set[int] = set()
@@ -9518,11 +9526,11 @@ def join_aligned_rows(data: dict) -> dict:
                 gap = by0 - ay1
                 if gap > lim or gap < -0.3 * lim or bx0 >= ax1 or bx1 <= ax0:
                     break
-                ra = recs[a].get("_relx")
+                ra = recs[a].get("_relx") if marked(recs[a]) else None
                 if ra is None:
                     break
                 xa, xr = ra
-                rb = recs[b].get("_relx")
+                rb = recs[b].get("_relx") if marked(recs[b]) else None
                 tol = 0.06 * lim
                 if (abs(rb[0] - xa) > tol) if rb is not None else (bx0 < xa - tol):
                     break

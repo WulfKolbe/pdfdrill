@@ -342,11 +342,22 @@ _UNSETTABLE = (
 _LIST_END = re.compile(r"[,;:]\s*(?:\\\]|\$)?\s*$")
 
 
+#: `(\mod 8)`: amsmath's \mod opens with an 18mu gap, here INSIDE the bracket
+#: (held-out lib:5fd87021b5be p166). The bracketed form is \pmod, which sets the
+#: gap before the bracket, so a \quad standing there is that gap and goes.
+_PAREN_MOD = re.compile(r"(?:\\quad\s*)?\(\s*\\mod(?![A-Za-z])\s*([^(){}]+?)\s*\)")
+
+
+def _pmod(text: str) -> str:
+    return _PAREN_MOD.sub(lambda m: "\\pmod{" + m.group(1) + "}", text)
+
+
 def _c_line(first: dict, c: dict, who: str, replaced: list) -> dict:
     """A C maths line in place of `first`, keeping `first`'s other fields."""
     x0, y0, x1, y1 = _box(c["region"])
+    text = _pmod(c.get("text") or "")
     nl = dict(first)
-    nl.update(text=c.get("text") or "", text_display=c.get("text") or "",
+    nl.update(text=text, text_display=text,
               type="math", region=dict(c["region"]),
               cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
               deferred_glyphs=[], complete=True,
@@ -465,8 +476,15 @@ def splice(pdf: Path, data: dict) -> tuple:
             unsettable = any(rx.search(c.get("text") or "")
                              and not any(rx.search(lines[i].get("text") or "") for i in mine)
                              for rx in _UNSETTABLE)
+            # ...OR A DISPLAY OURS LEFT IN PIECES: typed as a display, but set
+            # as two or more `$..$` runs with words between, which no display
+            # is (held-out lib:8ca48a6a4709 p130: `$T0 = \biggl\{..\biggr\}$ and
+            # \textbf{W} $= \langle s\rangle$ where $\dot{s} = ..$`, its
+            # matrices beside it as `$\xi$ 0 0 1`).
+            pieces = any(_is_maths(lines[i]) and (lines[i].get("text") or "").count("$") >= 4
+                         for i in mine)
             if (not split and not rows_split and not flat and not unsized and not more_fracs
-                    and not more_limits and not unsettable):
+                    and not more_limits and not unsettable and not pieces):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`

@@ -386,3 +386,32 @@ def test_a_space_command_is_no_symbol_of_the_reading():
     spaced = r"a\quad a\hspace{1.37em}b\hspace{1.22em}.\,.\,.\ \;b\qquad c\!d"
     assert cdisplay._symbols(spaced) == cdisplay._symbols("a a b . . . b c d")
     assert cdisplay._alnum(r"p+1\hspace{4.94em}p+q") == cdisplay._alnum("p+1 p+q")
+
+
+@pytest.mark.parametrize("ours, taken", [
+    (r"$T_{0}$ and \textbf{W} $= s^{\prime}$ where $x$", 1),      # left in pieces
+    (r"\[ T_{0} = s^{\prime} \]", 0),                             # one formula, with structure: ours stays
+])
+def test_a_display_ours_left_in_pieces_takes_the_c_reading(monkeypatch, ours, taken):
+    """held-out lib:8ca48a6a4709 p130: a display typed `math` but set as
+    `$..$ and $..$ where $..$`, its matrices beside it as stray rows."""
+    c = {"type": "math", "text": r"\[ T_{0}=x\quad\text{and}\quad W=s^{\prime}\quad\text{where}\quad x \]",
+         "region": {"top_left_x": 255, "top_left_y": 1422, "width": 966, "height": 84}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [c])
+    data = {"pages": [{"page": 1, "lines": [_ln(1, ours, 255, 1422, 966, 84)]}]}
+    assert C.splice("x.pdf", data)[1] == taken
+
+
+@pytest.mark.parametrize("c, want", [
+    (r"2\equiv5+5(\mod8),", r"2\equiv5+5\pmod{8},"),
+    (r"a\equiv b(\mod p^2)", r"a\equiv b\pmod{p^2}"),
+    (r"a_{4}-a_{5}\quad (\mod3).", r"a_{4}-a_{5}\pmod{3}."),                # \pmod sets the quad itself
+    (r"f(\mod\pi)", r"f\pmod{\pi}"),
+    (r"\frac{\pi}{4}\quad \mod\pi,", r"\frac{\pi}{4}\quad \mod\pi,"),       # no bracket: \mod stays
+    (r"(\models x)", r"(\models x)"),
+])
+def test_a_bracketed_mod_is_pmod(c, want):
+    """held-out lib:5fd87021b5be p166: `(\\mod8)` sets 18mu inside the bracket."""
+    assert C._pmod(c) == want

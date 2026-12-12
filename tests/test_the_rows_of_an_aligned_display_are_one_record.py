@@ -121,3 +121,10 @@ def test_a_sums_limits_take_the_room_tex_gives_them():
     base, size, top, bottom = dm._row_metrics(ln)
     assert (base, size) == (331, 10.9)
     assert top == pytest.approx(352 + 1.09) and bottom == pytest.approx(312 - 1.09)
+
+
+def test_rows_whose_relation_stands_in_brackets_are_not_aligned():
+    """lib:75d36b26d9b3 p11: `v_{2}(2 = row#(..))` over `v_{3}(3 = ..)`: no place for `&` at that `=`."""
+    out = _join(_rec(1, "\\[\nv_{2}(2 = r)\n\\]", 300, 100, 400, 60, 420.0),
+                _rec(2, "\\[\nv_{3}(3 = s)\n\\]", 300, 170, 400, 60, 420.0))
+    assert len(out) == 2

@@ -498,8 +498,18 @@ def equation_number(line, right: float, left: float | None = None) -> list:
             if gs[i].text.strip() != ")":
                 continue
             head = gs[:i + 1]
+            gap = gs[i + 1].rect[0] - gs[i].rect[2]
+            # ...or less, when the display is CENTRED IN THE ROOM THE NUMBER
+            # LEAVES: amsmath sets a display too wide to centre on the line
+            # midway between its `leqno` number and the right margin.
+            # 2103.01507 p114 (5.7.20): 4.8 pt after the number, 5.1 pt
+            # before the margin; (5.7.18) 27.2 and 27.7. A sentence opening
+            # `(i) Assume ...` runs on to the margin, or stops well short of it.
+            rgap = right - gs[-1].rect[2]
             if (_EQ_TAG.match("".join(g.text for g in head).strip())
-                    and gs[i + 1].rect[0] - gs[i].rect[2] >= 3.0 * size):
+                    and (gap >= 3.0 * size
+                         or (gap >= 0.4 * size and rgap >= 0.4 * size
+                             and abs(gap - rgap) <= 0.3 * max(gap, rgap)))):
                 return head
             break
     # SPEED (EXACT): the suffix only grows as i falls, and `_EQ_TAG` admits
@@ -809,7 +819,7 @@ def _display_size_fraction(ln: LineNode, size: float) -> bool:
 
 
 def is_display(ln: LineNode, left: float,
-               right: float | None = None) -> bool:
+               right: float | None = None, centred_only: bool = False) -> bool:
     """True if this line is a displayed equation on its own.
 
     Two conditions, both needed. It must be INDENTED past the body margin,
@@ -851,7 +861,8 @@ def is_display(ln: LineNode, left: float,
     #
     # and on the four `twocolumn` documents, 33 of 51 -> 35 of 51.
     _IND = float(os.environ.get("PDF2MMD_INDENT", "0.5"))
-    if getattr(ln, "forced_display", False) or _display_size_fraction(ln, size):
+    if not centred_only and (getattr(ln, "forced_display", False)
+                             or _display_size_fraction(ln, size)):
         # ...OR IT SETS A FRACTION AT FULL SIZE, numerator and denominator at
         # the line's own size: `\frac` in a display, where inline maths sets
         # `\tfrac`. held-out lib:7e9f02b4f39f p287's `\frac{\langle F(y)-F(x),
@@ -862,7 +873,7 @@ def is_display(ln: LineNode, left: float,
         # 734 -- claimed by the continuation row below it. The prose test
         # below still runs, so this promotes maths and never a sentence.
         pass
-    elif ln.rect[0] <= left + _IND * size:
+    elif centred_only or ln.rect[0] <= left + _IND * size:
         # 747 — OR CENTRED IN ITS COLUMN, which is what a display IS.
         #
         # Indentation is a one-column proxy for centring: with a wide text
@@ -907,13 +918,20 @@ def is_display(ln: LineNode, left: float,
             # is not a threshold being tuned to one document. 0.25 em --
             # half the indent rule above, comfortably under 031's 0.37.
             _GAP = float(os.environ.get("PDF2MMD_CENTRE_GAP", "0.25"))
-            if (lgap > _GAP * size and rgap > _GAP * size
-                    and abs(lgap - rgap) <= 0.5 * max(lgap, rgap)):
+            # A `leqno` number at the left: the display is centred in what
+            # the number leaves, from its right edge (2103.01507 p114).
+            lead = [g for g in gs if id(g) in tag and g.rect[2] <= x0]
+            lgap2 = x0 - max(g.rect[2] for g in lead) if lead else lgap
+            if any(lg > _GAP * size and rgap > _GAP * size
+                   and abs(lg - rgap) <= 0.5 * max(lg, rgap)
+                   for lg in (lgap, lgap2)):
                 pass                       # centred: it is a display
             else:
                 return False
         else:
             return False
+    inked = sorted((g for g in ln.glyphs if g.text.strip()),
+                   key=lambda g: g.rect[0])
     for sp in ln.spans:
         if sp.kind != "text":
             continue
@@ -921,6 +939,27 @@ def is_display(ln: LineNode, left: float,
         if re.fullmatch(r"[(\[]?[\d.]+[)\]]?", word):
             continue                      # an equation number
         if len(re.findall(r"[A-Za-z]", word)) > 3:
+            own = [g for g in sp.glyphs if g.text.strip()]
+            # A WORD SET AS A SCRIPT is a label of the maths, not prose:
+            # 1205.3463 p52 `Rf_{\mathrm{pro\acute{e}t}\ast}`, upright 8.0 pt
+            # under a 10.9 pt line, 1.8 pt below its baseline.
+            if own and all(g.size <= 0.8 * size for g in own):
+                continue
+            # A WORD SET OFF BY QUADS is `\quad\text{where}\quad`: 1205.5935
+            # p57 `A = \sum_I A^I a_I \quad where \quad A^I = ..`, 11.0 and
+            # 10.0 pt either side at 10 pt. A sentence spaces its words by a
+            # third of an em. Two words at most, maths on both sides.
+            if own and len(word.split()) <= 2:
+                x0 = min(g.rect[0] for g in own)
+                x1 = max(g.rect[2] for g in own)
+                ids = set(map(id, own))
+                lft = [g.rect[2] for g in inked
+                       if id(g) not in ids and g.rect[2] <= x0 + 0.1]
+                rgt = [g.rect[0] for g in inked
+                       if id(g) not in ids and g.rect[0] >= x1 - 0.1]
+                if (lft and rgt and x0 - max(lft) >= 0.9 * size
+                        and min(rgt) - x1 >= 0.9 * size):
+                    continue
             return False                  # prose: not a display
     return any(sp.kind == "math" for sp in ln.spans)
 
@@ -3934,7 +3973,16 @@ def classify_lines(pages: list[PageNode]) -> dict:
                 # from a rectangle is impossible.
                 out[(p.page, i)] = ("rotated_text", {"rotation": _rotation_of(ln)})
                 continue
-            if is_display(ln, left, right):
+            # ...or centred in ITS OWN column. The page's margins are the
+            # most common line start and the widest line end, which on a
+            # two-column page belong to one column: 1510.06699 p12's left
+            # column displays (41)-(46) sit at 60-299 and were measured
+            # against 317-562 (746 keeps the page margin for the indent test;
+            # only the centring test is given the column).
+            col = column_of(p, ln)
+            if is_display(ln, left, right) or (
+                    col != (left, right)
+                    and is_display(ln, col[0], col[1], centred_only=True)):
                 out[(p.page, i)] = ("equation", {})
                 continue
             if sum(1 for g in ln.glyphs if g.is_math) >= 0.6 * len(ln.glyphs):
