@@ -555,7 +555,14 @@ def equation_number(line, right: float, left: float | None = None) -> list:
         prev = gs[i - 1]
         applies = (prev.text or "").strip().isalpha()
         flush = run[-1].rect[2] >= right - 0.5 * size
-        if gap < (0.6 * size if (flush and not applies) else 3.0 * size):
+        # ...or the display is CENTRED IN THE ROOM THE NUMBER LEAVES, as for a
+        # `leqno` number above: 1510.06699 p37 (217) stands 5.0 pt after the
+        # display's full stop, and the display 5.0 pt after the column's edge.
+        lgap = gs[0].rect[0] - left if left is not None else 0.0
+        centred = (gap >= 0.4 * size and lgap >= 0.4 * size
+                   and abs(gap - lgap) <= 0.3 * max(gap, lgap))
+        if gap < (0.6 * size if (flush and not applies) else 3.0 * size) \
+                and not (flush and not applies and centred):
             return []                        # not separated from the maths
         return run
     return []
@@ -922,9 +929,14 @@ def is_display(ln: LineNode, left: float,
             # the number leaves, from its right edge (2103.01507 p114).
             lead = [g for g in gs if id(g) in tag and g.rect[2] <= x0]
             lgap2 = x0 - max(g.rect[2] for g in lead) if lead else lgap
-            if any(lg > _GAP * size and rgap > _GAP * size
-                   and abs(lg - rgap) <= 0.5 * max(lg, rgap)
-                   for lg in (lgap, lgap2)):
+            # ...and a number at the right the same: TeX centres a display too
+            # wide for its line in what the number leaves (1510.06699 p12's
+            # (42): 6.3 pt to the column's edge, 6.0 pt to the number).
+            trail = [g for g in gs if id(g) in tag and g.rect[0] >= x1]
+            rgap2 = min(g.rect[0] for g in trail) - x1 if trail else rgap
+            if any(lg > _GAP * size and rg > _GAP * size
+                   and abs(lg - rg) <= 0.5 * max(lg, rg)
+                   for lg, rg in ((lgap, rgap), (lgap2, rgap), (lgap, rgap2))):
                 pass                       # centred: it is a display
             else:
                 return False

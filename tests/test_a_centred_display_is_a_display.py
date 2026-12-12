@@ -56,6 +56,24 @@ def test_a_display_centred_in_its_own_column():
     assert mmd.is_display(ln, 54.0, 297.07472, centred_only=True)
 
 
+def test_a_wide_display_is_centred_in_what_the_number_at_its_right_leaves():
+    """1510.06699 p12 (42): 6.3 pt from the column's edge, 6.0 pt to the number, 24 pt to the edge behind it."""
+    ln, _ = _line("right")
+    tag = mmd.equation_number(ln, 297.07472, 54.0)
+    assert "".join(g.text for g in tag) == "(42)"
+    assert mmd.is_display(ln, 54.0, 297.07472, centred_only=True)
+
+
+def test_a_number_close_to_a_display_centred_before_it():
+    """1510.06699 p37 (217): 5.0 pt after the display, as far as the display from the column's edge."""
+    ln, (left, right) = _line("right_tight")
+    tag = mmd.equation_number(ln, right, left)
+    assert "".join(g.text for g in tag) == "(217)"
+    assert mmd.is_display(ln, left, right, centred_only=True)
+    # the same gap in a line flush with its column is not a number's
+    assert mmd.equation_number(ln, right, left + 5.0) == []
+
+
 def test_a_word_set_as_a_script_is_not_prose():
     ln, (left, right) = _line("script")
     assert mmd.is_display(ln, left, right)

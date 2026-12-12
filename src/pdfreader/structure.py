@@ -107,7 +107,18 @@ def _is_text_style(num, den, rest, size: float, depth: int) -> bool:
     x1 = max(g.rect[2] for g in num + den)
     near = min(rest, key=lambda g: min(abs(g.rect[0] - x1), abs(x0 - g.rect[2])))
     if near.size < _TFRAC_NEIGHBOUR * size:
-        return False                 # its own neighbourhood is small: a script
+        # its own neighbourhood is small: a script...
+        # ...UNLESS IT STRADDLES THE LINE'S BASELINE, numerator above and
+        # denominator below, which a fraction in a script does not:
+        # 1510.06699 p12 (48)'s `\tfrac{1}{2}{}^{0}A` has the small `0` of
+        # the next term beside it.
+        full = [g for g in rest if g.size >= _TFRAC_NEIGHBOUR * size and g.tex.kind not in ("bigop", "delimiter")]
+        if not full:
+            return False
+        near = min(full, key=lambda g: min(abs(g.rect[0] - x1), abs(x0 - g.rect[2])))
+        if not (max(g.baseline for g in den) < near.baseline - 0.1 * size
+                and min(g.baseline for g in num) > near.baseline + 0.1 * size):
+            return False
     return small < _TFRAC_NUMERAL * near.size
 
 
@@ -1314,6 +1325,64 @@ def _script_tex(glyphs, rules, depth):
         _SCRIPT_DEPTH[0] -= 1
 
 
+def _script_runs(sup, sub) -> "list | None":
+    r"""The script groups of one base left to right, when they stand ONE AFTER THE OTHER: `h_{b}{}^{\mu}`,
+    a tensor's index order. None when they are stacked, as `x_{i}^{2}` is: there both start at the base."""
+    marks = sorted([(g.rect[0], 1, g) for g in sup] + [(g.rect[0], 0, g) for g in sub],
+                   key=lambda m: m[:2])
+    runs: list = []
+    for _x, up, g in marks:
+        if runs and runs[-1][0] == up:
+            runs[-1][1].append(g)
+        else:
+            runs.append((up, [g]))
+    for (_u, a), (_v, b) in zip(runs, runs[1:]):
+        if min(g.rect[0] for g in b) < max(g.rect[2] for g in a) - 0.1:
+            return None
+    return runs
+
+
+def _nested_sup(sup, base) -> "tuple | None":
+    r"""`{T^{\ast}}^{a}`: a superscript set on a base that already has one stands a little higher than it.
+    (inner, outer), or None. 1510.06699 p12 (42): `\ast` 4.08 pt up, the `a` after it 4.92 pt, both 7 pt.
+    A script of the script stands a full script's raise higher, and is smaller where the font has it."""
+    gs = sorted((g for g in sup if (g.text or "").strip()), key=lambda g: g.rect[0])
+    if len(gs) < 2 or max(g.size for g in gs) - min(g.size for g in gs) > 0.5:
+        return None
+    low = gs[0].baseline
+    k = next((i for i, g in enumerate(gs) if abs(g.baseline - low) > 0.05), None)
+    if k is None or any(abs(g.baseline - gs[k].baseline) > 0.05 for g in gs[k:]):
+        return None
+    if not 0.05 * base.size <= gs[k].baseline - low <= 0.12 * base.size:
+        return None
+    return gs[:k], gs[k:]
+
+
+def _hang_scripts(part: str, base, sup, sub, depth: int) -> "str | None":
+    """`part` with its scripts; None when one of them cannot be read."""
+    runs = None
+    if sup and sub and base is not None and base.tex.kind != "bigop" and not texmap.may_take_limits(
+            base.tex.latex, base.glyphname):
+        runs = _script_runs(sup, sub)
+    for k, (up, gs) in enumerate(runs or [(0, sub), (1, sup)]):
+        if not gs:
+            continue
+        if runs and k:
+            part += "{}"
+        nested = _nested_sup(gs, base) if up and base is not None else None
+        if nested:
+            inner, gs = nested
+            s = _script_tex(inner, [], depth + 1)
+            if s is None:
+                return None
+            part = f"{{{part}^{{{s}}}}}"
+        s = _script_tex(gs, [], depth + 1)
+        if s is None:
+            return None
+        part += f"{'^' if up else '_'}{{{s}}}"
+    return part
+
+
 def _merge_negations(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     """Fuse a negation slash with the relation it strikes through.
 
@@ -2323,16 +2392,9 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         # TeX's atom class of the part: its base's command decides (scripts do not change it)
         classes.append(texmap.atom_class(lit, base.tex.kind if base is not None and base.tex else None))
         fracs.append(bool(lit) and lit.lstrip().startswith(_FRACTION_HEADS))
-        if sub:
-            s = _script_tex(sub, [], depth + 1)
-            if s is None:
-                return None
-            part += f"_{{{s}}}"
-        if sup:
-            s = _script_tex(sup, [], depth + 1)
-            if s is None:
-                return None
-            part += f"^{{{s}}}"
+        part = _hang_scripts(part, base, sup, sub, depth)
+        if part is None:
+            return None
         out.append(part)
 
     # Join by the MEASURED gap, not with a blank. A LaTeX space emits no
