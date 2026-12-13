@@ -4893,6 +4893,11 @@ def _column_edge(rows: list[list["GlyphNode"]], rect: Rect) -> float | None:
              if k > first + 0.25 * (rect[2] - rect[0]) and k > mid * 0.9
              and (n >= need_old or _votes(k) >= need)
              and (_through(k) < _votes(k) or _starts_a_column(k))]
+    # OF TWO NEIGHBOURS THE EMPTIER ONE, if more rows start there: both count each other's rows. lib:4035298a0439 p5 has
+    # one row with a gap at 290.7, inside the left column; the 37 rows of the right column, at 306.9, counted for it
+    # too, it lay nearer the middle, and the page was read across its columns.
+    cands = [k for k in cands if not any(
+        abs(j - k) <= 24 and edges[j] > edges[k] and 2 * _through(j) < _through(k) for j in cands)]
     if cands:
         k = min(cands, key=lambda k: abs(k - target))
         gl = [g for r in rows if r for g in r]

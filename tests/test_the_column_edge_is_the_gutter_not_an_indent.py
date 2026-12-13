@@ -280,3 +280,13 @@ def test_a_dozen_rows_that_start_at_the_edge_are_a_column():
 def test_a_few_continuation_rows_are_no_column():
     """2002.06055 p400: nine rows of two displays start at one x."""
     assert D._column_edge(_figure(9), (0, 0, 595.0, 842.0)) is None
+
+
+def test_an_edge_prose_runs_through_does_not_borrow_the_votes_of_the_empty_gutter():
+    """lib:4035298a0439 p5: one row has a gap at 290.7, inside the left column. The right column starts 16 pt further on,
+    its rows counted for both, and the page was cut at 290.7: the next page's columns were merged with it."""
+    rows = [_row(307.0, 527.0, 700.0 - i * 14) for i in range(37)]
+    rows += [_row(62.0 if i < 5 else 72.0, 294.0, 700.0 - i * 14) for i in range(30)]
+    rows.append(_row(72.0, 276.0, 180.0, n=30) + _row(290.7, 294.0, 180.0, n=2))
+    edge = D._column_edge(rows, (0, 0, 595.0, 842.0))
+    assert edge is not None and 294.0 < edge < 307.0, edge
