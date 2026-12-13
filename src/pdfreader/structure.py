@@ -25,7 +25,9 @@ LIMITS, stated rather than discovered later:
 from __future__ import annotations
 
 import re
+from collections import Counter
 import sys
+import unicodedata
 from dataclasses import dataclass, field, replace
 
 from pdfreader.docmodel_six import MATH_FAMILIES, GlyphNode, RuleNode, _maths_char, _name_char, glyph_latex
@@ -2247,6 +2249,43 @@ def _answered(g: GlyphNode) -> GlyphNode:
         return g
     tex = _by_character(g)
     return g if tex is None else replace(g, tex=TexToken(tex, "atom", None, "character"))
+
+
+#: commands the structure writes in another shape than the sign's own, and those that are no sign
+_RESHAPED = frozenset(("sqrt", "surd", "prime", "cdot", "cdots", "ldots", "dots", "vdots", "ddots", "not", "neq", "ne", "overline", "bar", "hat",
+                       "widehat", "tilde", "widetilde", "vec", "dot", "ddot", "acute", "grave", "check", "breve", "mid", "vert", "lvert",
+                       "rvert", "Vert", "lVert", "rVert", "left", "right", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr",
+                       "biggl", "biggr", "Biggl", "Biggr", "underbrace", "overbrace", "text", "mathrm", "mathbf", "mathit", "boldsymbol",
+                       "mathsf", "mathtt", "limits", "nolimits", "displaystyle", "textstyle", "mathop", "mathbin", "mathrel", "mathord"))
+
+
+#: one command for two signs of the row
+_COMPOSED = {"\\neq": "=", "\\ne": "=", "\\mapsto": "\\rightarrow", "\\longmapsto": "-\\rightarrow", "\\longrightarrow": "-\\rightarrow",
+             "\\longleftarrow": "-\\leftarrow", "\\Longrightarrow": "=\\Rightarrow", "\\Longleftarrow": "=\\Leftarrow",
+             "\\hookrightarrow": "\\rightarrow", "\\longleftrightarrow": "\\leftarrow\\rightarrow",
+             "\\Longleftrightarrow": "\\Leftarrow\\Rightarrow", "\\models": "="}
+
+
+def _signs_in(tex: str) -> Counter:
+    """How often each letter, figure, sign and command stands in a piece of LaTeX, without its spacing and braces."""
+    tex = re.sub(r"\\(?:hspace|vspace|kern|mkern|begin|end)\*?\{[^{}]*\}", " ", tex)
+    found = re.findall(r"\\[A-Za-z]+|[A-Za-z0-9]|[^\W\d_]|[+\-=/<>,;!?()\[\]]", re.sub(r"\\[^A-Za-z{}]", " ", tex))
+    return Counter(t for t in found if t.lstrip("\\") not in _RESHAPED or t[0] != "\\")
+
+
+def lost_signs(glyphs, tex: str) -> list[str]:
+    """The signs of a row that its LaTeX does not hold. A formula without one of them says something else than the print:
+    such a row is better left in pieces."""
+    want: Counter = Counter()
+    for g in glyphs:
+        if (g.text or "").strip() or g.glyphname:
+            tex_of = glyph_latex(_answered(g)) or g.text or ""
+            # an accent is written as the command around its letter, and `(cid:126)` is no text
+            if tex_of.startswith("(cid:") or all(unicodedata.category(c) in ("Lm", "Mn", "Sk") for c in tex_of):
+                continue
+            want.update(_signs_in(tex_of))
+    whole = re.sub(r"\\[A-Za-z]+", lambda m: m[0] + " " + _COMPOSED.get(m[0], ""), tex)
+    return sorted((want - _signs_in(whole)).elements())
 
 
 #: (font, glyph name) of every sign whose character in the PDF is another one than its name's, as named on stderr

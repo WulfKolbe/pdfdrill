@@ -451,7 +451,7 @@ def has_content(tex: str | None) -> bool:
 
 #: ...with an optional capital before it: an appendix's `(A.2.6)` (held-out
 #: lib:58b03e9a7cdb p263, read `($A$. $2$. $6$)` inside the display line)
-_EQ_TAG = re.compile(r"^\(\s*(?:[A-Z]\.?)?[0-9]+(?:\.[0-9]+)*\s*[a-zA-Z]?\s*\)$")
+_EQ_TAG = re.compile(r"^\(\s*(?:[A-Z]\.?|[IVXL]+\.)?[0-9]+(?:\.[0-9]+)*\s*[a-zA-Z]?\s*\)$")
 #: Every non-space character `_EQ_TAG` can match; its `\s` is exactly
 #: `str.isspace()` (checked over all of Unicode). A glyph text holding any
 #: other character can never be part of an equation tag.
@@ -3917,6 +3917,67 @@ def _footnote_lines(pages: list[PageNode], running: set) -> set:
     return out
 
 
+def _one_formula(ln: LineNode) -> bool:
+    """Nothing but one formula: maths with a relation, a large operator or a number of its own, and between its spans
+    at most a connective (`and`, `for all`)."""
+    if ln.rotated or not ln.glyphs:
+        return False
+    maths = [sp for sp in ln.spans if sp.kind == "math"]
+    if not maths or sum(len(sp.glyphs) for sp in maths) < 5:
+        return False
+    rest, depth = [], 0
+    for sp in ln.spans:
+        # the words of a set's condition are the formula's: `D = \{d \in G \mid \exists r \in R such that d is the start
+        # node of r\}` (2505.02322 p3)
+        if sp.kind != "math" and not depth:
+            rest.append(docmodel._run_text(sp.glyphs).strip())
+        depth = max(0, depth + sum({"{": 1, "}": -1}.get(g.text or "", 0) for g in sp.glyphs))
+    number = bool(rest) and bool(re.fullmatch(r"[.,;]?\s*[(\[][A-Za-z]?[\d.]+[a-z]?[)\]]", rest[-1]))
+    if number:
+        rest = rest[:-1]
+    if any(w not in docmodel._CONNECTIVES for t in rest for w in re.findall(r"[^\s.,;:]+", t)) or (
+            rest and ln.spans[0].kind != "math"):
+        return False
+    size = line_size(ln)
+    return number or any(g.tex.kind == "bigop" or (g.text in docmodel._RELATIONS and g.size >= 0.9 * size)
+                         for sp in maths for g in sp.glyphs)
+
+
+def _has_words(ln: LineNode) -> bool:
+    return any(re.search(r"[A-Za-z]{2}", docmodel._run_text(sp.glyphs)) for sp in ln.spans if sp.kind != "math")
+
+
+def _set_apart(p: PageNode, ln: LineNode, leading: float) -> bool:
+    """More white over and under the line than between two lines of a paragraph. In a narrow column a display fills its
+    line and is neither indented nor centred (1705.02519 p4, 1909.00741 p4); a paragraph that ends in `$x = y$.` has
+    the line before it at the usual distance."""
+    if leading <= 0:
+        return False
+    tag = {id(g) for g in equation_number(ln, _right_margin(p), _left_margin(p))}
+    gs = [g for g in ln.glyphs if g.text.strip() and id(g) not in tag]
+    size = line_size(ln)
+    own = [g.baseline for g in gs if g.size >= 0.92 * size]
+    if not own:
+        return False
+    base = sorted(own)[len(own) // 2]
+    x0, x1 = min(g.rect[0] for g in gs), max(g.rect[2] for g in gs)
+    for sign in (1, -1):
+        near = [abs(b - base) for o in p.lines if o is not ln and not o.rotated
+                and sum(1 for g in o.glyphs if g.text.strip()) > 3 and min(o.rect[2], x1) - max(o.rect[0], x0) > 0
+                for b in (sorted(g.baseline for g in o.glyphs)[len(o.glyphs) // 2],) if sign * (b - base) > 0.3 * size]
+        if near and min(near) < 1.2 * leading:
+            return False
+    return True
+
+
+def _leading(p: PageNode) -> float:
+    """The usual distance of two lines of the page's text."""
+    rows = sorted((ln.rect[0], sorted(g.baseline for g in ln.glyphs)[len(ln.glyphs) // 2], line_size(ln))
+                  for ln in p.lines if len(ln.glyphs) > 20 and not ln.rotated)
+    gaps = sorted(d for a in rows for b in rows if abs(a[0] - b[0]) < 1 for d in (a[1] - b[1],) if 0.9 * a[2] < d < 2 * a[2])
+    return gaps[len(gaps) // 2] if gaps else 0.0
+
+
 def classify_lines(pages: list[PageNode]) -> dict:
     """{(page number, line index): (type, extra fields)} for the whole document.
 
@@ -3945,12 +4006,21 @@ def classify_lines(pages: list[PageNode]) -> dict:
     for p in pages:
         left, right = _left_margin(p), _right_margin(p)
         listings = _listing_rows(p)
+        leading = _leading(p)
         for i, ln in enumerate(p.lines):
             if not ln.glyphs:
                 out[(p.page, i)] = ("text", {})
                 continue
             if (p.page, i) in running:
                 out[(p.page, i)] = ("page_info", {})
+                continue
+            # ONE FORMULA IS NO TITLE, NO AUTHOR AND NO HEADING, however large, bold or low on the page it stands:
+            # `\mathcal{R}_V(\sigma) := ..` at the head of 0711.0273 p14 was a title, 1310.4843 p5's sum an author
+            # With a word between its parts it needs the white of a display: 2505.02322 p3 has the line of a paragraph
+            # `$s_{0..N} = [..]$, where $s_0 = q$ and $s_N = \mathcal{C}$.`
+            if _one_formula(ln) and (_set_apart(p, ln, leading) or not _has_words(ln) and (
+                    is_display(ln, left, right) or is_display(ln, *column_of(p, ln), centred_only=True))):
+                out[(p.page, i)] = ("equation", {})
                 continue
             if (p.page, i) in titles:
                 out[(p.page, i)] = ("title", {})

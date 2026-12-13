@@ -800,9 +800,26 @@ def _has_prose_word(glyphs) -> bool:
     return len(w) >= 2 and w not in ops
 
 
+def _whole_fractions(spans: list[Span], rules) -> list[Span]:
+    r"""No `\frac` from a part of its signs: those over and under one drawn bar lie in one span, or the bar is left out.
+
+    lib:265db6b0a169 p110 prints 1/\Gamma(c); cut into text and maths, the maths piece held `1`, `c` and the bar, and the
+    reading said \Gamma(1/c): a formula that looks right and is not. The signs of such a bar are then written as they
+    stand. On 152 board pages 7 of 784 bars were cut so, none since a row of named functions is read as one formula."""
+    for bar in (r for r in rules if r.role == "fraction"):
+        x0, x1 = bar.rect[0] - 1, bar.rect[2] + 1
+        held = [s for s in spans if any((g.text or "").strip() and x0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 for g in s.glyphs)]
+        if len(held) > 1:
+            for s in held:
+                if any(r is bar for r in s.rules):
+                    s.rules = [r for r in s.rules if r is not bar]
+                    s.kind = "text"
+    return spans
+
+
 def _spans(line: "LineNode") -> list[Span]:
     """`_spans_of`, each span carrying its line's OCR flag."""
-    out = _text_punct_out_of_cm_maths(_spans_of(line), line)
+    out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
     if getattr(line, "ocr", False):
         for sp in out:
             sp.ocr = True
@@ -865,15 +882,39 @@ def _text_punct_out_of_cm_maths(spans: list, line) -> list:
     def peel(g) -> bool:
         return g.family == "text" and (g.text or "").strip() in _TEXT_PUNCT
 
+    def not_its_own(sp) -> set:
+        """The text face's brackets and punctuation that are the sentence's. All of them, unless the formula's letters
+        and figures are the text face's too: lib:265db6b0a169 p110 sets `\\boldsymbol{P}_n(x)` in Source Sans and takes
+        only its signs from CM. Then a bracket without its partner, and the comma before the next word."""
+        gs = [g for g in sorted(sp.glyphs, key=lambda g: g.rect[0]) if (g.text or "").strip()]
+        own = [g.family == "text" for g in gs if g.text.strip().isalnum()]
+        if 2 * sum(own) <= len(own):
+            return {id(g) for g in gs if peel(g)}
+        out, opened = set(), []
+        for g in gs:
+            t = g.text.strip()
+            if t in ("(", "[", "{"):
+                opened.append(g)
+            elif t in (")", "]", "}"):
+                if opened:
+                    opened.pop()
+                else:
+                    out.add(id(g))
+        out |= {id(g) for g in opened}
+        if sp is not spans[-1] and gs[-1].text.strip() in (",", ".", ";", ":"):
+            out.add(id(gs[-1]))
+        return {id(g) for g in gs if id(g) in out and peel(g)}
+
     out: list = []
     for sp in spans:
-        if sp.kind != "math" or not any(peel(g) for g in sp.glyphs):
+        away = not_its_own(sp) if sp.kind == "math" and any(peel(g) for g in sp.glyphs) else ()
+        if not away:
             out.append(sp)
             continue
         cur, kind = [], None
         pieces: list = []
         for g in sorted(sp.glyphs, key=lambda x: x.rect[0]):
-            k = "text" if peel(g) else "math"
+            k = "text" if id(g) in away else "math"
             if cur and k != kind:
                 pieces.append((kind, cur))
                 cur = []
@@ -973,6 +1014,107 @@ def _words_set_apart(ordered, mathish: set) -> set:
         out |= {id(g) for g in gs[k:j + 1]}
         k = j + 1
     return out
+
+
+#: what stands between two names of one formula
+_RELATIONS = frozenset("=<>≤≥≠≈∼≃≅≡∈∉⊂⊆⊃⊇∝→←↔⇒⇐⇔↦≔")
+
+
+#: operators that take their argument without a bracket: `\deg D_0 - rank M` (1511.00652 p31)
+_OPERATORS = frozenset(("rank", "minimize", "maximize", "argmin", "argmax", "supp", "span", "diag", "sign", "sgn", "vol",
+                        "Hom", "Ext", "End", "Aut", "Spec", "Tr", "tr", "im", "coker", "codim",
+                        "sin", "cos", "tan", "cot", "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan", "exp", "log", "ln", "lg",
+                        "det", "dim", "ker", "deg", "gcd", "max", "min", "sup", "inf", "lim"))
+
+
+#: words of two letters that a theorem sets in italics
+_ITALIC_WORDS = frozenset(("an", "as", "at", "be", "by", "do", "if", "in", "is", "it", "no", "of", "on", "or", "so", "to", "we",
+                           "am", "ab", "da", "du", "er", "es", "im", "ja", "le", "la", "un", "et", "en", "de"))
+
+
+def _named_functions(ordered, ismath) -> set:
+    r"""The glyphs of a line that is ONE formula whose names are words: `Attention(S, V) = Softmax(S)V` (2104.03466 p6),
+    `srel(l_j, l_k) = ..` (1909.00741 p4), `Typical(s, p) \Rightarrow Plausible(s, p)` (2001.04170 p4).
+
+    Set in the text face, the names made the line prose: text, no display, its formula in pieces. In 161 formulas of the
+    broad sample (123 papers) 20 of the 34 not found were such lines. A word is a name when an opening bracket touches
+    it, when it stands at a relation, or inside brackets behind a comma. One word that is none of these (or a connective
+    in first place) and the line is prose; so is a line without a relation, or one whose names take no argument. Single
+    letters are no words: 1802.08153 p9's bold `\mathbf{a} \wedge \mathbf{b} = \mathbf{c} \wedge \mathbf{b}`."""
+    from pdfreader.texmap import is_italic
+    gs = [g for g in ordered if (g.text or "").strip()]
+    if len(gs) < 5 or any(is_monospace(g.fontname) for g in gs):
+        return set()
+    # the row's size, not its scripts': in 1904.10887 p3's `R^{utter}_n = f_{utter}(U_{n,1}, ..)` they are the majority
+    held = collections.Counter(round(g.size, 1) for g in gs)
+    dom = max((z for z, n in held.items() if n >= max(3, 0.15 * len(gs))), default=_dominant_size(gs))
+    # the equation's number, apart at either end, is no part of the formula
+    for end in (1, -1):
+        cut = next((k for k in range(1, min(len(gs), 10)) if abs(
+            gs[-k].rect[0] - gs[-k - 1].rect[2] if end == 1 else gs[k].rect[0] - gs[k - 1].rect[2]) > 0.9 * dom), None) if len(gs) > 10 else None
+        tag = (gs[-cut:] if end == 1 else gs[:cut]) if cut else []
+        if tag and _re.fullmatch(r"[(\[][A-Za-z]?[\d.]+[a-z]?[)\]]", "".join(g.text for g in tag)):
+            gs = gs[:-cut] if end == 1 else gs[cut:]
+    body = [g for g in gs if g.size >= 0.92 * dom]
+    if not body or not any((g.text or "") in _RELATIONS for g in body):
+        return set()
+    # row by row: the letters of a numerator and a denominator alternate from left to right (2604.22880 p12's
+    # `1 - \frac{Levenshtein(A, B)}{\max(|A|, |B|)}`)
+    rows: list = []
+    for g in body:
+        row = next((r for r in rows if abs(r[0].baseline - g.baseline) < 0.05 * dom), None)
+        rows.append([g]) if row is None else row.append(g)
+    names = applied = 0
+    connect: set = set()
+    triple = singles = False
+    for body in rows:
+        words: list = []
+        for k, g in enumerate(body):
+            if (g.text or "").isalpha() and not ismath(g) and (g.text or "").isascii():
+                last = words[-1] if words else None
+                if last and last[1] == k - 1 and g.rect[0] - body[k - 1].rect[2] < 0.2 * dom and (
+                        g.fontname == body[k - 1].fontname):     # `d\mathbf{W}d\mathbf{Z}` is no word
+                    last[1] = k
+                else:
+                    words.append([k, k])
+        depth, at = 0, []
+        for g in body:
+            at.append(depth)
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(g.text or "", 0)
+        starts = {a for a, _b in words}
+        singles = singles or bool(words)
+        triple = triple or any(a + 1 in starts and a + 2 in starts and len({body[a + n].fontname for n in range(3)}) == 1
+                               for a in starts)
+        for a, b in words:
+            if b == a:
+                continue
+            word = "".join(g.text for g in body[a:b + 1])
+            if b == a + 1 and is_italic(body[a].fontname) and word not in _OPERATORS and word not in _ITALIC_WORDS:
+                singles = True          # two letters of a text italic are a product: lib:265db6b0a169 p110's `1 + ax`
+                continue
+            before, after = (body[a - 1] if a else None), (body[b + 1] if b + 1 < len(body) else None)
+            if word in _CONNECTIVES:
+                if before is None or after is None:
+                    return set()
+                connect |= {id(g) for g in body[a:b + 1]}
+                continue
+            names += 1
+            if after is not None and (word in _OPERATORS or after.text in ("(", "[")
+                                      and after.rect[0] - body[b].rect[2] < (0.3 if word in _OPERATORS else 0.15) * dom):
+                applied += 1             # (a blank is no call: lib:4035298a0439 p6's row `Medium (M)  L = 8, H = 512`)
+            elif any(n is not None and n.text in _RELATIONS for n in (before, after)):
+                pass
+            elif (after is not None and after.text in ("-", "\u2010") and b + 2 in starts      # `attn-avg(X, \alpha)`
+                  and after.rect[0] - body[b].rect[2] < 0.1 * dom and body[b + 2].rect[0] - after.rect[2] < 0.1 * dom):
+                pass
+            elif not (at[a] > 0 and before is not None and before.text in ("(", "[", "{", ",")
+                      and after is not None and after.text in (")", "]", "}", ",")):
+                return set()
+    if names and not applied or not names and not singles:
+        return set()
+    if not names and triple:            # `D C G = ..`: three letters in a row are a word, however far apart they stand
+        return set()
+    return {id(g) for g in gs} - connect
 
 
 def _spans_of(line: "LineNode") -> list[Span]:
@@ -1397,6 +1539,16 @@ def _spans_of(line: "LineNode") -> list[Span]:
             mathish.update(id(x) for x in block)
             mathish.add(id(base))
         k += n
+
+    if not getattr(line, "ocr", False):          # an OCR layer's faces are no evidence: BH1 p299's `y2 = 31 mit c.3 = ..`
+        whole = _named_functions(ordered, _ismath)
+        # only where the structure can be built: else lib:265db6b0a169 p110's `{}_1F_0(a; _; x) = ..` came as `1F0`
+        if whole:
+            from pdfreader.structure import lost_signs, to_tex
+            signs = [g for g in ordered if id(g) in whole and (g.text or "").strip()]
+            built = to_tex(signs, list(line.rules))
+            if built is not None and not lost_signs(signs, built):
+                mathish |= whole
 
     if not getattr(line, "ocr", False):
         apart = _words_set_apart(ordered, mathish)
@@ -9828,6 +9980,7 @@ def to_lines_json(pages: list[PageNode],
     _add_table_containers(out, pages, k)
     _split_runin_headings(out, pages, k)
     _split_equation_numbers(out, pages, k)
+    _numbered_formulas_are_displays(out)
     _box_framed_displays(out, pages, k)
     _mark_row_relations(out, pages, k)
     _split_qed_symbols(out, pages, k)
@@ -10009,7 +10162,7 @@ _NUMBER_ONLY = re.compile(r"^\(\s*[0-9A-Za-z][0-9A-Za-z.\-]*\s*\)$")
 
 
 #: An equation's number and nothing else: `(3.91)`, `(A.3.40)`, `(A1)`, `(12a)`, `(5')`; not `(mod)`.
-_LONE_NUMBER = re.compile(r"^\((?:[A-Z]{1,2}[.\-]?)?\d+(?:[.\-]\d+)*[a-z]?'*\)$")
+_LONE_NUMBER = re.compile(r"^\((?:[A-Z]{1,2}[.\-]?|[IVXL]+\.)?\d+(?:[.\-]\d+)*[a-z]?'*\)$")
 
 
 def _type_lone_numbers(recs: list) -> None:
@@ -10382,6 +10535,40 @@ def _split_qed_symbols(out: dict, pages: list["PageNode"], k: float) -> None:
             recs.insert(recs.index(host) + 1, qed)
         for n, r in enumerate(recs, 1):
             r["line"] = n
+
+
+def _numbered_formulas_are_displays(out: dict) -> None:
+    r"""A line that is one formula, with an equation's number at the page's right edge beside it, is a display.
+
+    1205.5935 p86 and p89 are lists of numbered formulas, and the pages split into a column of text and a column of
+    numbers: the classifier found no number beside a formula, all of them stayed `text`, set inline. One formula with
+    a relation in it and nothing else on its line but the number; `(5)` at the LEFT is a list's.
+    """
+    for page in out.get("pages", []):
+        recs = [r for r in page.get("lines") or []
+                if "top_left_x" in (r.get("region") or {}) and r.get("type") != "column"]
+        box = {id(r): (q["top_left_x"], q["top_left_y"], q["top_left_x"] + q["width"], q["top_left_y"] + q["height"])
+               for r in recs for q in [r["region"]]}
+        numbers = [r for r in recs if r.get("type") in ("text", "equation_number")
+                   and _LONE_NUMBER.match((r.get("text") or "").strip())]
+        if not numbers:
+            continue
+        edge = max(b[2] for b in box.values())
+        for r in recs:
+            t = (r.get("text") or "").strip()
+            one = re.fullmatch(r"\$([^$]+)\$\s*([.,;]?)", t) or re.fullmatch(r"\\\[\s*(.*?)\s*\\\]()", t, re.S)
+            if r.get("type") != "text" or r.get("_i") is None or one is None or "$" in one.group(1):
+                continue
+            x0, y0, x1, y1 = box[id(r)]
+            on = [m for m in recs if m is not r
+                  and min(y1, box[id(m)][3]) - max(y0, box[id(m)][1]) > 0.5 * min(y1 - y0, box[id(m)][3] - box[id(m)][1])]
+            if len(on) != 1 or not any(on[0] is n for n in numbers):
+                continue
+            a, _b, c, _d = box[id(on[0])]
+            if a < x1 + (y1 - y0) or c < edge - 2 or _mark_row(one.group(1), True) == one.group(1):
+                continue
+            r["type"], on[0]["type"] = "math", "equation_number"
+            r["text"] = r["text_display"] = "\\[\n" + one.group(1).strip() + one.group(2) + "\n\\]"
 
 
 def _mark_generated_text(out: dict) -> None:
