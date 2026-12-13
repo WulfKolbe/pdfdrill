@@ -6901,6 +6901,19 @@ LAST_READ_ERROR: "tuple | None" = None
 LAST_READ_TRACEBACK: "str | None" = None
 
 
+def _move_glyphs(groups: list, moves: list) -> None:
+    r"""Carry out `(glyph, from, to)` moves between rows, in place: all out first, then in.
+
+    In before out, a row that gives a glyph away also lost the ones it had just been given: two rows that swap scripts
+    lost both (1412.8390 p7's `n_j^2` was read as `n`; six of 124 board-set pages lost 33 glyphs).
+    """
+    gone = {id(g) for g, _, _ in moves}
+    for i in {i for _, i, _ in moves}:
+        groups[i] = [g for g in groups[i] if id(g) not in gone]
+    for g, _, dest in moves:
+        groups[dest] = groups[dest] + [g]
+
+
 def _bar_anchor(row, bar):
     """The glyph a bar follows when later passes move rows about: the
     largest one under it, not the row's first. sigma26-076 p45's bar went
@@ -8680,11 +8693,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         continue
                     _moves.append((before, _i, g))
             if _moves:
-                _gone = {id(g) for _, _, g in _moves}
-                for dest, _, g in _moves:
-                    groups[dest] = groups[dest] + [g]
-                for _i in {src for _, src, _ in _moves}:
-                    groups[_i] = [g for g in groups[_i] if id(g) not in _gone]
+                _move_glyphs(groups, [(g, src, dest) for dest, src, g in _moves])
 
         _return_sandwiched_runs(groups, span_pt, _bars, _in_diagram if diagrams else None)
         _folded = _fold_fence_stacks(groups, span_pt)
