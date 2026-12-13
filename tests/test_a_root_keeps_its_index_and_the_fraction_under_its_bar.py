@@ -51,3 +51,22 @@ def test_the_cube_root_over_a_fraction_is_read():
     # style around it (B11, 6d90 p174 0.0147 -> 0.0110)
     assert r"\sqrt[3]{c - \tfrac{3}{4} t^{4}}" in tex
     assert "=^{3}" not in tex
+
+
+def test_a_root_that_begins_with_a_limit_stands_on_the_row():
+    r"""`\\|x\\| = \\sqrt{\\sum_{I\\in W} x}`: the sum's lower limit begins left of the sum, the root took its size and its
+    baseline from the `I`, and became an index of the `=`."""
+    def g(i, t, name, x0, x1, size, base, tok, family="math-italic"):
+        return GlyphNode(id="g%d" % i, page=1, rect=(x0, base - 2, x1, base + size - 2), text=t, cid=i, glyphname=name,
+                         fontname="CMMI10", family=family, size=size, tex=tok, matrix=(1, 0, 0, 1, x0, base),
+                         upright=True, stream=i)
+    atom = lambda t: TexToken(t, "atom", None, "corpus")
+    glyphs = [g(0, "=", "equal", 151.5, 158.5, 9.0, 625.7, atom("=")),
+              g(1, "s", "radicalBigg", 161.0, 168.4, 9.0, 638.0, TexToken(r"\sqrt", "rule", None, "corpus"), "math-extension"),
+              g(2, "I", "I", 168.4, 170.9, 6.3, 614.1, atom("I")),
+              g(3, "X", "summationdisplay", 168.5, 181.1, 9.0, 634.2, TexToken(r"\sum", "bigop", None, "corpus"), "math-extension"),
+              g(4, "W", "W", 176.0, 180.9, 6.3, 614.1, atom("W")),
+              g(5, "x", "x", 189.2, 193.4, 9.0, 625.7, atom("x"))]
+    rule = RuleNode(id="r", page=1, rect=(168.4, 638.2, 207.4, 638.2), role="overline")
+    tex = S.to_tex(glyphs, [rule])
+    assert tex is not None and "_{\\sqrt" not in tex and tex.replace(" ", "").startswith("=\\sqrt{"), tex

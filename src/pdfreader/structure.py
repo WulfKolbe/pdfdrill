@@ -2061,7 +2061,11 @@ def _merge_overlines(glyphs: list[GlyphNode],
                 if deg is None:
                     return glyphs, set()
                 cmd = rf"\sqrt[{deg}]"
-            base = glyphs[idxs[0]]
+            # ON THE ROW, not on the first glyph's place: in `\|x\| = \sqrt{\sum_{I\in\hat W} ([x]_I)^2}` the sum's
+            # lower limit begins left of the sum, and the root was an index of the `=`
+            full = 0.9 * max(glyphs[k].size for k in idxs)
+            base = next((glyphs[k] for k in idxs if glyphs[k].size >= full and glyphs[k].tex.kind != "bigop"
+                         and glyphs[k].family != "math-extension"), glyphs[idxs[0]])
             # the box takes in the radical sign and its index too (glyph i is the group's leftmost)
             whole = list(idxs) + list(roots.get(i, [])) + [i]
             bar = bars[bi].rect   # and the bar: it overhangs the letters it covers
