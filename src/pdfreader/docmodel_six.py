@@ -2213,6 +2213,123 @@ def _is_grid_rule(r, rules) -> bool:
             and any(v[0] - 1.5 <= x1 <= v[2] + 1.5 for v in verts))
 
 
+def _drawn_arrows(items: list, size: float) -> list:
+    """(x0, x1, y, left tip, right tip) of each arrow DRAWN on the page: a thin
+    horizontal stroke with one small mark centred on an end."""
+    if size <= 0:
+        return []
+    shafts, marks = [], []
+    for o in items:
+        if not isinstance(o, LTCurve):
+            continue
+        x0, y0, x1, y1 = o.bbox
+        w, h = x1 - x0, y1 - y0
+        if isinstance(o, LTLine):
+            if h <= 0.05 * size and w >= 0.5 * size and (o.linewidth or 0) <= 0.12 * size:
+                shafts.append((x0, x1, 0.5 * (y0 + y1)))
+        elif (not isinstance(o, LTRect) and 0.08 * size <= w <= 0.6 * size
+              and 0.15 * size <= h <= 0.7 * size):
+            marks.append((x0, x1, 0.5 * (y0 + y1)))
+    out = []
+    for x0, x1, y in shafts:
+        near = [m for m in marks if abs(m[2] - y) <= 0.4 * size]
+        lt = [m for m in near if m[0] <= x0 + 0.4 * size and m[1] >= x0 - 0.4 * size]
+        rt = [m for m in near if m[0] <= x1 + 0.4 * size and m[1] >= x1 - 0.4 * size]
+        if (len(lt) > 1 or len(rt) > 1 or not (lt or rt)          # two heads, or none
+                or any(abs(m[2] - y) > 0.06 * size for m in lt + rt)):   # a hook
+            continue
+        out.append((min([x0] + [m[0] for m in lt]), max([x1] + [m[1] for m in rt]),
+                    y, bool(lt), bool(rt)))
+    return out
+
+
+#: (left tip, right tip) -> the arrow at TeX's two widths
+_ARROW_TEX = {(False, True): (r"\to", r"\longrightarrow"),
+              (True, False): (r"\leftarrow", r"\longleftarrow"),
+              (True, True): (r"\leftrightarrow", r"\longleftrightarrow")}
+
+
+def _read_drawn_arrows(items: list, glyphs: list, rules: list, size: float, pno: int) -> tuple:
+    r"""An arrow drawn between two glyphs of one row is a glyph of that row.
+
+    2002.06055 draws every `\to` (TikZ: a 0.45 pt stroke and a filled tip), so
+    p42's `\mathsf{B}(X, Y) \to \mathsf{B}(X, Z)` read without it, and a
+    labelled one's stroke was a fraction bar. The stroke lies on the maths axis
+    of a row that goes on at both of its ends. A row of a two-dimensional
+    diagram is not such a row: a stroke leaves it up or down beside the arrow.
+    """
+    arrows = _drawn_arrows(items, size)
+    if not arrows:
+        return glyphs, rules
+    steep = [o.bbox for o in items if isinstance(o, LTCurve) and not isinstance(o, LTRect)
+             and o.bbox[3] - o.bbox[1] >= size]
+    full = [g for g in glyphs if g.upright and g.size >= 0.85 * size and (g.text or "").strip()]
+    made, gone = [], set()
+    for x0, x1, y, lt, rt in arrows:
+        row = [g for g in full if 0.12 * g.size <= y - g.baseline <= 0.38 * g.size]
+        left = [g for g in row if -0.1 * size <= x0 - g.rect[2] <= 1.2 * size]
+        if not left:
+            continue
+        lg = max(left, key=lambda g: g.rect[2])
+        right = [g for g in row if abs(g.baseline - lg.baseline) <= 0.1 * size
+                 and -0.1 * size <= g.rect[0] - x1 <= 1.2 * size]
+        if not right or any(g.rect[0] < x1 - 0.1 * size and g.rect[2] > x0 + 0.1 * size
+                            for g in row):
+            continue
+        base = lg.baseline
+        rg = min(right, key=lambda g: g.rect[0])
+        if any(b[0] <= x1 + 6.0 * size and b[2] >= x0 - 6.0 * size
+               and (abs(b[3] - base) <= 1.5 * size or abs(b[1] - base) <= 1.8 * size)
+               for b in steep):
+            continue
+        tex, labels = _ARROW_TEX[(lt, rt)][x1 - x0 > 2.0 * size], []
+        label = sorted((g for g in glyphs if g.upright and (g.text or "").strip()
+                        and x0 - 0.1 * size <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 0.1 * size
+                        and 0.0 < g.baseline - y <= 0.95 * size), key=lambda g: g.rect[0])
+        # ...and what stands on the line above, or is an index of it, is no label
+        above = [g for g in full if g.baseline - y > 0.3 * size
+                 and not x0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1
+                 and x0 - 1.5 * size <= g.rect[2] and g.rect[0] <= x1 + 1.5 * size]
+        label = [g for g in label if not any(
+            abs(k.baseline - g.baseline) <= 0.3 * size for k in above)]
+        if label:            # a superscript of the label stands higher: `r_h^{-1}`
+            small, ids = min(g.size for g in label), {id(g) for g in label}
+            label = sorted(label + [
+                g for g in glyphs if id(g) not in ids and g.upright and g.size <= 1.02 * small
+                and g.size < 0.99 * max(k.size for k in label)
+                and x0 - 0.3 * size <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 0.3 * size
+                and 0.95 * size < g.baseline - y <= 1.2 * size], key=lambda g: g.rect[0])
+        if label and not (lt and rt):
+            from . import structure as _st
+            under = sorted((g for g in glyphs if g.upright and g.size < 0.85 * size
+                            and x0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1
+                            and 0.0 < y - g.baseline <= 1.2 * size), key=lambda g: g.rect[0])
+            over = _st.to_tex(label, [])
+            below = _st.to_tex(under, []) if under else ""
+            if over and below is not None:
+                tex = (r"\xrightarrow" if rt else r"\xleftarrow") + (f"[{below}]" if below else "") + f"{{{over}}}"
+                gone |= {id(g) for g in label + under}
+                labels = label + under
+        # ...and it fills the gaps but for a relation's own space: how far the
+        # drawing stops short of its neighbours is the author's style, not a space
+        x0 = min(x0, max(lg.rect[2] + 0.278 * size, x0 - 0.5 * size))
+        x1 = max(x1, min(rg.rect[0] - 0.278 * size, x1 + 0.5 * size))
+        made.append(GlyphNode(
+            id=f"p{pno}a{len(made)}", page=pno,
+            rect=(x0, min([base - 0.2 * lg.size] + [g.rect[1] for g in labels]),
+                  x1, max([base + 0.8 * lg.size] + [g.rect[3] for g in labels])),
+            text="→" if (lt, rt) == (False, True) else "←" if lt and not rt else "↔",
+            cid=-1, glyphname=None, fontname="drawn", family="math-symbol", size=lg.size,
+            tex=TexToken(tex, "atom", None, "drawn"), matrix=(1, 0, 0, 1, x0, base),
+            color=lg.color, stream=lg.stream,
+            ink=(x0, y - 0.2 * size, x1, y + 0.2 * size)))
+        rules = [r for r in rules if not (abs(0.5 * (r.rect[1] + r.rect[3]) - y) <= 0.05 * size
+                                          and r.rect[0] >= x0 - 0.1 and r.rect[2] <= x1 + 0.1)]
+    if not made:
+        return glyphs, rules
+    return [g for g in glyphs if id(g) not in gone] + made, rules
+
+
 def _edges_as_rules(r: Rect) -> list[Rect]:
     """A drawn object's rules: itself when it is thin, else its top and bottom
     edges -- a grid table drawn as one rectangle per cell (or one frame) has
@@ -7341,6 +7458,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 _base = _g.matrix[5]
                 _g.size = page_size
                 _g.rect = (_g.rect[0], _base, _g.rect[2], _base + page_size)
+        glyphs, rules = _read_drawn_arrows(items, glyphs, rules, page_size, pno)
         _gidx = _GlyphIndex(glyphs) if rules else None
         for r in rules:
             r.role = _rule_role(r, glyphs, page_size, rules,
@@ -9312,8 +9430,8 @@ def to_lines_json(pages: list[PageNode],
                             "width": max(1, round((ln.rect[2] - ln.rect[0]) * k)),
                             "height": max(1, round((ln.rect[3] - ln.rect[1]) * k)),
                         },
-                        "text": _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])),
+                        "text": _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0]))),
                         # 844 — MathPix puts `text_display` on EVERY line and
                         # `inlinectx.load_spans` reads `text_display or text`
                         # (676 review B3). We emitted none, so a consumer that
@@ -9321,8 +9439,8 @@ def to_lines_json(pages: list[PageNode],
                         # `$…$` spans in `text`, so the two are the same string
                         # — emitting it is what makes that true rather than
                         # something a reader has to know.
-                        "text_display": _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])),
+                        "text_display": _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0]))),
                         "complete": all(
                             sp.kind == "text" or span_latex(sp) is not None
                             for sp in sps
@@ -11896,6 +12014,24 @@ def _display_cut(g) -> bool:
     if "esint" in (g.fontname or "").lower() and g.size:
         return (g.rect[2] - g.rect[0]) / g.size >= 0.53
     return False
+
+
+_PLAIN_INT = _re.compile(r"\\int(?![a-zA-Z])(?!\s*(?:\\limits|\\nolimits|[_^]))")
+
+
+def _text_cut_integrals(ln, text: str) -> str:
+    r"""A display whose integrals are all the TEXT cut sets them at text size.
+
+    2002.06055 writes its Grothendieck construction `\int F` with the small
+    integral everywhere; `\[ (\int \xi)(A, X) \]` set the display one, half a
+    size too tall. An integral with bounds keeps TeX's choice.
+    """
+    if not text or not text.startswith("\\["):
+        return text
+    ints = [g for g in ln.glyphs if g.tex.latex == r"\int"]
+    if not ints or not all(texmap.text_cut_integral(g.glyphname, g.fontname) for g in ints):
+        return text
+    return _PLAIN_INT.sub(lambda m: r"{\textstyle\int}", text)
 
 
 def _display_by_operator(ln, text: str) -> str:

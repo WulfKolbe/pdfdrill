@@ -987,6 +987,39 @@ _BIGOP_BASE = {
 }
 
 
+#: MnSymbol's big operators: LaTeX, kind, and the largesymbols name that states
+#: the same size (`_operator_basename`). Unnamed, they were ordinary glyphs a
+#: fifth of an em below their row: 2002.06055 p321's `(\int\xi)(A, X)` left
+#: its integral in a line of its own.
+_MNSYMBOL_FONT = re.compile(r"(?:^|\+)MnSymbol", re.I)
+_MNSYMBOL_OPS = {
+    "integral": (r"\int", "bigop", "integraltext"),
+    "integral.disp": (r"\int", "bigop", "integraldisplay"),
+    "summation": (r"\sum", "bigop", "summationtext"),
+    "summation.disp": (r"\sum", "bigop", "summationdisplay"),
+    "product": (r"\prod", "bigop", "producttext"),
+    "product.disp": (r"\prod", "bigop", "productdisplay"),
+    "uni2210": (r"\coprod", "bigop", "coproducttext"),
+    "uni2210.disp": (r"\coprod", "bigop", "coproductdisplay"),
+    "uni2210.small": (r"\amalg", "atom", None),
+    "uni2295.big": (r"\bigoplus", "bigop", "circleplustext"),
+    "uni2295.big.disp": (r"\bigoplus", "bigop", "circleplusdisplay"),
+}
+
+
+#: ...and its fences in five sizes, `.alt1` to `.alt4` above the plain one: not
+#: a design but `\big` to `\Bigg`. Measured on 2002.06055: `parenleft` 56 px tall,
+#: `.alt1` 70, `.alt2` 92 at 600 dpi.
+_MNSYMBOL_SIZED = re.compile(r"((?:paren|bracket|brace)(?:left|right)|slash)(?:\.left)?\.alt([1-4])$")
+
+
+def text_cut_integral(glyphname: str | None, fontname: str | None = None) -> bool:
+    """Is this the integral sign cut for TEXT style?"""
+    name = glyphname or ""
+    return name.split(".")[0] == "integraltext" or (
+        name == "integral" and bool(fontname and _MNSYMBOL_FONT.search(fontname)))
+
+
 def _bigop(name: str) -> tuple[str, str] | None:
     """(latex, style) for a large-operator glyph name, or None."""
     for suffix, style in (("display", "display"), ("text", "text")):
@@ -1540,6 +1573,15 @@ def _project(family: str, glyphname: str | None,
         # nothing does.
         cmd = _ESINT_CID.get(cid)
         return (TexToken(cmd, "bigop", "esint", "corpus") if cmd else UNKNOWN)
+    if glyphname in _MNSYMBOL_OPS and fontname and _MNSYMBOL_FONT.search(fontname):
+        tex, kind, _ = _MNSYMBOL_OPS[glyphname]
+        return TexToken(tex, kind, "MnSymbol", "corpus")
+    m = _MNSYMBOL_SIZED.match(glyphname or "")
+    if m and fontname and _MNSYMBOL_FONT.search(fontname):
+        size = ("big", "Big", "bigg", "Bigg")[int(m.group(2)) - 1]
+        tok = _math_extension(m.group(1) + size)
+        if tok.latex is not None:
+            return tok
     # THE ADOBE SYMBOL FONT NAMES ITS GLYPHS BY THE STANDARD LIST. URW's
     # clone `StandardSymL` (and its `-Slant_167`) is what mathptmx and
     # Ghostscript set Greek and `\infty` in; `family_of` calls it text, and
@@ -2127,7 +2169,7 @@ _REL = frozenset(r"""= < > : \leq \le \geq \ge \neq \ne \equiv \sim \simeq \appr
 \gtrsim \coloneqq \triangleq \nleq \ngeq \nsubseteq \twoheadrightarrow \rightleftharpoons
 \leftharpoondown \rightharpoondown \Updownarrow \nmid \nparallel \subsetneq \supsetneq \ncong \nsim
 \twoheadleftarrow \rightarrowtail \leftarrowtail \rightsquigarrow \leftrightharpoons \vartriangleleft
-\vartriangleright \trianglelefteq \trianglerighteq \vDash \Vdash \nsupseteq""".split())
+\vartriangleright \trianglelefteq \trianglerighteq \vDash \Vdash \nsupseteq \xrightarrow \xleftarrow""".split())
 _BIN = frozenset(r"""+ - * \pm \mp \times \div \cdot \ast \star \circ \bullet \cap \cup \uplus \sqcap \sqcup
 \vee \wedge \lor \land \setminus \wr \diamond \oplus \ominus \otimes \oslash \odot \bigcirc \dagger
 \ddagger \amalg \triangleleft \triangleright \bigtriangleup \bigtriangledown \rhd \lhd \unlhd \unrhd
@@ -2631,6 +2673,10 @@ def _operator_basename(glyphname: "str | None") -> "str | None":
     """
     if not glyphname:
         return None
+    if glyphname.endswith((".disp", ".big")) or glyphname == "uni2210":
+        mn = _MNSYMBOL_OPS.get(glyphname)      # names no other font uses
+        if mn is not None:
+            return mn[2]
     return glyphname.split(".")[0] or None
 
 

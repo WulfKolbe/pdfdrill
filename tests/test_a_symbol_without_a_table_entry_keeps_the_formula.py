@@ -63,3 +63,68 @@ def test_the_indices_beside_it_stay_indices():
 def test_the_amssymb_operators_space_themselves():
     assert texmap.atom_class(r"\boxtimes") == "Bin"
     assert texmap.atom_class(r"\subsetneq") == "Rel"
+
+
+@pytest.mark.parametrize("name,tex,kind,display", [
+    ("integral", r"\int", "bigop", False),
+    ("summation.disp", r"\sum", "bigop", True),
+    ("uni2210", r"\coprod", "bigop", False),
+    ("uni2210.disp", r"\coprod", "bigop", True),
+    ("uni2210.small", r"\amalg", "atom", False),
+    ("uni2295.big.disp", r"\bigoplus", "bigop", True),
+])
+def test_mnsymbols_big_operators_are_operators(name, tex, kind, display):
+    """2002.06055 p88: the limits of a `uni2210.disp` were scripts of their neighbours"""
+    tok = texmap.project("math-symbol", name, 80, "DPXRAV+MnSymbol10")
+    assert (tok.latex, tok.kind) == (tex, kind)
+    assert texmap.takes_limits(tex, name) is display
+    if kind == "bigop":
+        assert texmap.may_take_limits(tex, name) is (name != "integral")
+
+
+def test_another_fonts_summation_is_not_mnsymbols():
+    assert texmap.project("math-symbol", "summation", 80, "ABCDEF+Other10").kind != "bigop"
+
+
+def test_an_integral_below_its_row_is_in_the_row():
+    """2002.06055 p321 `(\\int \\xi)(A`: MnSymbol sets the integral 0.21 em under its row;
+    it was a line of its own, and the row kept a gap"""
+    tok = texmap.project("math-symbol", "integral", 82, "DPXRAV+MnSymbol10")
+    op = _g("\u222b", 14.5, base=97.9, font="DPXRAV+MnSymbol10", family="math-symbol",
+            name="integral", w=4.6)
+    op.tex = tok
+    row = [_g("(", 10.0, font="VQMJDP+MnSymbol10", family="math-symbol", name="parenleft", w=4.0),
+           op, _g("x", 20.8), _g(")", 26.9, font="VQMJDP+MnSymbol10", family="math-symbol",
+                                 name="parenright", w=4.0)]
+    assert st.to_tex(row, []).replace(" ", "") == r"(\intx)"
+
+
+@pytest.mark.parametrize("name,tex", [
+    ("parenleft", "("), ("parenleft.alt1", r"\bigl("), ("parenright.alt2", r"\Bigr)"),
+    ("bracketleft.alt4", r"\Biggl["), ("braceright.alt1", r"\bigr\}"), ("slash.left.alt2", r"\Big/"),
+])
+def test_mnsymbols_alternates_are_sizes(name, tex):
+    assert texmap.project("math-symbol", name, 1, "VQMJDP+MnSymbol10").latex == tex
+
+
+def test_an_alternate_of_another_font_is_a_design():
+    assert texmap.project("math-symbol", "parenright.alt1", 1, "ABCDEF+Other10").latex == ")"
+
+
+class _Line:
+    def __init__(self, *glyphs):
+        self.glyphs = glyphs
+
+
+@pytest.mark.parametrize("font,name,text,want", [
+    ("X+MnSymbol10", "integral", r"\[ \int \xi \]", r"\[ {\textstyle\int} \xi \]"),
+    ("X+MnSymbol10", "integral", r"$\int \xi$", r"$\int \xi$"),                  # inline: text size already
+    ("X+MnSymbol10", "integral", r"\[ \int_{0}^{1} x \]", r"\[ \int_{0}^{1} x \]"),
+    ("X+MnSymbol10", "integral.disp", r"\[ \int \xi \]", r"\[ \int \xi \]"),
+    ("CMEX10", "integraldisplay", r"\[ \int \xi \]", r"\[ \int \xi \]"),
+])
+def test_a_small_integral_in_a_display_stays_small(font, name, text, want):
+    """2002.06055 p321: judged 0.0938 with the display integral, 0.0000 with this"""
+    g = _g("\u222b", 0.0, font=font, family="math-symbol", name=name)
+    g.tex = TexToken(r"\int", "bigop", None, "t")
+    assert dm._text_cut_integrals(_Line(g), text) == want

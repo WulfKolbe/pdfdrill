@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "91e9b9a851ca0412806b84828b91d61b84239e0e8e046339fccf1f2fb66230c6",
+"texmap_sha256": "37ee236ee141f1a0d54ab17b92b483ab43a239d0336c89cf2efb806fe3576994",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1389,6 +1389,16 @@ null
 "atom",
 "amssymb"
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "whitecircle": [
 "\\circ",
 "atom",
@@ -1695,6 +1705,16 @@ null
 "\\mathbb{u}",
 "atom",
 "bbold"
+],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
 ],
 "v": [
 "\\mathbb{v}",
@@ -2007,6 +2027,16 @@ null
 "\\mathds{u}",
 "atom",
 "dsfont"
+],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
 ],
 "v": [
 "\\mathds{v}",
@@ -3000,6 +3030,16 @@ null
 "atom",
 null
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "union": [
 "\\cup",
 "atom",
@@ -3245,6 +3285,16 @@ null
 "tildewidest": [
 "\\widetilde",
 "accent",
+null
+],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
 null
 ],
 "uniondisplay": [
@@ -3871,6 +3921,16 @@ null
 ],
 "u": [
 "u",
+"atom",
+null
+],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
 "atom",
 null
 ],
@@ -5026,6 +5086,16 @@ null
 "atom",
 null
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "union": [
 "\\cup",
 "atom",
@@ -6033,6 +6103,16 @@ null
 "atom",
 null
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "union": [
 "\\cup",
 "atom",
@@ -6520,6 +6600,16 @@ null
 "atom",
 null
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "uniondisplay": [
 "\\bigcup",
 "bigop",
@@ -6837,13 +6927,34 @@ null
 "atom",
 null
 ],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
 "zero": [
 "0",
 "atom",
 null
 ]
 },
-"unicode-math": {}
+"unicode-math": {
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+]
+}
 },
 "cid_tables": {
 "cm": {
