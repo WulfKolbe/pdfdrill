@@ -4004,10 +4004,52 @@ def _outside_figures(glyphs: list, inner: list) -> list:
                         if g.family in ("text", "text-cm")
                         and (g.text or "").strip())
     body = faces.most_common(1)[0][0] if faces else None
-    return [g for g in glyphs
+    kept = {id(g) for g in glyphs
             if _region_holding(g.rect, inner) is None
             or (body is not None and (g.fontname or "").split("+")[-1] == body)
-            or _figure_label_glyph(g)]
+            or _figure_label_glyph(g)}
+    if len(kept) < len(glyphs):
+        _keep_the_row_s_own(glyphs, kept)
+    return [g for g in glyphs if id(g) in kept]
+
+
+def _keep_the_row_s_own(glyphs: list, kept: set) -> None:
+    r"""Add to `kept` the signs that stand in a row of kept ones, close beside one of the same size and height.
+
+    A figure's lettering kept its letters and lost what stands between them: `[T]_B` of lib:24ebb7777b90 p263 came as
+    `T B`, lib:5eaca668d00e p12's `Clifford` without its `ff`, lib:6e29eb223a57 p8's `<|im_start|>` as `imstart`,
+    and `J = r \times p` of lib:912a9f170ecc p1 as `= \times`. A sign of a symbol font needs a kept one on both sides:
+    those fonts also draw (a row of dashes, an arrow's tip), and so does every font `is_drawing` names.
+    """
+    rows: dict = {}
+    for g in glyphs:
+        # (a sign without a character says nothing in a row: 2404.02905 p8's chart labels came as nine U+FFFD)
+        if (g.text or "").strip() and not _has_no_character(g.text) and not is_drawing(g.fontname):
+            rows.setdefault((round(g.baseline), round(g.size)), []).append(g)
+
+    def beside(a, b) -> bool:
+        return id(a) in kept and -0.3 * a.size <= b.rect[0] - a.rect[2] <= 0.5 * a.size
+
+    for row in rows.values():
+        if all(id(g) in kept for g in row) or not any(id(g) in kept for g in row):
+            continue
+        row.sort(key=lambda g: g.rect[0])
+        for n in range(1, len(row)):                                    # to the right, one after the other
+            g = row[n]
+            if id(g) not in kept and g.family in _LETTERING and beside(row[n - 1], g):
+                kept.add(id(g))
+        for n in range(len(row) - 2, -1, -1):                           # and to the left
+            g, b = row[n], row[n + 1]
+            if id(g) not in kept and g.family in _LETTERING and id(b) in kept \
+                    and -0.3 * g.size <= b.rect[0] - g.rect[2] <= 0.5 * g.size:
+                kept.add(id(g))
+        for x, g, b in zip(row, row[1:], row[2:]):
+            if id(g) not in kept and id(b) in kept and beside(x, g) and -0.3 * g.size <= b.rect[0] - g.rect[2] <= 0.5 * g.size:
+                kept.add(id(g))
+
+
+#: the families that set words and letters; the others also draw
+_LETTERING = frozenset(("text", "text-cm", "math-italic", "unicode-math"))
 
 
 def _stacked_twin(g, row) -> bool:
@@ -4081,9 +4123,18 @@ _DIAGRAM_EDGE_EM = 3.0
 _DIAGRAM_EM = 7.0
 
 
+def _among_curves(bar, strokes, size: float) -> bool:
+    """Does a drawn shape (no straight rule) stand within an em of this bar? Then the bar is the drawing's."""
+    m = size
+    return any(not _is_plain_rule(s) and s[0] < bar[2] + m and s[2] > bar[0] - m and s[1] < bar[3] + m and s[3] > bar[1] - m
+               for s in strokes)
+
+
 def _diagram_regions(glyphs: list["GlyphNode"],
-                     strokes: list[Rect] | None = None) -> list[Rect]:
+                     strokes: list[Rect] | None = None, fractions=()) -> list[Rect]:
     """Bounding rectangles of the diagrams on a page.
+
+    `fractions` are the bars of formulas: no line of a figure, and their row is no label of it.
 
     A diagram made with Xy-pic or LaTeX's picture environment contains NO path
     operators: the arrow shaft is a dash glyph stamped repeatedly along the
@@ -4100,7 +4151,7 @@ def _diagram_regions(glyphs: list["GlyphNode"],
     #   * REAL PATHS -- dvips emits `np ... a ... li ... st` (newpath, moveto,
     #     lineto, stroke) and `arc`, which pdfminer reports as LTLine/LTCurve.
     marks: list[Rect] = [g.rect for g in glyphs if is_drawing(g.fontname)]
-    marks += list(strokes or [])
+    marks += [s for s in strokes or [] if tuple(s) not in fractions]
     if not marks:
         return []
     size = _dominant_size(glyphs)
@@ -4294,7 +4345,8 @@ def _diagram_regions(glyphs: list["GlyphNode"],
             cx = 0.5 * (g.rect[0] + g.rect[2])
             cy = 0.5 * (g.rect[1] + g.rect[3])
             if box[0] - m <= cx <= box[2] + m and box[1] - m <= cy <= box[3] + m:
-                if _continues_outside(g):
+                if _continues_outside(g) or any(
+                        q[0] - 20 * size <= cx <= q[2] + 20 * size and abs(cy - q[1]) < m for q in fractions):
                     continue
                 x0, y0 = min(x0, g.rect[0]), min(y0, g.rect[1])
                 x1, y1 = max(x1, g.rect[2]), max(y1, g.rect[3])
@@ -7684,7 +7736,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # A diagram is a REGION, not a line of text. Its glyphs are removed
         # from the text flow so the arrow stamps stop scattering through the
         # prose; the rectangle is projected as a crop instead.
-        diagrams = _diagram_regions(upright_glyphs, strokes)
+        # A FRACTION BAR IS TEXT, NOT A LINE OF A FIGURE. lib:265db6b0a169 p110 prints notebook output as drawings, 25 pt
+        # under `(1 - x)^{m/2} \frac{d^m}{dx^m}`: the bar joined the drawing, the formula lay in the figure, and its
+        # minus, its slash and the bar itself were taken out as the figure's ink. A chart has bars between numbers too;
+        # those stand among its drawn shapes.
+        _bars = {tuple(r.rect) for r in rules if r.role == "fraction" and not _among_curves(r.rect, strokes, page_size)}
+        diagrams = _diagram_regions(upright_glyphs, strokes, _bars)
         if diagrams:
             def _rule_in_diagram(r: RuleNode) -> bool:
                 cx = 0.5 * (r.rect[0] + r.rect[2])
