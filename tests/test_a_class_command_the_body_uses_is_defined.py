@@ -123,9 +123,9 @@ def test_it_compiles():
     body = (L._DEFAULT_PREAMBLE + "\\begin{document}\n"
             "$H_i\\dvtx [q^-]\\rightarrow\\mathbb{R}$\n"
             "\\end{document}\n")
-    with tempfile.TemporaryDirectory(
-            dir=str(Path(__file__).resolve().parent.parent
-                    / "work" / "run-files")) as d:
+    runs = Path(__file__).resolve().parent.parent / "work" / "run-files"
+    runs.mkdir(parents=True, exist_ok=True)     # git-ignored: a fresh clone has none
+    with tempfile.TemporaryDirectory(dir=str(runs)) as d:
         tex = Path(d) / "dvtx.tex"
         tex.write_text(body, encoding="utf-8")
         subprocess.run(["xelatex", "-interaction=nonstopmode", tex.name],
