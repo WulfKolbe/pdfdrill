@@ -6901,6 +6901,61 @@ LAST_READ_ERROR: "tuple | None" = None
 LAST_READ_TRACEBACK: "str | None" = None
 
 
+def _beside_a_bar(bar, groups: list, size: float) -> list:
+    """The glyphs left and right of a rule, up to ten em away."""
+    return [g for row in groups for g in row if abs(g.baseline - bar.rect[1]) < size
+            and bar.rect[0] - 10 * size < g.rect[2] and g.rect[0] < bar.rect[2] + 10 * size]
+
+
+def _row_under_its_scripts(groups: list, dn: int) -> list:
+    """The row under a rule: when the nearest one is only the scripts of a row (the stars of a table's `0.48***`), that row."""
+    def top(row) -> float:
+        return max((g.size for g in row if (g.text or "").strip()), default=0.0)
+    own = groups[dn]
+    if not own:
+        return own
+    size, base = top(own), _dominant_baseline(own)
+    under = [row for row in groups if row and row is not own and top(row) > 1.1 * size
+             and 0 < base - _dominant_baseline(row) < 0.7 * top(row)]
+    return max(under, key=_dominant_baseline) if under else own
+
+
+def _between_table_rows(bar, up: list, dn: list, rules: list, others: list) -> bool:
+    r"""Is this rule drawn between two rows of a table, and no fraction bar?
+
+    lib:4035298a0439 p6 rules one cell (`1.03x` over `1.12x`, 18 pt wide) and the whole table: each looked like a
+    numerator over a denominator, and the two rows were read as one, letter by letter (`000...444889`). Over and under
+    a fraction bar stand its two parts alone. Here both rows go on beside the rule at the height they have at it, five
+    letters or more, or at least three of their cells begin at the same place. And nothing stands at the rule's own
+    height, where a formula has its `=` and its `+`: lib:6f8e6028000c p2's three `\frac{\epsilon}{3}` and sigma26-090
+    p28's three halves are as far apart as cells.
+    """
+    y = 0.5 * (bar.rect[1] + bar.rect[3])
+    if any(0.02 * g.size < y - g.baseline < 0.5 * g.size for g in up + dn + others if (g.text or "").strip()):
+        return False
+    bars = [q.rect for q in rules if q.role == "fraction" and abs(q.rect[1] - bar.rect[1]) < 2.0]
+
+    def beside(row) -> int:
+        at = [g for g in row if bar.rect[0] - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= bar.rect[2] + 1 and (g.text or "").strip()]
+        if not at:
+            return 0
+        big = max(g.size for g in at)
+        base = _dominant_baseline([g for g in at if g.size >= 0.95 * big])
+        return sum(1 for g in row if (g.text or "").strip() and g.size >= 0.95 * big and abs(g.baseline - base) <= 0.05 * big
+                   and not any(q[0] - 2 <= 0.5 * (g.rect[0] + g.rect[2]) <= q[2] + 2 for q in bars))
+
+    def cells(row) -> list:
+        gs = sorted((g for g in row if (g.text or "").strip() and not any(
+            q[2] - q[0] < 0.2 * (max(h.rect[2] for h in row) - min(h.rect[0] for h in row)) and q[0] - 2 <= 0.5 * (g.rect[0] + g.rect[2]) <= q[2] + 2
+            for q in bars)), key=lambda g: g.rect[0])
+        return [b.rect[0] for a, b in zip(gs, gs[1:]) if b.rect[0] - a.rect[2] > 1.2 * b.size] + [g.rect[0] for g in gs[:1]]
+    if beside(up) >= 5 and beside(dn) >= 5:
+        return True
+    below = cells(dn)
+    return sum(any(abs(x - y) <= 0.5 for y in below) for x in cells(up)) >= 3
+
+
+
 def _move_glyphs(groups: list, moves: list) -> None:
     r"""Carry out `(glyph, from, to)` moves between rows, in place: all out first, then in.
 
@@ -7822,6 +7877,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             #: prose line and two footnotes into one maths line (82 of the
             #: page's 188 glyph findings).
             if _is_footnote_rule(r, groups[up], groups[dn]):
+                continue
+            if _between_table_rows(r, groups[up], _row_under_its_scripts(groups, dn), rules, _beside_a_bar(r, groups, span_pt)):
+                r.role = "separator"
                 continue
             #: A ROW THAT ALREADY STRADDLES THE BAR IS A FINISHED FRACTION.
             #: Merging it joins two complete text rows -- lib:c57ac038ae5f
