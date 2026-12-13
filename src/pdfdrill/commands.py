@@ -691,14 +691,19 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # flag is what tells the two apart. `glyphscan_lines` stays 0: it counts a
     # reading with words, and `drill --hybrid` still runs its lane for them.
     hand = sum(1 for p in doc.get("pages") or []
-               for l in (p.get("lines") or []) if l.get("is_handwritten") is True)
+               for l in (p.get("lines") or [])
+               if l.get("is_handwritten") is True or (l.get("text_unverified") or "").strip())
+    if hand:
+        print(f"glyphscan: {pdf.name}: {hand} of {n_lines} lines have no text, only text_unverified (gd3: handwriting)",
+              file=sys.stderr)
     if hand and not with_text and _has_words_of_another_reader(target):
         sc.set_evidence("glyphscan_lines", 0)
         sc.save()
-        return "\n".join(out + [
+        # nothing of gd3's was written, so a caller must not take the file for gd3's reading: exit 1
+        return Report("\n".join(out + [
             f"glyphscan: {pdf.name} is handwritten ({hand} of {n_lines} line "
             f"boxes marked, none with text), and the reading with text that "
-            f"was already there is kept: {target.name} is unchanged."])
+            f"was already there is kept: {target.name} is unchanged."]), 1)
     if n_lines and not with_text and not hand:
         sc.set_evidence("glyphscan_lines", 0)
         sc.set_evidence("glyphscan_dictionary", bool(refs))

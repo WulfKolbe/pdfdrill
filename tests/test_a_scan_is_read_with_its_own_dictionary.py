@@ -224,7 +224,7 @@ def _hand_scan(monkeypatch, tmp_path, text=""):
     return pdf, Path(C._gr_lines_target(pdf))
 
 
-def test_a_handwritten_page_is_written_with_its_marked_boxes(monkeypatch, tmp_path):
+def test_a_handwritten_page_is_written_with_its_marked_boxes(monkeypatch, tmp_path, capsys):
     """Board lib:165201c48ce8 p21: 89 boxes, 79 marked is_handwritten with
     empty text, were taken for "nothing read": no file, exit 0."""
     pdf, target = _hand_scan(monkeypatch, tmp_path)
@@ -233,6 +233,8 @@ def test_a_handwritten_page_is_written_with_its_marked_boxes(monkeypatch, tmp_pa
     assert [l["is_handwritten"] for l in lines] == [False, True, True]
     assert lines[1]["text"] == "" and lines[1]["text_unverified"] == "ui -n ka"
     assert "HANDWRITING: 2 lines" in out and getattr(out, "exit_code", 0) == 0
+    err = capsys.readouterr().err
+    assert err.count("glyphscan:") == 1 and "2 of 3 lines have no text, only text_unverified" in err
     # ...and `drill --hybrid` still looks for a reader of its words
     assert C.Sidecar(pdf).get_evidence("glyphscan_lines") == 0
 
@@ -242,7 +244,7 @@ def test_a_handwritten_page_does_not_replace_a_reading_with_words(monkeypatch, t
     before = '{"pages": [{"page": 1, "lines": [{"text": "a reading"}]}]}'
     target.write_text(before)
     out = C.cmd_glyphscan(pdf, no_dict=True)
-    assert target.read_text() == before and "is kept" in out
+    assert target.read_text() == before and "is kept" in out and out.exit_code == 1      # nothing was written
     # gd3's own earlier reading of it was those same letters: replaced
     target.write_text('{"gd3": {}, "pages": [{"page": 1, "lines": [{"text": "ui -n ka"}]}]}')
     C.cmd_glyphscan(pdf, no_dict=True)
