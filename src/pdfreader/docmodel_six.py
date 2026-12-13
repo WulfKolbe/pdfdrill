@@ -9418,13 +9418,14 @@ def _row_space(up: list | None, down: list | None) -> float:
     `aligned` opens its rows up by \\jot (3 pt), and a row is at least a
     strut tall (0.7 and 0.3 of the \\baselineskip): its rows stand
     max(baselineskip, depth above + height below + \\lineskip) + \\jot apart,
-    the depth and height here the page's own ink. Rows further apart are not
-    one `aligned` (`join_aligned_rows`): lib:b5bb54d3f554 p163's four moments
+    the depth and height here the page's own ink. Only a display the judge sets
+    at TeX's pitch asks this (`join_aligned_rows`). Before inkdrill 88d0722
+    that was every one: lib:b5bb54d3f554 p163's four moments
     `M_1 = ..` to `M_4 = ..` stand 18.3 pt apart, the page judge's `aligned`
     set them 15.1 pt apart, and from the second row on every fraction bar was
     both missing and invented (residual 0.0065 to 0.0218). A `\\[d]` cannot
     mend it: the pitch `aligned` gives depends on the fonts it is set in.
-    Rows closer than `aligned` sets them are not one either: lib:a9647f8e368f
+    Rows closer than `aligned` sets them were no better: lib:a9647f8e368f
     p267's four `= \\tfrac..` rows stand 15.5 pt apart, 3 pt closer than
     `aligned` at 10 pt (residual 0.0066 to 0.0148 joined).
     """
@@ -9454,9 +9455,12 @@ def join_aligned_rows(data: dict) -> dict:
     between them is at most the smaller row height, their x-ranges overlap,
     and the second row's first relation sign stands under the first row's,
     within 0.06 of the row height -- or the second row has none and begins at
-    or right of it (a continuation `+ ...`), and the page sets them no further
-    apart than `aligned` would (`_row_space`). Two centred displays under each
-    other have their signs apart. The record becomes
+    or right of it (a continuation `+ ...`). Two centred displays under each
+    other have their signs apart. How far apart the page sets the rows does not
+    matter: the judge sets a plain `aligned` at the page's own row pitch
+    (inkdrill 88d0722, `page_geometry`). A display with a `\substack` it sets at
+    TeX's pitch, so there the rows must stand as `aligned` would set them
+    (`_row_space`). The record becomes
     `\begin{aligned} .. & .. \\ & .. \end{aligned}`, `&` at each row's first
     relation; glyphdrill4 r9d writes scan displays the same way. Where a
     continuation row stands under what follows the first row's sign, not under
@@ -9554,9 +9558,10 @@ def join_aligned_rows(data: dict) -> dict:
                 tol = 0.06 * lim
                 if (abs(rb[0] - xa) > tol) if rb is not None else (bx0 < xa - tol):
                     break
-                sp = _row_space(recs[group[-1]].get("_row"), recs[b].get("_row"))
-                if sp >= 1.0 or sp <= -1.5:
-                    break           # the page sets them further apart, or closer, than `aligned` does
+                if any("\\substack" in recs[n]["text"] for n in (*group, b)):
+                    sp = _row_space(recs[group[-1]].get("_row"), recs[b].get("_row"))
+                    if sp >= 1.0 or sp <= -1.5:
+                        break       # the judge sets this one at TeX's pitch, and the page does not
                 if rb is None and bx0 >= xr - tol:
                     after = True    # `+ ...` under what follows the sign: `A = & -..`, `& +..`
                 group.append(b)

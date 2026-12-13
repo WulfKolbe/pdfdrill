@@ -97,14 +97,23 @@ def test_a_continuation_under_what_follows_the_sign_aligns_behind_it():
     assert out[0]["text"] == "\\[\n\\begin{aligned}A = & -x \\\\ &+ y\\end{aligned}\n\\]"
 
 
-def test_rows_further_apart_than_aligned_sets_them_stay_apart():
-    """lib:b5bb54d3f554 p163: `M_1 = ..` to `M_4 = ..` 18.3 pt apart at 9 pt, ink 8.5 up and 4 down."""
-    rows = [_rec(n, "\\[\nM_%d = a\n\\]" % n, 400, 100 + 64 * n, 300, 44, 480.0,
-                 row=[404.3 - 18.3 * n, 9.0, 412.8 - 18.3 * n, 400.3 - 18.3 * n]) for n in range(4)]
-    assert len(_join(*rows)) == 4
-    tight = [_rec(n, "\\[\nM_%d = a\n\\]" % n, 400, 100 + 64 * n, 300, 44, 480.0,
-                  row=[404.3 - 16.5 * n, 9.0, 412.8 - 16.5 * n, 400.3 - 16.5 * n]) for n in range(4)]
-    assert len(_join(*tight)) == 1
+def _moments(pitch, body="a"):
+    """lib:b5bb54d3f554 p163: `M_1 = ..` to `M_4 = ..` at 9 pt, ink 8.5 up and 4 down, 18.3 pt apart there."""
+    return [_rec(n, "\\[\nM_%d = %s\n\\]" % (n, body), 400, 100 + 64 * n, 300, 44, 480.0,
+                 row=[404.3 - pitch * n, 9.0, 412.8 - pitch * n, 400.3 - pitch * n]) for n in range(4)]
+
+
+@pytest.mark.parametrize("pitch", [12.0, 16.5, 18.3])
+def test_rows_join_at_whatever_pitch_the_page_sets_them(pitch):
+    """The judge sets a plain `aligned` at the page's row pitch (inkdrill 88d0722)."""
+    assert len(_join(*_moments(pitch))) == 1
+
+
+def test_rows_with_a_substack_join_only_at_the_pitch_of_aligned():
+    """Such a display the judge sets at TeX's pitch (`display_rows`)."""
+    body = "\\sum_{\\substack{i}} a"
+    assert len(_join(*_moments(18.3, body))) == 4
+    assert len(_join(*_moments(16.5, body))) == 1
 
 
 def test_a_sums_limits_take_the_room_tex_gives_them():
