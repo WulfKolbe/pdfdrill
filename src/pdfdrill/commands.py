@@ -3043,6 +3043,11 @@ def cmd_doctor() -> str:
                                   "(PDF metadata, no pixel touch)")]:
         ok = importlib.util.find_spec(mod) is not None
         lines.append(f"  [{'OK ' if ok else 'MISSING'}] {mod:<10} — {note}")
+        if mod == "pdfminer" and ok:
+            from pdfreader import build_identity
+            if build_identity.missing("glyph_identity"):
+                lines.append("  [MISSING] pdfminer's glyph names — this is the stock build: FORMULAS ARE NOT READ. Run "
+                             "`bash vendor/install-pdfminer-fork.sh --here` in a clone of pdfdrill (bootstrap.sh does)")
     # libpostal: a find_spec on `postal` isn't enough (the C-extension needs
     # libpostal.so loadable), so actually attempt the load via the preloader.
     try:

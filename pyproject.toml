@@ -148,18 +148,17 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-# `streamreader*` is here because `pdf2mmd2` above is a console script: a
-# non-editable install would ship the script and not the package it calls.
-# The editable install hid that -- its path hook exposes the whole of `src/`,
-# so `import streamreader` worked while a built wheel would not have carried it.
-include = ["pdfdrill*", "docmodel*", "docops*", "features*", "semantic*", "vocabnet*",
-           "streamreader*"]
+# EVERY package under src/ is in the wheel: a command imports `pdfreader` (the reader of every born-digital page),
+# `mathgold`, `mathlayer` and `passes` as it imports `docmodel`. The four were missing, and the editable install hid
+# it, because its path hook exposes the whole of `src/`. `tests/test_the_wheel_holds_every_module.py` builds the wheel
+# and fails when a module is missing.
+include = ["pdfdrill*", "docmodel*", "docops*", "features*", "semantic*", "vocabnet*", "streamreader*",
+           "pdfreader*", "mathgold*", "mathlayer*", "passes*"]
+# measuring scripts and notes, run from a checkout only
+exclude = ["pdfreader.out*"]
 
 [tool.setuptools]
-# The reader's entry point is a single module, not a package, so `find` above
-# cannot see it. (`pdfreader`, `mathlayer`, `mathgold` and `passes` are also
-# absent from `include` and are NOT addressed here: they predate this task and
-# removing them from a wheel is a separate measurement.)
+# The reader's entry point is a single module, not a package, so `find` above cannot see it.
 py-modules = ["streamreader_entry"]
 
 [tool.setuptools.package-data]
@@ -201,3 +200,8 @@ docops = [
     "conserve_baseline.json",   # the `conserve --gate` ratchet
     "nlp_config.json",
 ]
+pdfreader = [
+    "data/texmap.json", "data/texmap.json.sha256",      # the glyph-to-LaTeX table and its checksum
+    "lstlangs.json",                                    # the listings languages
+]
+streamreader = ["ported/texroles.lua"]

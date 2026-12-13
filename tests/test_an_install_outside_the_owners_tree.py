@@ -283,8 +283,8 @@ SELF_LOCATING = ("PDFDRILL_SRC must stay an explicit override, but its default "
 
 def test_the_out_scripts_fall_back_to_their_own_checkout():
     """`src/pdfreader/out/{canon,eqtable_716}.py` each insert a pdfdrill `src`
-    on `sys.path`. They are NOT packaged (`packages.find` does not include
-    `pdfreader*`), so they always run from a checkout — and the checkout they
+    on `sys.path`. They are NOT packaged (`packages.find` excludes
+    `pdfreader.out*`), so they always run from a checkout — and the checkout they
     must use is the one they are in."""
     for name in ("canon.py", "eqtable_716.py"):
         p = SRC / "pdfreader" / "out" / name
@@ -366,7 +366,8 @@ def test_nothing_in_src_is_syntactically_broken_by_the_rewrite():
 # ---------------------------------------------------------------------------
 
 #: The packages `[tool.setuptools.packages.find]` includes.
-PACKAGES = ("pdfdrill", "docmodel", "docops", "features", "semantic", "vocabnet")
+PACKAGES = ("pdfdrill", "docmodel", "docops", "features", "semantic", "vocabnet", "streamreader", "pdfreader",
+            "mathgold", "mathlayer", "passes")
 
 _BESIDE_ME = re.compile(
     r'Path\(__file__\)\.with_name\(\s*["\']([^"\']+)["\']'
