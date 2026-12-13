@@ -270,7 +270,7 @@ def test_a_folder_holding_a_reading_but_no_pdf_says_which(tmp_path, monkeypatch)
     assert "1306.1660.pdf" in said            # names what to put there
 
 
-def test_a_plan_is_computed_against_the_document_not_the_token(tmp_path):
+def test_a_plan_is_computed_against_the_document_not_the_token(tmp_path, monkeypatch):
     """896 — `--ensure` planned against the raw argument. drillui adds
     `--ensure` to every command and names documents by folder or bare name, so
     this was every drillui invocation."""
@@ -286,6 +286,8 @@ def test_a_plan_is_computed_against_the_document_not_the_token(tmp_path):
     # an unresolvable token plans as it used to, rather than raising
     assert cli.plan_target("nothing-here-at-all") == Path("nothing-here-at-all")
     # a URL / bare arXiv id is NEVER acquired to compute a plan
+    # (an empty library: on a machine whose own library holds the paper, the URL rightly answers its file)
+    monkeypatch.setattr("pdfdrill.config.library_root", lambda: tmp_path / "library")
     assert cli.plan_target("https://arxiv.org/abs/2508.19773") == \
         Path("https://arxiv.org/abs/2508.19773")
 
