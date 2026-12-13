@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "37ee236ee141f1a0d54ab17b92b483ab43a239d0336c89cf2efb806fe3576994",
+"texmap_sha256": "2a97e67079bfe9316afb7a9c004b3a1ec4aaea82eeabdfbec4acf0d22fbffabb",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1149,6 +1149,11 @@
 "atom",
 "amssymb"
 ],
+"check": [
+"\\checkmark",
+"atom",
+"amssymb"
+],
 "circleasterisk": [
 "\\circledast",
 "atom",
@@ -1274,6 +1279,11 @@ null
 "atom",
 "amssymb"
 ],
+"nelement": [
+"\\notin",
+"atom",
+"amssymb"
+],
 "notbar": [
 "\\nmid",
 "atom",
@@ -1301,6 +1311,26 @@ null
 ],
 "ratio": [
 ":",
+"atom",
+"amssymb"
+],
+"rightanglene": [
+"\\urcorner",
+"atom",
+"amssymb"
+],
+"rightanglenw": [
+"\\ulcorner",
+"atom",
+"amssymb"
+],
+"rightanglese": [
+"\\lrcorner",
+"atom",
+"amssymb"
+],
+"rightanglesw": [
+"\\llcorner",
 "atom",
 "amssymb"
 ],
@@ -3010,8 +3040,13 @@ null
 "atom",
 null
 ],
-"turnstileright": [
+"turnstileleft": [
 "\\vdash",
+"atom",
+null
+],
+"turnstileright": [
+"\\dashv",
 "atom",
 null
 ],
@@ -3515,6 +3550,11 @@ null
 null
 ],
 "Upsilon": [
+"\\Upsilon",
+"atom",
+null
+],
+"Upsilon1": [
 "\\Upsilon",
 "atom",
 null
@@ -4376,6 +4416,11 @@ null
 "atom",
 null
 ],
+"check": [
+"\\checkmark",
+"atom",
+null
+],
 "circleasterisk": [
 "\\circledast",
 "atom",
@@ -4751,6 +4796,11 @@ null
 "atom",
 null
 ],
+"nelement": [
+"\\notin",
+"atom",
+null
+],
 "nequal": [
 "\\neq",
 "atom",
@@ -5071,8 +5121,13 @@ null
 "atom",
 null
 ],
-"turnstileright": [
+"turnstileleft": [
 "\\vdash",
+"atom",
+null
+],
+"turnstileright": [
+"\\dashv",
 "atom",
 null
 ],
@@ -6083,8 +6138,13 @@ null
 "atom",
 null
 ],
-"turnstileright": [
+"turnstileleft": [
 "\\vdash",
+"atom",
+null
+],
+"turnstileright": [
+"\\dashv",
 "atom",
 null
 ],
@@ -8049,6 +8109,11 @@ null
 ]
 ],
 [
+"LibertineMathB?RM",
+"unicode-math",
+[]
+],
+[
 "(?:HF|CM)BRMI\\d*",
 "math-italic",
 []
@@ -8380,6 +8445,20 @@ null
 "lucidanewmath-extension",
 "stixmathextensions-regular",
 "tmmathex-0-1000-"
+]
+],
+[
+"PazoMathBlackboardBold",
+"ams-symbol",
+[
+"pazomathblackboardbold"
+]
+],
+[
+"PazoMath",
+"math-italic",
+[
+"pazomath"
 ]
 ],
 [
@@ -21593,20 +21672,20 @@ null
 "palmsprings-bold": "text",
 "palmsprings-normal": "text",
 "palmsprings-normalitalic": "text",
-"pazomath": "text",
-"pazomath-bold": "text",
-"pazomath-bolditalic": "text",
-"pazomath-bolditalic~b5c": "text",
+"pazomath": "math-italic",
+"pazomath-bold": "math-italic",
+"pazomath-bolditalic": "math-italic",
+"pazomath-bolditalic~b5c": "math-italic",
 "pazomath-italic": "math-italic",
 "pazomath-italic~": "math-italic",
 "pazomath-italic~12a": "math-italic",
 "pazomath-italic~cd": "math-italic",
-"pazomathblackboardbold": "text",
-"pazomathblackboardbold~6c": "text",
-"pazomath~": "text",
-"pazomath~12ea": "text",
-"pazomath~5e": "text",
-"pazomath~6cc": "text",
+"pazomathblackboardbold": "ams-symbol",
+"pazomathblackboardbold~6c": "ams-symbol",
+"pazomath~": "math-italic",
+"pazomath~12ea": "math-italic",
+"pazomath~5e": "math-italic",
+"pazomath~6cc": "math-italic",
 "pbbwfkrqcdmpfnppdmtimes-italic": "text",
 "pbgvmygnvbpvthesansmonoconnormal": "text",
 "pbhhfqxpfqntmtyvpvwphkvnbxnkldcmmib": "math-italic",

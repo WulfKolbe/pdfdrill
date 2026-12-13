@@ -42,6 +42,8 @@ _CM_SUBSET = re.compile(r"^[A-Z]{6}\+")
 _CM_BASE = re.compile(r"\d+$")
 from typing import NamedTuple
 
+from .texsymbols import SYMBOLS
+
 
 # TeX/Type1 maths font families. The family says which ALPHABET a glyph name
 # is to be read in: `a` in CMMI is a maths variable, `a` in CMR is a letter.
@@ -54,6 +56,8 @@ FAMILY_RULES = [
     (re.compile(r"(?:LatinModern|LMRoman|STIXTwo|STIX|XITS|Cambria|TeXGyre\w*|DejaVu|Asana|Fira|"
                 r"Libertinus|Garamond|NewCM|NewComputerModern|Lucida\w*|Erewhon|KpMath|"
                 r"Concrete|Euler)-?Math", re.I), "unicode-math"),
+    # newtxmath's upright letters for Libertine: 2505.21946 p8's `\\Delta` and bold `\\Psi` were text inside formulas
+    (re.compile(r"LibertineMathB?RM"), "unicode-math"),
     # CM BRIGHT's maths fonts have CMMI's and CMSY's layouts (hfbright's
     # HFBRMI / HFBRSY, cmbright's CMBRMI / CMBRSY): held-out lib:4fe66a01e509
     # p335's HFBRMI letters read as TEXT, upright (inkdrill's ranking, style)
@@ -149,6 +153,10 @@ FAMILY_RULES = [
     (re.compile(r"[\w-]*Math[-_ ]?(Italic|MI|Letters?)[\w-]*", re.I), "math-italic"),
     (re.compile(r"[\w-]*Math[-_ ]?(Symbols?|SY)[\w-]*", re.I), "math-symbol"),
     (re.compile(r"[\w-]*Math[-_ ]?(Extension|EX)[\w-]*", re.I), "math-extension"),
+    # MATHPAZO's own fonts beside its italic: the blackboard capitals, and the upright Greek capitals (with the infinity).
+    # As `text`, 2002.06055's `\\Gamma` and 2004.05631's `\\mathbb{N}` sat in prose spans and broke their formulas there.
+    (re.compile(r"PazoMathBlackboardBold", re.I), "ams-symbol"),
+    (re.compile(r"PazoMath", re.I), "math-italic"),
     # DOUBLESTROKE (`dsfont`): a whole font whose every glyph is
     # blackboard-bold, digits included. Unknown here it fell through to
     # "text", so `dsrom12`'s `one` -- which is the IDENTITY MATRIX, the
@@ -432,8 +440,9 @@ _SMALLCAPS_NAME = re.compile(r"smallcap|small-cap|\bsc\d*$|-sc\b|csc\d*\b",
 #: `LinLibertineI`/`B`; the SUFFIX carries the face, so the family name alone
 #: must not match. `sfbx`/`sfti` are the sans members of the family whose
 #: `cmbx`/`cmti` members `_BOLD_NAME`/`_ITALIC_NAME` already knew.
-_LIBERTINE_ITALIC = re.compile(r"linlibertinet?b?i\d*$", re.I)
-_LIBERTINE_BOLD = re.compile(r"linlibertinet?bi?\d*$", re.I)
+#: `TZ`/`TZI` is the semibold: newtxmath sets `\mathbf` with it, and so every ACM paper (1705.09391 p4, 1901.06950 p4)
+_LIBERTINE_ITALIC = re.compile(r"linlibertinet?[bz]?i\d*$", re.I)
+_LIBERTINE_BOLD = re.compile(r"linlibertinet?[bz]i?\d*$", re.I)
 _CM_SANS_ITALIC = re.compile(r"sf(ti|sl)\d*", re.I)
 #: cm-super's bold: SFBX, SFBI/SFBO (bold italic/slanted), SFRB, SFSX (sans);
 #: the stem ends there, so CM Bright's regular SFBMR/SFBMO is not bold;
@@ -773,7 +782,7 @@ _MATH_SYMBOL = {
     "arrowdblboth": r"\Leftrightarrow",
     "arrownortheast": r"\nearrow", "arrownorthwest": r"\nwarrow",
     "arrowsoutheast": r"\searrow", "arrowsouthwest": r"\swarrow",
-    "turnstileright": r"\vdash",
+    "turnstileleft": r"\vdash", "turnstileright": r"\dashv",      # cmsy10 codes 0x60, 0x61
     "Ifractur": r"\Im", "Rfractur": r"\Re",
     "angbracketleft": r"\langle", "angbracketright": r"\rangle",
     # 828 — the SAME GLYPH under Adobe's name. Computer Modern calls it
@@ -877,7 +886,7 @@ _AMS = {
     # from a 476-page paper where it failed 3239 times.
     "minute": r"\prime", "second": r"\prime\prime",
     "blackcircle": r"\bullet", "ratio": ":", "whitecircle": r"\circ",
-    "notequal": r"\neq", "notelement": r"\notin",
+    "notequal": r"\neq", "notelement": r"\notin", "nelement": r"\notin",      # txfonts.sty: symbolsC 60
     "harpoonupright": r"\upharpoonright", "harpoonupleft": r"\upharpoonleft",
     "harpoondownright": r"\downharpoonright",
     "harpoondownleft": r"\downharpoonleft",
@@ -918,6 +927,7 @@ _AMS = {
     # state 145): the corner quotes of `\ulcorner(true, true)\urcorner`, the
     # `:=` of `x \wedge y := \wedge(x, y)`, a slashed empty set, an equals
     "rightanglenw": r"\ulcorner", "rightanglene": r"\urcorner",
+    "check": r"\checkmark",                                      # amsfonts.sty: AMSa "58
     "rightanglesw": r"\llcorner", "rightanglese": r"\lrcorner",
     "colonequal": ":=", "emptysetAlt2": r"\varnothing", "equalx": "=",
     # ...and txsya 26, the tailed arrow of a monomorphism `m : X \rightarrowtail Y`
@@ -944,11 +954,8 @@ _AMS = {
 # so it is a standalone binary relation (very likely "does not divide"). Which
 # relation exactly is not verified against the font's encoding, so it abstains.
 _AMS_UNVERIFIED = {"anticlockwise", "epsiloninv", "triangleinv",
-                   "upslope", "downslope",
-                   # MSAM corner marks: used for angle marks and end-of-proof
-                   # boxes; which command they are is not verified.
-                   "rightanglese", "rightanglesw", "rightanglene",
-                   "rightanglenw"}
+                   "upslope", "downslope"}
+# (MSAM's corners are amsfonts.sty's \ulcorner "70, \urcorner "71, \llcorner "78, \lrcorner "79: arxiv.1102.1889 p37)
 
 # --- math-extension (CMEX / BLEX) -----------------------------------------
 # The large operators of cmex10 ("largesymbols"). Each exists in two sizes and
@@ -1531,6 +1538,9 @@ def project(family: str, glyphname: str | None,
     r"""`_project`, with a CM maths italic's capital Greek as `\varGamma`:
     board lib:1a36bfe66b9c p154 sets an italic `Γ` from CMMI10 and our
     `\Gamma` set it upright, its page's last two glyph findings."""
+    if family == "math-italic" and glyphname and glyphname[-1] == "1" and "\\" + glyphname[:-1] in _VAR_UPPER:
+        # MathTime's upright capitals: lib:d01eda628d3e p110's `Gamma1` is printed `\Gamma_{ij}`, not slanted
+        return _project(family, glyphname[:-1], cid, fontname)
     tok = _project(family, glyphname, cid, fontname)
     if (tok.latex in _VAR_UPPER and fontname and family == "math-italic"
             and _CM_MATH_ITALIC.match(fontname)):
@@ -1662,11 +1672,65 @@ def _project(family: str, glyphname: str | None,
     # vanished (glyphdrill4-72, coordinator). Those names exist in no text
     # font: a delimiter or big operator the extension table knows is that
     # glyph, whatever the font is called.
+    # its sum and product stand in the letters' font too (2004.05631 p44)
+    if tok.latex is None and glyphname in ("summation", "product") and "PazoMath" in (fontname or ""):
+        return TexToken({"summation": r"\sum", "product": r"\prod"}[glyphname], "bigop", None, "corpus")
+    if tok.latex is None and glyphname in ("infinity", "proportional", "emptyset") and "PazoMath" in (fontname or ""):
+        return _project_name("math-symbol", glyphname, cid, fontname)
+    # MnSymbol keeps its bracket pieces beside its signs, in a font that is no extension font (2002.06055 p62's cases)
+    if tok.latex is None and tok.kind == "unknown" and family == "math-symbol" and glyphname and re.fullmatch(
+            r"(?:paren|bracket|brace)(?:left|right)(?:tp|ex|mid|bt)|braceex", glyphname):
+        return _project_name("math-extension", glyphname, cid, fontname)
+    sign = _declared_sign(glyphname, fontname)
+    if sign is not None and (tok.latex is None and tok.kind == "unknown" or glyphname == "diamond"):
+        return sign
     if tok.latex is None and family == "text" and glyphname:
         ext = _project_name("math-extension", glyphname, cid, fontname)
         if ext.latex is not None and ext.kind in ("delimiter", "bigop"):
             return ext
     return tok
+
+
+#: the fonts with the layout of msam, msbm, cmsy and cmmi (newtx' and newpx' own names: `txsya`, `txsys`, `txsyc`)
+_SIGN_FONTS = (("AMSa", re.compile(r"^(?:MSAM\d*|[tp]xsya\w*)$")), ("AMSb", re.compile(r"^(?:MSBM\d*|[tp]xsyb\w*)$")),
+               ("symbolsC", re.compile(r"^[tp]xb?syc\w*$")),
+               ("symbols", re.compile(r"^(?:CMB?SY\d*|LMMathSymbols\d*-\w+|[tp]xb?sy(?:s|m|n|b?X)?\d*)$")),
+               ("letters", re.compile(r"^(?:CMMIB?\d*|LMMathItalic\d*-\w+)$")))
+#: newtx' letters font `txmiaX` holds these beside its letters, its symbols font `txsys` accents under their own names
+_NEWTX_LETTERS = re.compile(r"^(?:[tp]x|ntx|npx|zpl)\w*mia\w*$")
+_NEWTX_SIGNS = {"equal": "=", "plus": "+", "colon": ":", "semicolon": ";", "question": "?",
+                "braceleft": r"\{", "braceright": r"\}"}
+_NEWTX_ACCENTS = {"vec": r"\vec", "ddotacc": r"\ddot", "dddotacc": r"\dddot", "caron": r"\check", "breve": r"\breve",
+                  "tilde": r"\tilde", "dotaccent": r"\dot", "macron": r"\bar", "ring": r"\mathring",
+                  "circumflex": r"\hat", "grave": r"\grave", "acute": r"\acute"}
+
+
+def _declared_sign(glyphname: str | None, fontname: str | None) -> TexToken | None:
+    r"""The command LaTeX's own packages declare for this glyph of a symbol font (`texsymbols`, written from the
+    fonts' AFM files and `\DeclareMathSymbol`). One sign without an answer costs the whole formula its layout: the
+    `=` of newtx' `txmiaX` did in 15 of 125 papers, `\rtimes`, `\boxtimes`, `\neg` in others."""
+    if not glyphname or not fontname:
+        return None
+    if glyphname == "midhorizellipsis":       # MathType's MT-Extra: the dots of lib:2ffb2566c9f4 p78's three series
+        return TexToken(r"\cdots", "atom", None, "corpus")
+    font = fontname.split("+")[-1]
+    if _NEWTX_LETTERS.match(font):
+        if glyphname in _NEWTX_SIGNS:
+            return TexToken(_NEWTX_SIGNS[glyphname], "atom", None, "corpus")
+        if glyphname in _NEWTX_ACCENTS:
+            return TexToken(_NEWTX_ACCENTS[glyphname], "accent", None, "corpus")
+    for cls, pat in _SIGN_FONTS:
+        if pat.match(font):
+            if cls == "symbols" and "xs" in font and glyphname in _NEWTX_ACCENTS:
+                return TexToken(_NEWTX_ACCENTS[glyphname], "accent", None, "corpus")
+            cmd = SYMBOLS[cls].get(glyphname)
+            if cmd is None and font.startswith("txsys"):        # newtx puts signs of its own behind the 128 of cmsy
+                cmd = SYMBOLS["newtx"].get(glyphname)
+            return TexToken(cmd, "atom", "amssymb" if cls[:3] == "AMS" else None, "corpus") if cmd else None
+    return None
+
+
+_CM_BOLD_SYMBOLS = re.compile(r"(?:^|\+)(?:CMBSY\d*|LMMathSymbols\d*-Bold)")
 
 
 def _project_name(family: str, glyphname: str | None,
@@ -1686,7 +1750,8 @@ def _project_name(family: str, glyphname: str | None,
             # A UNICODE MATHS FONT'S BIG OPERATOR IS A BIG OPERATOR: held-out
             # Chats-5 p6's LatinModernMath sums came as atoms, and their
             # limits never stacked (`\sum n\infty=1`)
-            if family == "unicode-math" and _u in _UNICODE_BIGOPS:
+            # ...and newtx' integral, `uni222B.dsp` of txexs: an atom, it was a line of its own over 1901.06950's displays
+            if family in ("unicode-math", "math-extension") and _u in _UNICODE_BIGOPS:
                 return TexToken(_u, "bigop", None, "unicode")
             return TexToken(_u, "atom", None, "unicode")
     if not glyphname:
@@ -1704,7 +1769,11 @@ def _project_name(family: str, glyphname: str | None,
         tok = _math_italic(glyphname)
         return _bold_math_italic(tok, fontname) or tok
     if family == "math-symbol":
-        return _math_symbol(glyphname)
+        tok = _math_symbol(glyphname)
+        # the bold cut's script letters: 1310.4843 p4's tensor `\bm{\mathcal{X}}`, 1503.00301 p12's `\bm{\mathcal{T}}`
+        if tok.latex and tok.latex.startswith(r"\mathcal{") and _CM_BOLD_SYMBOLS.search(fontname or ""):
+            return tok._replace(latex=rf"\boldsymbol{{{tok.latex}}}")
+        return tok
     if family == "math-extension":
         return _math_extension(glyphname)
     if family == "bbold":
@@ -1764,7 +1833,7 @@ def _project_name(family: str, glyphname: str | None,
             # 1001850 p219's EUSM `X` were written `\mathcal`, a right letter
             # in a wrong face (glyphtpg-e9's count). Zapf Chancery stays
             # mathptmx's `\mathcal`.
-            if family == "script" and re.search(r"rsfs|eus[mb]", (fontname or "").lower()):
+            if family == "script" and re.search(r"rsfs|eus[mb]|stixmathscript", (fontname or "").lower()):
                 wrap, pkg = r"\mathscr", "mathrsfs"
             return TexToken(rf"{wrap}{{{glyphname}}}", "atom", pkg, "corpus")
         if glyphname in _MATH_SYMBOL:
@@ -1918,7 +1987,10 @@ def _alphanumeric(cp: int) -> str | None:
                 "Upsilon", "Phi", "Chi", "Psi", "Omega"]
         idx = cp - 0x1D6A8
         if idx < len(caps):
-            return "\\" + caps[idx]
+            # bold, as the block says; TeX has no command for a capital that looks like a Latin one
+            latin = {"Alpha": "A", "Beta": "B", "Epsilon": "E", "Zeta": "Z", "Eta": "H", "Iota": "I", "Kappa": "K", "Mu": "M",
+                     "Nu": "N", "Omicron": "O", "Rho": "P", "Tau": "T", "Chi": "X", "vartheta": "\\Theta"}
+            return r"\mathbf{%s}" % latin.get(caps[idx], "\\" + caps[idx])
         return None
     for base, style, first in _MATH_ALPHA:
         if base <= cp < base + 52:
@@ -2027,9 +2099,17 @@ def unicode_latex(glyphname: str) -> str | None:
     if got is not None:
         return got
     ch = chr(cp)
+    if ch in _GREEK_CAPITALS:
+        return _GREEK_CAPITALS[ch]
     if ch.isalnum() and cp < 0x2000:
         return ch
     return None
+
+
+#: the capitals TeX has a command for
+_GREEK_CAPITALS = {chr(c): "\\" + n for c, n in (
+    (0x393, "Gamma"), (0x394, "Delta"), (0x398, "Theta"), (0x39B, "Lambda"), (0x39E, "Xi"), (0x3A0, "Pi"),
+    (0x3A3, "Sigma"), (0x3A5, "Upsilon"), (0x3A6, "Phi"), (0x3A8, "Psi"), (0x3A9, "Omega"))}
 
 
 # --- maths spacing --------------------------------------------------------
@@ -2241,9 +2321,22 @@ _ITALIC_CORRECTION = {
 }
 
 
+#: cmsy10's script capitals (`tftopl cmsy10.tfm`): `s(\mathcal{T})` read `s(\mathcal{T}\;)` (1503.00301 p12)
+_SCRIPT_CORRECTION = {
+    "B": 0.03, "C": 0.058, "D": 0.028, "E": 0.089, "F": 0.099, "G": 0.059, "H": 0.01, "I": 0.074, "J": 0.185,
+    "K": 0.014, "N": 0.147, "O": 0.028, "P": 0.082, "S": 0.075, "T": 0.254, "U": 0.099, "V": 0.082, "W": 0.082,
+    "X": 0.146, "Y": 0.082, "Z": 0.079,
+}
+
+
 def italic_correction(latex: "str | None") -> float:
     """the italic correction, in em, TeX adds after this maths-italic letter (cmmi10's), 0 if none"""
-    return _ITALIC_CORRECTION.get((latex or "").strip(), 0.0)
+    name = (latex or "").strip()
+    if name.startswith(r"\boldsymbol{") and name.endswith("}"):        # cmmib10's and cmbsy10's are within 0.015
+        name = name[len(r"\boldsymbol{"):-1]
+    if name.startswith(r"\mathcal{") and len(name) == 11:
+        return _SCRIPT_CORRECTION.get(name[9], 0.0)
+    return _ITALIC_CORRECTION.get(name, 0.0)
 
 
 def integral_italic_correction(latex: "str | None", width_em: float) -> float:
@@ -2634,7 +2727,7 @@ LARGE_OPERATORS_DISPLAY = frozenset(s + "display" for s in _LARGE_OP_STEMS)
 LARGE_OPERATORS_TEXT = frozenset(s + "text" for s in _LARGE_OP_STEMS)
 
 
-def _operator_basename(glyphname: "str | None") -> "str | None":
+def _operator_basename(glyphname: "str | None", latex: "str | None" = None) -> "str | None":
     r"""A glyph name with its PostScript variant suffix removed.
 
     T-0199. `project` states the rule and acts on it -- "A NAME WITH A VARIANT
@@ -2673,7 +2766,8 @@ def _operator_basename(glyphname: "str | None") -> "str | None":
     """
     if not glyphname:
         return None
-    if glyphname.endswith((".disp", ".big")) or glyphname == "uni2210":
+    # `product` and `summation` are MnSymbol's and mathpazo's, and an operator only where the font made them `\prod`, `\sum`
+    if glyphname.endswith((".disp", ".big")) or glyphname == "uni2210" or (glyphname, latex) in (("product", r"\prod"), ("summation", r"\sum")):
         mn = _MNSYMBOL_OPS.get(glyphname)      # names no other font uses
         if mn is not None:
             return mn[2]
@@ -2700,7 +2794,7 @@ def may_take_limits(latex: str | None = None,
     if latex and (latex.lstrip("\\") in LIMIT_OPERATORS
                   or latex.startswith("\\operatorname*{")):
         return True
-    name = _operator_basename(glyphname)
+    name = _operator_basename(glyphname, latex)
     return bool(name) and (name in LARGE_OPERATORS_DISPLAY
                            or name in LARGE_OPERATORS_TEXT)
 
@@ -2716,7 +2810,7 @@ def takes_limits(latex: str | None = None, glyphname: str | None = None) -> bool
     if latex and (latex.lstrip("\\") in LIMIT_OPERATORS
                   or latex.startswith("\\operatorname*{")):
         return True
-    name = _operator_basename(glyphname)
+    name = _operator_basename(glyphname, latex)
     return bool(name) and name in LARGE_OPERATORS_DISPLAY
 
 

@@ -25,9 +25,10 @@ LIMITS, stated rather than discovered later:
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass, field, replace
 
-from pdfreader.docmodel_six import MATH_FAMILIES, GlyphNode, RuleNode, glyph_latex
+from pdfreader.docmodel_six import MATH_FAMILIES, GlyphNode, RuleNode, _maths_char, _name_char, glyph_latex
 import os as _os
 from pdfreader import texmap
 from pdfreader.texmap import TexToken, math_space, is_sans_serif
@@ -1308,6 +1309,11 @@ def _attach_scripts(glyphs: list[GlyphNode]):
 # which is one arrow too many.
 _TWO_GLYPH = {("mapsto", "arrowright"): r"\mapsto",
               ("mapsto", "arrowdblright"): r"\Mapsto"}
+#: the long arrows, whose parts overlap by 3mu (`\joinrel`): 2608.09819 p18's `\longrightarrow` was `-\!\rightarrow`
+_LONG_ARROW = {("minus", "arrowright"): r"\longrightarrow", ("arrowleft", "minus"): r"\longleftarrow",
+               ("arrowleft", "arrowright"): r"\longleftrightarrow", ("equal", "arrowdblright"): r"\Longrightarrow",
+               ("arrowhookleft", "arrowright"): r"\hookrightarrow", ("arrowleft", "arrowhookright"): r"\hookleftarrow",
+               ("arrowdblleft", "equal"): r"\Longleftarrow", ("arrowdblleft", "arrowdblright"): r"\Longleftrightarrow"}
 
 # `negationslash` is a ZERO-WIDTH overlay: TeX draws it across the relation it
 # negates, so the pair is one symbol. Its box says nothing about which side the
@@ -1456,6 +1462,10 @@ def _merge_mapsto(glyphs: list[GlyphNode]) -> list[GlyphNode]:
         if i + 1 < len(glyphs):
             key = (glyphs[i].glyphname, glyphs[i + 1].glyphname)
             latex = _TWO_GLYPH.get(key)
+            if (key in _LONG_ARROW and glyphs[i].size == glyphs[i + 1].size
+                    and abs(glyphs[i].baseline - glyphs[i + 1].baseline) < 0.02 * glyphs[i].size
+                    and -0.25 * glyphs[i].size < glyphs[i + 1].rect[0] - glyphs[i].rect[2] < -0.1 * glyphs[i].size):
+                latex = _LONG_ARROW[key]
             if latex and (glyphs[i + 1].rect[0] - glyphs[i].rect[2]
                           < 0.6 * glyphs[i].size):
                 a, b = glyphs[i], glyphs[i + 1]
@@ -2192,6 +2202,93 @@ def reset_report() -> None:
     REPORT.update(rows=0, refused=0)
 
 
+def _by_character(g: GlyphNode) -> str | None:
+    r"""The command of the character the page itself names, where no table has the font or the glyph has no name.
+
+    A browser's print embeds KaTeX's fonts without glyph names: lib:912a9f170ecc p1's `J_x = \frac{\mathrm{i}}{\hbar}(..)` had
+    no answer for its `J` and its `\hbar`, and every row came out in drawing order. Also lib:2e7715ad935a p202's digits
+    (MT2MIT `one`) and Chats-5 p6's `\mathcal{B}` (LatinModernMath U+212C). Never
+    - a private-use or control code, or the bare code of a symbol font: that is no character;
+    - a character the glyph's name contradicts (fncom-16-1078150 p3 enters a Gamma as a W with a circumflex), nor a
+      named letter of a symbol font, whose name stands for another sign (lib:3c16fac66fdd p370: MT2SYT's
+      `quotedblbase` is drawn as an h with a stroke);
+    - an accent, a root, a piece of a bracket: those are built, not written;
+    - a letter of a text face: `_merge_function_names` and `glyph_latex` write it upright, bold or in its family."""
+    import unicodedata
+    ch = re.sub("[\ufe00-\ufe0f]", "", (g.text or "").strip())
+    if len(ch) != 1 or g.family == "math-extension" or (g.glyphname or "").startswith(("radical", "negationslash")):
+        return None
+    if not g.glyphname and g.family == "math-symbol" and re.match(r"(?:.*\+)?CMB?SY\d", g.fontname or "") and "A" <= ch <= "Z":
+        return r"\mathcal{%s}" % ch            # 0864 p4's `\mathcal{B}`: no name, but the code is the letter's
+    kind = unicodedata.category(ch)
+    if kind[0] in "CMZ" or "\u239b" <= ch <= "\u23b3" or ch in "\ufffd\u221a" or not ch.isascii() and ord(ch) == g.cid:
+        return None
+    named = (_name_char(g.glyphname) or _name_char(g.glyphname.rstrip("0123456789"))) if g.glyphname else ch
+    if named != ch and (named or g.family != "math-italic"):
+        return None
+    if ch.isascii():
+        return ch if ch.isalnum() and g.family in ("math-italic", "unicode-math") else None
+    if kind[0] == "L" and g.family not in ("math-italic", "unicode-math"):
+        return _BY_LETTER.get(ch)
+    if ch == "\u2223" and "KaTeX" in (g.fontname or ""):
+        return "|"                              # KaTeX sets the typed `|` with this sign, without a relation's space
+    tex = _maths_char(ch)
+    return tex if tex.isascii() and (tex.startswith("\\") and tex[1:].isalpha() or re.fullmatch(r"\\math[a-z]+\{[A-Z]\}", tex)
+                                     or g.family in ("math-italic", "unicode-math") and tex not in "\\%&#$_^~") else None
+
+
+#: the letters that are signs in a text face too
+_BY_LETTER = {"\u210f": r"\hbar", "\u2113": r"\ell", "\u2111": r"\Im", "\u211c": r"\Re", "\u2118": r"\wp", "\u2135": r"\aleph"}
+
+
+def _answered(g: GlyphNode) -> GlyphNode:
+    """The glyph, with its character's command where it had no answer: one such sign cost the whole formula its layout."""
+    if g.tex.kind != "unknown" or not (g.text or "").strip() or glyph_latex(g) is not None:
+        return g
+    tex = _by_character(g)
+    return g if tex is None else replace(g, tex=TexToken(tex, "atom", None, "character"))
+
+
+#: (font, glyph name) of every sign whose character in the PDF is another one than its name's, as named on stderr
+MISNAMED: dict = {}
+
+#: one sign under two code points
+_SAME_SIGN = ("\u2225\u2016", "\u0394\u2206", "\u03a9\u2126", "\u03bc\u00b5", "\u01eb\u03f5", "\u03b5\u03f5", "\u03c6\u03d5", "*\u2217",
+              "\u2219\u2022", "\u22c5\u00b7", "-\u2212", "|\u2223", "'\u2032", "^\u02c6", "~\u223c\u02dc", "/\u2215", ":\u2236", "\\\u2216")
+
+
+def wrong_character(g: GlyphNode) -> tuple[str, str] | None:
+    r"""(the PDF's character, the character of the glyph's name) where the two contradict each other.
+
+    fncom-16-1078150 p3 prints a Gamma that its font's Unicode entry calls a W with a circumflex; lib:8fb4c29480b2 p4's
+    CMMI12 enters theta as omega and delta as the partial sign. The reading goes by the name; this only says how often
+    the PDF is wrong. No contradiction: a font without entries (its character is the bare code), an accent this reader
+    has joined to its letter, two code points of one sign, and the pieces of a bracket."""
+    import unicodedata
+    ch = re.sub("[\ufe00-\ufe0f]", "", (g.text or "").strip())
+    if len(ch) != 1 or not g.glyphname or ord(ch) == g.cid or unicodedata.category(ch)[0] == "C" or "\u239b" <= ch <= "\u23b3":
+        return None
+    name = _name_char(g.glyphname) or _name_char(g.glyphname.rstrip("0123456789"))
+    if len(name) != 1 or unicodedata.category(name)[0] == "C":
+        return None
+    nf = unicodedata.normalize("NFKC", ch), unicodedata.normalize("NFKC", name)
+    if nf[0] == nf[1] or unicodedata.normalize("NFD", ch)[0] == name or any(ch in s and name in s for s in _SAME_SIGN):
+        return None
+    return ch, name
+
+
+def note_wrong_characters(glyphs) -> None:
+    """Name every wrong character once for its font, on stderr."""
+    for g in glyphs:
+        key = ((g.fontname or "").split("+")[-1], g.glyphname, g.text)
+        if key in MISNAMED:
+            continue
+        MISNAMED[key] = wrong = wrong_character(g)
+        if wrong:
+            print(f"pdfreader: the PDF calls the sign {key[1]} of the font {key[0]} {wrong[0]} (U+{ord(wrong[0]):04X}), "
+                  f"its name says {wrong[1]}: read as {g.tex.latex or 'unknown'}", file=sys.stderr)
+
+
 def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
            depth: int = 0) -> str | None:
     """LaTeX for a glyph group, or None if the geometry is not decisive."""
@@ -2228,7 +2325,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     # question it answers exactly (see the band merge in docmodel_six,
     # whole 34 -> 38); x decides WHAT ORDER THE ROW READS IN, because that
     # is the question the page answers and the stream does not.
-    glyphs = sorted(glyphs, key=lambda g: g.rect[0])
+    glyphs = [_answered(g) for g in sorted(glyphs, key=lambda g: g.rect[0])]
     if not glyphs:
         return ""
     glyphs = _merge_mapsto(glyphs)
@@ -2448,7 +2545,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             # cmmi's italic correction, which TeX adds after a letter without scripts; it explains
             # a gap and never makes one negative (another font's letter may have none)
             font = (prev.fontname or "").upper()
-            if g_em > 0 and reach[i - 1] == prev.rect[2] and "CMMI" in font:
+            if g_em > 0 and reach[i - 1] == prev.rect[2] and ("CMMI" in font or "CMSY" in font or "CMBSY" in font):
                 g_em -= min(g_em, texmap.italic_correction(prev.tex.latex if prev.tex else None))
             # cmex's and esint's integral sign carries one too (0.444 em displayed, 0.194 in text)
             elif g_em > 0 and reach[i - 1] == prev.rect[2] and ("CMEX" in font or "ESINT" in font):

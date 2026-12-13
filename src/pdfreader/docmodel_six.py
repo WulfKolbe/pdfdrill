@@ -629,6 +629,10 @@ def glyph_latex(g: "GlyphNode") -> str | None:
         return " "
     named = _named_symbol(g)
     if named is not None:
+        # STIX's script alphabet is drawn as a `\mathscr`; its glyph carries the script letter's codepoint
+        # (2103.01507's `\mathstscr{F}`)
+        if "STIXMathScript" in (g.fontname or ""):
+            named = named.replace(r"\mathcal{", r"\mathscr{")
         return named
     if g.family in MATH_FAMILIES:
         return None                      # a maths glyph we could not identify
@@ -934,6 +938,41 @@ def _holds_a_matrix(glyphs) -> bool:
         if any(b - a > 0.5 * size for a, b in zip(inside, inside[1:])):
             return True
     return False
+
+
+#: words that join two formulas of one display
+_CONNECTIVES = frozenset(("if", "for", "and", "or", "all", "otherwise", "with", "where", "else", "iff", "when", "then"))
+
+
+def _words_set_apart(ordered, mathish: set) -> set:
+    r"""The letters of `for` in `v_i = f(c) \quad \text{for } i = 1, .., N` (2505.04670 p5): one such word, formula on
+    both sides, and a gap beside it that running text never has. As text between two formulas it lost that gap, and
+    what followed stood 0.75 em too far left."""
+    gs = [g for g in ordered if (g.text or "").strip()]
+    out: set = set()
+    k = 0
+    while k < len(gs):
+        if id(gs[k]) in mathish:
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(gs) and id(gs[j + 1]) not in mathish:
+            j += 1
+        while k < j and not gs[k].text.isalpha():          # a figure or a bracket of the text face is no word
+            k += 1
+        while k < j and not gs[j].text.isalpha():
+            j -= 1
+        if not gs[k].text.isalpha():
+            k = j + 1
+            continue
+        if "".join(g.text for g in gs[k:j + 1]) not in _CONNECTIVES or k == 0 or j + 1 == len(gs):
+            return set()                   # another word: a sentence, or a name
+        size = gs[k].size
+        if max(gs[k].rect[0] - gs[k - 1].rect[2], gs[j + 1].rect[0] - gs[j].rect[2]) < 0.8 * size:
+            return set()
+        out |= {id(g) for g in gs[k:j + 1]}
+        k = j + 1
+    return out
 
 
 def _spans_of(line: "LineNode") -> list[Span]:
@@ -1358,6 +1397,13 @@ def _spans_of(line: "LineNode") -> list[Span]:
             mathish.update(id(x) for x in block)
             mathish.add(id(base))
         k += n
+
+    if not getattr(line, "ocr", False):
+        apart = _words_set_apart(ordered, mathish)
+        if apart:
+            from pdfreader.structure import to_tex
+            if to_tex([g for g in ordered if (g.text or "").strip()], list(line.rules)) is not None:
+                mathish |= apart
 
     # A structural piece that cannot project -- a radical sign, a fence
     # fragment -- must not be allowed to BREAK A WORD. One from the row below
@@ -2370,7 +2416,9 @@ def _walk(obj, out: list) -> None:
 #: lib:5a5c76391c9c p4's inline `\sum_{i=1}^n` (CMEX10 `summationtext`) sits
 #: at 256.3 over its row's 248.8, 0.753 em; read unraised, the sum and its
 #: `n` went into the prose line above and left `{}_{i=1}` behind.
-_BIGOP_RAISE = {"summationdisplay": 0.95, "integraldisplay": 1.36,
+#: cmex10.tfm states both: an integral is 2.222 em deep in display and 1.111 em in text size, so its raise is
+#: 0.25 em (the axis) and half of that. 1905.06931 p73's `\oint` had the sum's 0.95 and stood in the line of prose above.
+_BIGOP_RAISE = {"summationdisplay": 0.95, "integraldisplay": 1.36, "contintegraldisplay": 1.36,
                 "summationtext": 0.75}
 
 
@@ -2387,6 +2435,36 @@ _BIGOP_STEMS = ("integral", "summation", "product", "coproduct", "union",
 #: four integral positions sit exactly 1.36 em above their display's
 #: baseline (517.87 over 504.79, 419.71 over 406.75, 332.95 over 319.87).
 _BIGOP_RAISE_LATEX = {r"\int": 1.36}
+
+
+_TX_EXTENSION = re.compile(r"^(?:[tp]xb?ex|ntxex|npxex)([as]*)", re.I)
+
+
+def _tx_raise(name: str, fontname: str | None) -> float | None:
+    r"""The raise of a large operator of txfonts, pxfonts and newtx, None for another glyph or font.
+
+    TeX centres an operator's ink on the maths axis, 0.25 em over the baseline (txsy 0.257, pxsy 0.271: \fontdimen22), so
+    the raise follows from the AFM's box: axis - (top + bottom) / 2. For cmex10 that gives the constants measured above (0.95, 1.36, 0.75); these fonts
+    are cut differently, and newtx' `txexs` holds each operator in two sizes, the larger one as `summationdisplay.1`.
+    Without a raise the sum of 2108.08597 p4 went into the text line above its formula."""
+    m = _TX_EXTENSION.match((fontname or "").split("+")[-1])
+    if not m:
+        return None
+    px = (fontname or "").split("+")[-1].lower().startswith(("px", "npx"))
+    if name.startswith(("integral", "contintegral")) or re.match(r"uni(?:222[B-F]|223[0-3]|2A0|2A16)", name):
+        big = name.endswith(("display", ".dsp", ".updsp"))
+        return (1.41 if px else 1.35) if big else (0.91 if px else 0.88)
+    base, _, variant = name.partition(".")
+    size = next((z for z in ("display", "text") if base.rstrip("1").endswith(z)), None)
+    if size is None:
+        return None
+    if "s" in m.group(1).lower() and not variant:
+        return 0.87 if size == "display" else 0.64
+    if size == "display":
+        return 1.06 if px else 1.02
+    if base.startswith("circle"):
+        return 0.82 if px else 0.79
+    return 0.71 if px else 0.69
 
 
 def _bigop_raise(glyphname: str | None, latex: str | None = None,
@@ -2415,8 +2493,13 @@ def _bigop_raise(glyphname: str | None, latex: str | None = None,
     is display-cut by construction.
     """
     name = glyphname or ""
+    tx = _tx_raise(name, fontname)
+    if tx is not None:
+        return tx
     if name in _BIGOP_RAISE:
         return _BIGOP_RAISE[name]
+    if name in ("integraltext", "contintegraltext") and "CMEX" in (fontname or "").upper():
+        return 0.81
     # the rest of CMEX's display-size operators -- product, coproduct, the
     # big set operators -- are cut on the same design size as the summation.
     if name.endswith("display"):
@@ -9178,6 +9261,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 LAST_INK_REPORT[p.page] = {
                     "measured": 0, "glyphs": sum(len(l.glyphs) for l in p.lines),
                     "why": f"{type(e).__name__}: {e}"}
+    from .structure import note_wrong_characters
+    note_wrong_characters(g for page in out for ln in page.lines for g in ln.glyphs)
     return out
 
 

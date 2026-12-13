@@ -225,10 +225,10 @@ class TestNamesFoundInALargeCorpus:
         t = project("ams-symbol", "hatwide")
         assert t.latex == r"\widehat" and t.kind == "accent"
 
-    def test_msam_corner_marks_still_abstain(self):
-        """Which command these are has not been verified."""
-        for name in ("rightanglese", "rightanglesw"):
-            assert project("ams-symbol", name).latex is None, name
+    def test_msam_corner_marks_are_amsfonts_corners(self):
+        """amsfonts.sty: \\llcorner is AMSa "78, \\lrcorner "79; msam10 names them so."""
+        assert project("ams-symbol", "rightanglesw").latex == r"\llcorner"
+        assert project("ams-symbol", "rightanglese").latex == r"\lrcorner"
 
 
 class TestGreekLivesInTheRomanFont:
