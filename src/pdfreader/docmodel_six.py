@@ -6016,6 +6016,72 @@ def _merge_stacked_relations(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     return [g for g in glyphs if id(g) not in drop]
 
 
+#: a relation that takes a word as its label, and the long form an `=` or `-` joined to its left end makes
+_LABELLED = {r"\Rightarrow": r"\Longrightarrow", r"\rightarrow": r"\longrightarrow", r"\to": r"\longrightarrow",
+             r"\Longrightarrow": None, r"\longrightarrow": None, r"\mapsto": None, "=": None}
+
+
+def _label_relations_with_words(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
+    r"""A small word centred under or over an arrow or an `=` is its label: `\underset{\text{Removing}}{\Longrightarrow}`.
+
+    1511.08771 p112 sets it between two Dynkin diagrams, 0.97 em under the arrow and wider than it. The word became
+    script glyphs of the arrow's row, and sorted by x the row read `Re=m\Rightarrow oving`. Three or more text
+    letters tight together at 0.5 to 0.85 of the arrow's size, centred on it within 0.2 em, 0.55 to 1.3 em from its
+    baseline, with nothing beside them on their own line: then the word and the arrow are one glyph.
+    """
+    rels = [g for g in glyphs if g.tex and (g.tex.latex or "").strip() in _LABELLED and g.size]
+    if not rels:
+        return glyphs
+    gone: set = set()
+    made: list = []
+    for a in rels:
+        em, lat, x0 = a.size, a.tex.latex.strip(), a.rect[0]
+        shaft = next((h for h in glyphs if _LABELLED[lat] and (h.text or "") in ("=", "-", "\u2212")
+                      and abs(h.baseline - a.baseline) <= 0.05 * em and abs(h.size - em) <= 0.05 * em
+                      and h.rect[0] < x0 <= h.rect[2] + 0.05 * em), None)
+        if shaft is not None:
+            lat, x0 = _LABELLED[lat], shaft.rect[0]
+        if id(a) in gone or (shaft is not None and id(shaft) in gone):
+            continue
+        cx = 0.5 * (x0 + a.rect[2])
+        for lo, hi, cmd in ((-1.3, -0.55, "underset"), (0.55, 1.3, "overset")):
+            near = sorted((g for g in glyphs if (g.text or "").strip() and 0.5 * em <= g.size <= 0.85 * em
+                           and lo * em <= g.baseline - a.baseline <= hi * em
+                           and abs(0.5 * (g.rect[0] + g.rect[2]) - cx) <= 4.0 * em), key=lambda g: g.rect[0])
+            mid = [g for g in near if g.rect[0] - 0.3 * em <= cx <= g.rect[2] + 0.3 * em]
+            if not mid:
+                continue
+            line = [g for g in near if abs(g.baseline - mid[0].baseline) <= 0.05 * em]
+            k = line.index(mid[0])
+            i = j = k
+            while i and line[i].rect[0] - line[i - 1].rect[2] <= 0.15 * line[i].size:
+                i -= 1
+            while j + 1 < len(line) and line[j + 1].rect[0] - line[j].rect[2] <= 0.15 * line[j].size:
+                j += 1
+            word = line[i:j + 1]
+            if (len(word) < 3 or not all(len(g.text) == 1 and g.text.isalpha()
+                                         and (g.family or "").startswith("text") for g in word)
+                    or abs(0.5 * (word[0].rect[0] + word[-1].rect[2]) - cx) > 0.2 * em
+                    or any(id(g) in gone for g in word)):
+                continue
+            w0, w1 = word[0].rect[0], word[-1].rect[2]
+            ids = {id(g) for g in word}
+            if any(id(g) not in ids and (g.text or "").strip() and g.rect[2] > w0 - 0.6 * em and g.rect[0] < w1 + 0.6 * em
+                   and abs(g.baseline - word[0].baseline) <= 0.1 * em for g in glyphs):
+                continue                     # a word of a line of text
+            parts = word + [a] + ([shaft] if shaft is not None else [])
+            gone |= {id(g) for g in parts}
+            made.append(replace(
+                a, tex=TexToken("\\%s{\\text{%s}}{%s}" % (cmd, "".join(g.text for g in word), lat), "atom",
+                                "amsmath", a.tex.confidence),
+                rect=(min(g.rect[0] for g in parts), min(g.rect[1] for g in parts),
+                      max(g.rect[2] for g in parts), max(g.rect[3] for g in parts))))
+            break
+    if not made:
+        return glyphs
+    return [g for g in glyphs if id(g) not in gone] + made
+
+
 def _merge_stream_lines(rows: list[list["GlyphNode"]],
                        bands: list[float]) -> list[list["GlyphNode"]]:
     """Merge rows the PRODUCER says are one line.
@@ -6912,6 +6978,78 @@ def _delimited_spans(row, span_pt: float) -> list:
     return out
 
 
+def _return_sandwiched_runs(groups: list, span_pt: float, bars=None, in_diagram=None) -> int:
+    r"""A run of script glyphs the stream puts INSIDE another row goes back to that row.
+
+    The sandwich test (744) asks for each glyph whether both its stream neighbours are in one other row. In a
+    fragment of several glyphs the neighbours are the fragment's own, so it never moved: 2103.01507 p370 set the
+    `/N` of `\mathcal{F}_{(EY)_f/N'}` as a display of its own under the display it belongs to, 0806.1585 p39 the
+    `\|\xi\|^2` of an exponent, 2103.01507 p115 four `-V_q^-`. Nine of the 100 T1 misses on 2026-12-12.
+
+    So the RUN is asked: the glyphs a script-size row holds one after the other in the stream, with the glyph
+    before and the glyph after in one other row. It goes there when every glyph is small against that row, the
+    run starts where the glyph before it ends (or in the script stack beside it), the row has no ink in its place,
+    and it stands within 1.6 em of the row's baseline. A row with a full-size glyph is a line and gives nothing.
+    """
+    order = sorted(((g.stream, j, g) for j, grp in enumerate(groups) for g in grp if g.stream >= 0),
+                   key=lambda t: t[0])
+    moves = []
+    n = 0
+    big = [0.95 * max((g.size for g in grp), default=0.0) for grp in groups]
+    while n < len(order):
+        j = order[n][1]
+        e = n
+        # ...and it ends where the row's own full-size glyphs begin: lib:cf848287cc59 p282's table has the `II` of one
+        # cell's `E_{III}` in the row above, whose next cell the stream goes on with
+        while (e + 1 < len(order) and order[e + 1][1] == j
+               and (order[n][2].size >= big[j] or order[e + 1][2].size < big[j])):
+            e += 1
+        run = [t[2] for t in order[n:e + 1]]
+        before, after = (order[n - 1] if n else None), (order[e + 1] if e + 1 < len(order) else None)
+        n = e + 1
+        if before is None:
+            continue
+        d = before[1]
+        row, b = groups[d], before[2]
+        if any(g.size >= 0.95 * span_pt for g in groups[j]):
+            continue
+        sizes = [x.size for x in row]
+        top = max(set(sizes), key=lambda z: (z, sizes.count(z)))
+        full = [x for x in row if x.size >= 0.95 * top]
+        if any(g.size >= 0.95 * top for g in run):
+            continue
+        near = min(full, key=lambda x: abs(x.rect[0] - b.rect[0]))
+        if any(abs(g.baseline - near.baseline) > 1.6 * top for g in run):
+            continue
+        x0, x1 = min(g.rect[0] for g in run), max(g.rect[2] for g in run)
+        # ...the glyph after it in the same row too, or the run ENDS the row and goes on with the script before it:
+        # 2103.01507 p115's last `-V_q^-` closes its display, and the stream goes on with the next line
+        # ...or it ends the row as the script of its last full-size glyph, touching it: the same table's `\mathscr{H}_{N^2}`
+        if (after is None or after[1] != d) and not (
+                b.size < 0.95 * top and x0 > b.rect[0] and abs(run[0].baseline - b.baseline) <= 0.5 * top
+                or b.size >= 0.95 * top and abs(x0 - b.rect[2]) <= 0.2 * top
+                and abs(run[0].baseline - b.baseline) <= 0.6 * top):
+            continue
+        # beside the glyph before it, or back at the start of the script stack that glyph ends
+        if not (-3.0 * top <= x0 - b.rect[2] <= 0.5 * top) or x0 < min(x.rect[0] for x in row):
+            continue
+        if any(min(g.rect[2], x.rect[2]) - max(g.rect[0], x.rect[0]) > 0.15 * min(g.size, x.size)
+               and abs(g.baseline - x.baseline) < 0.3 * min(g.size, x.size)
+               for g in run for x in row):
+            continue
+        if in_diagram is not None and any(in_diagram(g) for g in run):
+            continue
+        if bars is not None and bars.crosses(min(x.rect[0] for x in row), x1, min(g.rect[1] for g in run),
+                                             max(g.rect[3] for g in run), reach=2.0 * span_pt):
+            continue
+        moves.append((d, j, run))
+    for d, j, run in moves:
+        gone = {id(g) for g in run}
+        groups[j] = [g for g in groups[j] if id(g) not in gone]
+        groups[d] = groups[d] + run
+    return len(moves)
+
+
 def _absorb_delimited(groups: list, span_pt: float, rules=()) -> None:
     r"""Join to a row every word-free row set inside its tall delimiters.
 
@@ -7534,6 +7672,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             upright_glyphs = _merge_operator_names(upright_glyphs)
         upright_glyphs = _merge_enclosures(upright_glyphs)
         upright_glyphs = _merge_stacked_relations(upright_glyphs)
+        upright_glyphs = _label_relations_with_words(upright_glyphs)
         upright_glyphs = _merge_extenders(upright_glyphs)
         _bar_by_its_pair(upright_glyphs)
         # AN OCR LAYER'S LINES WERE TRIED AS POPPLER'S (8c686d7b) AND
@@ -8547,6 +8686,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 for _i in {src for _, src, _ in _moves}:
                     groups[_i] = [g for g in groups[_i] if id(g) not in _gone]
 
+        _return_sandwiched_runs(groups, span_pt, _bars, _in_diagram if diagrams else None)
         _folded = _fold_fence_stacks(groups, span_pt)
         rule_line = {k: _folded.get(v, v) for k, v in rule_line.items()}
         # A BAR FOLLOWS ITS ROW. The passes between the bar assignment and
@@ -9659,6 +9799,53 @@ def _row_space(up: list | None, down: list | None) -> float:
 _NUMBER_ONLY = re.compile(r"^\(\s*[0-9A-Za-z][0-9A-Za-z.\-]*\s*\)$")
 
 
+#: An equation's number and nothing else: `(3.91)`, `(A.3.40)`, `(A1)`, `(12a)`, `(5')`; not `(mod)`.
+_LONE_NUMBER = re.compile(r"^\((?:[A-Z]{1,2}[.\-]?)?\d+(?:[.\-]\d+)*[a-z]?'*\)$")
+
+
+def _type_lone_numbers(recs: list) -> None:
+    r"""A `text` record that is only an equation's number becomes `equation_number`.
+
+    `_split_equation_numbers` splits a number off its display's line; one that is a line of its own stayed
+    `text`, 269 beside 857 typed ones on the T1 pages: the display is several lines high (1511.08771 p71
+    (3.90)), it fills the line and the number stands under it ((3.91)), or a `leqno` number stands over it
+    (2103.01507 p302 (A.3.40)).
+
+    AT THE COLUMN'S EDGE, BY A DISPLAY. Beside, directly under or directly over a display or a diagram. At the
+    RIGHT edge also beside a line with maths in it, a display typed `text`; at the left that is a list's `(5)`.
+    The short last line of a paragraph, `(5)`, has no display by it, and a table's `(1) (2)` no maths.
+    """
+    have = [r for r in recs if "top_left_x" in (r.get("region") or {})]
+
+    def box(r):
+        q = r["region"]
+        return q["top_left_x"], q["top_left_y"], q["top_left_x"] + q["width"], q["top_left_y"] + q["height"]
+    cols = [box(r) for r in have if r.get("type") == "column"]
+    if not cols:
+        return
+    body = [r for r in have if r.get("type") != "column"]
+    for r in body:
+        if r.get("type") != "text" or not _LONE_NUMBER.match((r.get("text") or "").strip()):
+            continue
+        x0, y0, x1, y1 = box(r)
+        h, mid = y1 - y0, 0.5 * (y0 + y1)
+        mine = [c for c in cols if c[0] - 2 <= x0 and x1 <= c[2] + 2 and c[1] - 2 <= mid <= c[3] + 2]
+        right = any(c[2] - x1 < 0.6 * h for c in mine)
+        if not right and not any(x0 - c[0] < 0.6 * h for c in mine):
+            continue
+        for m in body:
+            if m is r:
+                continue
+            a, b, c, d = box(m)
+            beside = b <= mid <= d and (c <= x0 + 2 or a >= x1 - 2)
+            near = 0 <= y0 - d <= 1.2 * h or 0 <= b - y1 <= 1.2 * h
+            same = any(q[0] - 2 <= a and c <= q[2] + 2 for q in mine)
+            if same and (m.get("type") in ("math", "diagram") and (beside or near)
+                         or right and beside and m.get("type") == "text" and "$" in (m.get("text") or "")):
+                r["type"] = "equation_number"
+                break
+
+
 def join_aligned_rows(data: dict) -> dict:
     r"""The rows of one aligned display are one record.
 
@@ -9818,6 +10005,7 @@ def join_aligned_rows(data: dict) -> dict:
             for r in recs:
                 if r.get("children_ids"):
                     r["children_ids"] = [c for c in r["children_ids"] if c not in gone]
+        _type_lone_numbers(recs)
         for r in recs:
             r.pop("_relx", None)
             r.pop("_row", None)
