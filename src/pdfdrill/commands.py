@@ -514,7 +514,9 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         self_refused.unlink(missing_ok=True)
 
     t_learn = time.monotonic()
+    had = {f for f in (_gd3.self_trees_path(sc.blob_dir, pdf), trees, self_refused) if f.is_file()}
     strict_refs = None
+    dict_state = ""                  # how teaching the document itself went: learned, refused, failed
     if self_taught:
         # T-0171 / audit A07 -- `--self-taught` FAILS CLOSED. Only a
         # dictionary the document taught ITSELF is read with, kept in its
@@ -525,7 +527,8 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         strict = _gd3.self_trees_path(sc.blob_dir, pdf)
         if force:
             strict.unlink(missing_ok=True)
-        out.extend(_strict_self_dictionary(pdf, strict, self_refused, no_dict))
+        dict_state, note = _strict_self_dictionary(pdf, strict, self_refused, no_dict)
+        out.extend(note)
         if (not no_dict and strict.is_file() and _gd3.is_self_taught(strict)):
             strict_refs = strict
     elif hybrid and not no_dict and not trees.is_file():
@@ -533,8 +536,8 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         # reading ALREADY on disk is still used (nothing is read for it),
         # and otherwise -- or when that teacher's dictionary was refused --
         # `gd3-learn self` teaches the document. Nothing calls the model.
-        out.extend(_self_taught_dictionary(pdf, sc, trees, rejected,
-                                           self_refused))
+        dict_state, note = _self_taught_dictionary(pdf, sc, trees, rejected, self_refused)
+        out.extend(note)
     elif no_dict:
         out.append("--no-dict: the compiled-in fonts, no document dictionary.")
     elif rejected.is_file():
@@ -635,6 +638,35 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                   "seconds_learn": round(secs_learn, 2),
                   "seconds_read": round(secs, 2),
                   "orchestrator": "pdfdrill.gd3"}
+    if dict_state in ("refused", "failed"):
+        # ON THE PAGE, not only in the report: a caller reads the pages. arXiv 1304.3523 p17's gd3-learn failed, the
+        # compiled-in fonts read it, and neither the reading nor the exit code said so
+        doc["gd3"]["dictionary_state"] = dict_state
+        doc["gd3"]["dictionary_note"] = note[-1]
+        # ...and on each page when the step FAILED; a refusal is gd3-learn's answer (too few labels), no defect of a page
+        for page in (doc.get("pages") or []) if dict_state == "failed" else ():
+            page["reader_note"] = "read without its dictionary: gd3-learn failed"
+            page["self_taught_failed"] = True
+    # A STEP gd3 SKIPPED ON A PAGE (its cleaner failed, the maths pass failed), on that page
+    skipped = {}
+    for line in doc["gd3"].setdefault("warnings", doc.pop("warnings", [])):
+        if at := re.search(r"\bpage (\d+)\b\W*(.*)", line):
+            skipped.setdefault(int(at.group(1)), []).append(at.group(2) or line)
+    for page in doc.get("pages") or []:
+        # gd3's own mark (GLYPHDRILL3 3cf51ed), or its warning where this gd3 is older
+        if page.get("cleaner_failed") or any("GD3_CLEAN" in t for t in skipped.get(page.get("page"), [])):
+            page["cleaner_failed"] = True
+            skipped.setdefault(page.get("page"), ["the cleaner failed: the raw page is read"])
+        if page.get("page") in skipped:
+            page["reader_note"] = "; ".join([*filter(None, [page.get("reader_note")]), *skipped[page["page"]]])
+    if any(p.get("cleaner_failed") for p in doc.get("pages") or []):
+        # what the document taught itself in this run it taught from raw pages too: neither kept nor remembered
+        for f in (strict if self_taught else trees, self_refused):
+            if f not in had and f.is_file():
+                f.unlink()
+                out.append(f"  {f.name}: not kept, the cleaner failed.")
+    if skipped:
+        out.append("gd3 skipped a step: " + "; ".join(f"page {n}: {', '.join(v)}" for n, v in sorted(skipped.items())))
     if overlay_fallback:
         doc["overlay_fallback"] = overlay_fallback
         out.append(f"gd3-overlay not used: {overlay_fallback}; today's "
@@ -728,6 +760,10 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                    f"Their text is empty; what gd3 made of them is in "
                    f"text_unverified and is not to be trusted.")
     out.append("Next: build the unified model from lines.json (pdfdrill model).")
+    if dict_state == "failed" or skipped:       # a refusal is gd3-learn's answer; this is no answer
+        out.append(("  gd3-learn FAILED: every page of this reading" if dict_state == "failed" else "  A STEP FAILED: the page")
+                   + " carries a `reader_note`, and the exit code is 1.")
+        return Report("\n".join(out), 1)
     return "\n".join(out)
 
 
@@ -852,19 +888,20 @@ def _write_overlay_reading(pdf: Path, sc, doc: dict, msg: str,
 
 
 def _strict_self_dictionary(pdf: Path, strict: Path, self_refused: Path,
-                            no_dict: bool) -> list:
+                            no_dict: bool) -> tuple:
     """`glyphscan --self-taught`'s dictionary, failing closed (audit A07):
-    only `gd3-learn self`, only a dictionary marked `S self-taught`."""
+    only `gd3-learn self`, only a dictionary marked `S self-taught`.
+    (state, report lines): state is learned, refused, failed, or "" for none asked."""
     from . import gd3 as _gd3
     if no_dict:
-        return ["--no-dict: the compiled-in fonts, no document dictionary."]
+        return "", ["--no-dict: the compiled-in fonts, no document dictionary."]
     if strict.is_file():
         if _gd3.is_self_taught(strict):
-            return [f"dictionary: {strict.name} (taught by the document "
+            return "learned", [f"dictionary: {strict.name} (taught by the document "
                     f"itself, before; this gd3)."]
         strict.unlink(missing_ok=True)
     if self_refused.is_file():
-        return [f"--self-taught: this document's own dictionary was refused "
+        return "refused", [f"--self-taught: this document's own dictionary was refused "
                 f"before by this gd3 "
                 f"({self_refused.read_text(encoding='utf-8').strip()}) — no "
                 f"dictionary; the compiled-in fonts read it. --force tries "
@@ -872,23 +909,23 @@ def _strict_self_dictionary(pdf: Path, strict: Path, self_refused: Path,
     state, msg = _gd3.learn_self(pdf, strict)
     if state == "learned" and not _gd3.is_self_taught(strict):
         strict.unlink(missing_ok=True)
-        return [f"--self-taught: gd3-learn wrote a dictionary NOT marked "
+        return "failed", [f"--self-taught: gd3-learn wrote a dictionary NOT marked "
                 f"self-taught ({msg}) — not used; no dictionary."]
     if state == "learned":
-        return [f"--self-taught: dictionary taught by the document itself, "
+        return "learned", [f"--self-taught: dictionary taught by the document itself, "
                 f"no reader called ({_gd3.tidy(msg, strict) or 'accepted'}); "
                 f"its lines say source \"self-taught\"."]
     if state == "rejected":
         self_refused.write_text(msg + "\n", encoding="utf-8")
-        return [f"--self-taught: refused by gd3-learn ({msg}) — no dictionary; "
+        return "refused", [f"--self-taught: refused by gd3-learn ({msg}) — no dictionary; "
                 f"the compiled-in fonts read it, and this is remembered."]
-    return [f"--self-taught: gd3-learn self failed ({msg}) — no dictionary; "
+    return "failed", [f"--self-taught: gd3-learn self failed ({msg}) — no dictionary; "
             f"the compiled-in fonts read it."]
 
 
 def _self_taught_dictionary(pdf: Path, sc, trees: Path, rejected: Path,
-                            self_refused: Path) -> list:
-    """`glyphscan --self-taught`'s dictionary: report lines; writes `trees`
+                            self_refused: Path) -> tuple:
+    """`glyphscan --hybrid`'s dictionary: (state, report lines) as above; writes `trees`
     when a dictionary is accepted. Never calls a reader (T-0171)."""
     from . import gd3 as _gd3
     out: list[str] = []
@@ -900,7 +937,7 @@ def _self_taught_dictionary(pdf: Path, sc, trees: Path, rejected: Path,
         state, msg = _gd3.learn(pdf, teacher, trees)
         out.append(f"  gd3-learn: {_gd3.tidy(msg, trees) or state}")
         if state == "learned":
-            return out
+            return "learned", out
         if state == "rejected":
             rejected.write_text(msg + "\n", encoding="utf-8")
     elif rejected.is_file():
@@ -910,7 +947,7 @@ def _self_taught_dictionary(pdf: Path, sc, trees: Path, rejected: Path,
         out.append(f"--self-taught: this document's own dictionary was refused "
                    f"before ({self_refused.read_text(encoding='utf-8').strip()}) "
                    f"— the compiled-in fonts read it. --force tries again.")
-        return out
+        return "refused", out
     state, msg = _gd3.learn_self(pdf, trees)
     if state == "learned":
         out.append(f"--self-taught: dictionary taught by the document itself, "
@@ -923,7 +960,7 @@ def _self_taught_dictionary(pdf: Path, sc, trees: Path, rejected: Path,
     else:
         out.append(f"--self-taught: gd3-learn self failed ({msg}) — the "
                    f"compiled-in fonts read it.")
-    return out
+    return {"rejected": "refused"}.get(state, state), out
 
 
 def _gr_lines_target(pdf: Path) -> str:

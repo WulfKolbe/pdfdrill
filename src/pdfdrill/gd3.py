@@ -44,7 +44,9 @@ import hashlib
 import json
 import os
 import shutil
+import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -407,6 +409,15 @@ def learn_self(pdf: Path, out: Path) -> tuple:
     return "failed", msg or f"gd3-learn self exit {res.returncode}"
 
 
+#: what gd3 says on stderr when a step it was asked for did not happen; `cleaned by` and its counts are no warnings
+_WARNING = re.compile(r"not used|fail|could not|cannot|did not end|\bwarn|internal:", re.I)
+
+
+def warnings_of(stderr: "str | None") -> list:
+    """gd3's own warnings, each once, in order: a step it skipped while it still exits 0."""
+    return list(dict.fromkeys(l.strip() for l in (stderr or "").splitlines() if _WARNING.search(l)))
+
+
 def lines(pdf: Path, *, refs: "Path | None" = None, image_base: str = "",
           pages: "str | None" = None, extra: "list | None" = None) -> dict:
     """`gd3 lines` as a parsed reading. Raises RuntimeError with the tool's own
@@ -435,4 +446,11 @@ def lines(pdf: Path, *, refs: "Path | None" = None, image_base: str = "",
         raise RuntimeError("gd3 lines wrote nothing")
     # one compact JSON document per PDF, one per line
     doc = json.loads(text.splitlines()[0])
+    # GD3_CLEAN=/bin/false: gd3 read the raw page, said so on stderr and exited 0, and nobody here passed it on
+    # (glyphdrill4-49, 2026-12-13)
+    said = warnings_of(res.stderr)
+    for line in said:
+        print(line, file=sys.stderr)
+    if said:
+        doc["warnings"] = said
     return doc

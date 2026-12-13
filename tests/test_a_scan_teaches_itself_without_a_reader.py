@@ -102,6 +102,20 @@ def test_a_refusal_is_remembered_and_not_retried(monkeypatch, tmp_path):
     assert calls["n"] == 1 and "refused before" in out2
 
 
+@pytest.mark.parametrize("mode", ["self_taught", "hybrid"])
+@pytest.mark.parametrize("state, word, exit_code", [("failed", "failed", 1), ("rejected", "refused", 0)])
+def test_a_reading_without_its_dictionary_says_so_on_the_page(monkeypatch, tmp_path, mode, state, word, exit_code):
+    """arXiv 1304.3523 p17: gd3-learn failed, the exit code was 0 and only the report had a line about it."""
+    pdf, sc, seen = _scan(tmp_path, monkeypatch)
+    monkeypatch.setattr(GD3, "learn_self", lambda p, out: (state, "no page could be read"))
+    out = C.cmd_glyphscan(pdf, **{mode: True})
+    assert getattr(out, "exit_code", 0) == exit_code, out
+    doc = json.loads(Path(C._gr_lines_target(pdf)).read_text())
+    assert doc["gd3"]["dictionary_state"] == word and "no page could be read" in doc["gd3"]["dictionary_note"]
+    note = "read without its dictionary: gd3-learn failed" if state == "failed" else None
+    assert doc["pages"][0].get("reader_note") == note            # a refusal is an answer, no defect of the page
+
+
 def _teacher(sc, pdf):
     teacher = GD3.reading_path(sc.blob_dir, pdf)
     teacher.parent.mkdir(parents=True, exist_ok=True)
@@ -280,3 +294,54 @@ def test_a_reading_with_no_text_still_reports_its_seconds(monkeypatch, tmp_path)
     monkeypatch.setattr(GD3, "lines", lambda *a, **k: json.loads(json.dumps(empty)))
     out = C.cmd_glyphscan(pdf, self_taught=True)
     assert "NO LINE CARRIES TEXT" in out and "Learning" in out and "reading" in out, out
+
+
+def test_a_cleaner_that_failed_is_on_the_page_on_stderr_and_in_the_exit_code(monkeypatch, tmp_path, capsys):
+    """GD3_CLEAN=/bin/false: gd3 reads the raw page, says so on stderr and exits 0 (glyphdrill4-49, 2026-12-13)."""
+    read = GD3.lines                     # `_scan` puts a fake in its place
+    pdf, sc, seen = _scan(tmp_path, monkeypatch)
+    monkeypatch.setattr(GD3, "lines", read)
+    gd3 = tmp_path / "gd3"
+    said = "gd3: scan.pdf page 2: GD3_CLEAN /bin/false not used (exit 1): the raw page is read"
+    doc = {"pages": [{"page": n, "lines": [{"text": "word", "type": "text", "region": {}}]} for n in (1, 2)]}
+    gd3.write_text("#!/usr/bin/env python3\nimport sys\n"
+                   "sys.stderr.write('gd3: scan.pdf page 1: cleaned by GD3_CLEAN (x)\\n%s\\n')\nprint(%r)\n" % (said, json.dumps(doc)))
+    gd3.chmod(0o755)
+    monkeypatch.setattr(GD3, "binary", lambda: gd3)
+    monkeypatch.setattr(GD3, "learn_self", lambda p, out: ("rejected", "refused: labels <= 434"))
+    out = C.cmd_glyphscan(pdf, self_taught=True)
+    assert getattr(out, "exit_code", 0) == 1, out
+    err = capsys.readouterr().err
+    assert said in err and "cleaned by" not in err
+    made = [json.loads(f.read_text()) for f in tmp_path.rglob("*lines.json")]
+    notes = {p["page"]: p.get("reader_note") for d in made for p in d["pages"]}
+    assert "raw page is read" in notes[2] and notes[1] is None
+    assert [p.get("cleaner_failed") for p in made[0]["pages"]] == [None, True]
+    assert not GD3.self_refused_path(sc.blob_dir, pdf).exists()     # a refusal learned from raw pages is not remembered
+
+
+def test_gd3_s_own_mark_and_a_failed_self_taught_step_are_on_the_page(monkeypatch, tmp_path):
+    pdf, sc, seen = _scan(tmp_path, monkeypatch)
+    line = {"text": "word", "type": "text", "region": {}}
+    doc = {"pages": [{"page": 1, "lines": [line]}, {"page": 2, "lines": [line], "cleaner_failed": True}]}
+    monkeypatch.setattr(GD3, "lines", lambda *a, **k: json.loads(json.dumps(doc)))
+    monkeypatch.setattr(GD3, "learn_self", lambda p, out: ("failed", "gd3-learn self exit 1"))
+    assert C.cmd_glyphscan(pdf, self_taught=True).exit_code == 1
+    pages = [json.loads(f.read_text()) for f in tmp_path.rglob("*lines.json")][0]["pages"]
+    assert [p.get("cleaner_failed") for p in pages] == [None, True] and all(p["self_taught_failed"] is True for p in pages)
+
+
+@pytest.mark.parametrize("code, marked", [(3, False), (2, True), (None, True)])
+def test_a_refusal_is_an_answer_and_a_crash_or_a_missing_tool_is_a_failure(monkeypatch, tmp_path, code, marked):
+    """gd3-learn's exit 3 (too few glyphs for a dictionary): exit 0, no page marked, the document says `refused`.
+    The reading is written either way."""
+    pdf, sc, seen = _scan(tmp_path, monkeypatch)
+    tool = None if code is None else _tool(tmp_path, code, "refused: labels 51, LOO 0.66", False)
+    monkeypatch.setattr(GD3, "learn_tool", lambda: tool)
+    doc = {"pages": [{"page": 1, "lines": [{"text": "word", "type": "text", "region": {}}]}]}
+    monkeypatch.setattr(GD3, "lines", lambda *a, **k: json.loads(json.dumps(doc)))
+    out = C.cmd_glyphscan(pdf, self_taught=True)
+    made = json.loads(next(tmp_path.rglob("*lines.json")).read_text())
+    assert getattr(out, "exit_code", 0) == int(marked), out
+    assert made["pages"][0].get("self_taught_failed", False) is marked and ("reader_note" in made["pages"][0]) is marked
+    assert made["gd3"]["dictionary_state"] == ("failed" if marked else "refused")
