@@ -354,6 +354,10 @@ def _pmod(text: str) -> str:
     return _PAREN_MOD.sub(lambda m: "\\pmod{" + m.group(1) + "}", text)
 
 
+#: the C reading's Feynman slash has no space: arxiv.1510.06699 p47's `\\notJ` is an undefined command
+_BARE_NOT = re.compile(r"\\not(?=[A-Z]|[a-z](?![A-Za-z]))")
+
+
 def _one_row(row: list, em: float) -> dict:
     r"""The C lines of one row, left to right, as one display with the page's gaps between them. The author
     sets `A=.., \qquad B=..` as one display and MathPix keeps it as one record; handed over line by line, the
@@ -375,7 +379,7 @@ def _one_row(row: list, em: float) -> dict:
 def _c_line(first: dict, c: dict, who: str, replaced: list) -> dict:
     """A C maths line in place of `first`, keeping `first`'s other fields."""
     x0, y0, x1, y1 = _box(c["region"])
-    text = _pmod(c.get("text") or "")
+    text = _BARE_NOT.sub(lambda m: "\\not ", _pmod(c.get("text") or ""))
     nl = dict(first)
     nl.update(text=text, text_display=text,
               type="math", region=dict(c["region"]),

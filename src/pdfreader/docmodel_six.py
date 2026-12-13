@@ -11262,6 +11262,7 @@ import re as _re
 #: The same with the number first: `(6.2.4) $...$` (group 1 the number).
 _EQ_NUMBER_HEAD = _re.compile(r"^\(((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?)\)\s*(\$.*\$)$", _re.S)
 _EQ_NUMBER_TAIL = _re.compile(r"^(\$.*\$)\s*\(((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?)\)$", _re.S)
+_EQ_NUMBER_AFTER = _re.compile(r"^(.*\$.*[$,.;}])\s*\(((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?)\)$", _re.S)
 #: an equation number written in maths PIECES at the line's end or start:
 #: held-out lib:58b03e9a7cdb p263's `($A$. $2$. $6$)`; collapsed to `(A.2.6)`
 #: only where the collapsed form is a number
@@ -11287,6 +11288,63 @@ def _collapse_eq_pieces(body: str) -> str:
 _PIECE_PUNCT = _re.compile(r"^[,.;:]+$")
 _PIECE_LETTER = _re.compile(r"^\\textit\{([A-Za-z]{1,2})\}([,.;:]?)$")
 _PIECE_WORDS = _re.compile(r"^[A-Za-z]{1,8}(?: [A-Za-z]{1,8}){0,2}$")
+_PIECE_ITALIC = _re.compile(r"^\\textit\{(?:and|or|if|for|with|where)\}$")
+
+
+#: the tokens a centred display's text piece may be made of, beyond those above
+_PIECE_TOKEN = _re.compile(
+    r"\\(?P<face>textbf|textsf|texttt|textit)\{(?P<arg>[A-Za-z0-9]{1,8})\}"
+    r"|(?P<num>\d+(?:\.\d+)?)|(?P<sign>[()\[\]|,.;:!?=+/<>])|(?P<word>[A-Za-z]{1,8})|(?P<gap>\s+)")
+_PIECE_FACE = {"textbf": "mathbf", "textsf": "mathsf", "texttt": "mathtt", "textit": "mathit"}
+#: words that are a sentence's or an algorithm's, never an operator's name
+_PIECE_PROSE = frozenset("""a all an and any are as at be but by do each else end every for from has have hence if in
+    is it let not of on only or otherwise output return say set since so some such that the then there these this thus
+    to we when where which while with""".split())
+
+
+def _piece_maths(piece: str, first: bool) -> str | None:
+    r"""A text piece of a CENTRED display as maths, or None where it is no part of a formula.
+
+    eqlists T1: 13 of the 14 displays found and not set were one formula
+    with its upright head outside the maths, `0 $\rightarrow \hat{..}` (an
+    exact sequence, arxiv.1205.3463 p41), `1 $= \mu^{2} - \lambda^{2}.$`,
+    `Tw $\square..`, `(10) $= \mathbf{3},..`. A figure, a sign and a letter
+    in a face are maths as they stand; an upright word before maths is an
+    operator's name, unless it is a word of a sentence or of an algorithm
+    (`\textbf{1} Let $G ..`, `for $t = 1...T$`). Two figures with a gap
+    between are a plot's axis, not a formula. Only the line's first piece may
+    hold a word: one at its end is a remark. `b)` before it is an item's
+    label, `s.t.` an abbreviation, and dots set apart are a row of dots.
+    """
+    if first and _re.match(r"[A-Za-z0-9]{1,3}\)", piece):
+        return None
+    out, at, was, apart = [], 0, None, False
+    while at < len(piece):
+        m = _PIECE_TOKEN.match(piece, at)
+        if not m:
+            return None
+        at, kind = m.end(), m.lastgroup if m.lastgroup != "arg" else "face"
+        if kind == "gap":
+            apart = True
+            continue
+        dot = m.group(0) == "."
+        if kind == "num" and was == "num" or dot and (was == "word" or was == "." and apart):
+            return None
+        if kind == "face":
+            face, arg = m.group("face"), m.group("arg")
+            if len(arg) > 1 and arg.lower() in _PIECE_PROSE:
+                return None
+            out.append(arg if face == "textit" and len(arg) == 1 and arg.isalpha()
+                       else "\\%s{%s}" % (_PIECE_FACE[face], arg))
+        elif kind == "word":
+            w = m.group("word")
+            if not first or was == "word" or w.lower() in _PIECE_PROSE:
+                return None
+            out.append("\\mathrm{%s}" % w if len(w) == 1 else "\\operatorname{%s}" % w)
+        else:
+            out.append(m.group(0))
+        was, apart = "." if dot else kind, False
+    return "".join(out)
 
 
 def _absorb_display_pieces(body: str, words: bool = False) -> str:
@@ -11301,7 +11359,8 @@ def _absorb_display_pieces(body: str, words: bool = False) -> str:
     `$p_{1}^{\prime}\theta = \phi p_{1}$ and $p_{2}^{\prime}\theta =
     \varphi p_{2}$.` Every piece between, before or after the spans must be
     punctuation, a one- or two-letter `\textit{..}`, or a connective of at
-    most three short words (`\text{ and }`); anything else is a sentence and
+    most three short words (`\text{ and }`), or on a centred line what
+    `_piece_maths` reads; anything else is a sentence and
     the line is returned unchanged. Words only on a line the classifier
     found CENTRED (`equation`): a prose line that is mostly maths is typed
     `math` too, and `$x$ and $y$.` ending a paragraph is a sentence.
@@ -11326,8 +11385,13 @@ def _absorb_display_pieces(body: str, words: bool = False) -> str:
             out.append(piece + " ")
         elif words and _PIECE_WORDS.match(piece) and 0 < k < len(parts) - 1:
             out.append(r"\text{ %s }" % piece)
+        elif words and 0 < k < len(parts) - 1 and _PIECE_ITALIC.match(piece):
+            out.append(r"\text{ %s }" % piece)      # a theorem's `\textit{and}`
         else:
-            return body
+            maths = _piece_maths(piece, k == 0) if words else None
+            if maths is None:
+                return body
+            out.append(" " + maths + " ")
     return "$" + _re.sub(r"\s+", " ", "".join(out)).strip() + "$"
 
 
@@ -11361,7 +11425,8 @@ def _as_display(text: str, line_type: str, ours: str | None = None) -> str:
     # A DISPLAY LINE IN TWO SPANS with nothing but a space between them is
     # one formula: 2103.01507 p118's (6.2.7) `$X | Z \to$ $\mathrm{Map}_Z(..)$`
     # was split at the gap after its arrow.
-    body = _collapse_eq_pieces(body)
+    # a number's figures in small capitals are its figures (2004.05631 p124: `(\textsc{5}.\textsc{14})`)
+    body = _collapse_eq_pieces(_re.sub(r"\\textsc\{([0-9.]+)\}", r"\1", body))
     if body.startswith("$") and _re.fullmatch(r"(\$[^$]+\$\s*)+(\(\S+\))?", body):
         body = _re.sub(r"(?<!\\)\$\s+\$", " ", body)
     # AN EQUATION NUMBER IS NOT A SECOND SPAN. 1805.01788 p3's equation (1)
@@ -11374,7 +11439,13 @@ def _as_display(text: str, line_type: str, ours: str | None = None) -> str:
     if _m is None:
         # the number first (`leqno`, 2103.01507 p118): the same display
         _h = _EQ_NUMBER_HEAD.match(body)
-        if _h:
+        # ...but `(10) $= \mathbf{3},..` (1511.08771 p76) is no number: its `=` needs a left side
+        if _h is None and ours == "equation":
+            # ...or its number after a display that begins upright: `\textit{UFX} $= U2^{X}$, (5.14)`
+            _m = _EQ_NUMBER_AFTER.match(body)
+            if _m:
+                maths, number = _m.group(1), _m.group(2)
+        if _h and not _re.match(r"\$\s*(?:[=<>]|\\(?:n?eq|cong|simeq|equiv|leq?|geq?|to|rightarrow)\b)", _h.group(2)):
             maths, number = _h.group(2), _h.group(1)
     if maths is not None:            # the recursion refuses a sentence
         shown = _as_display(maths, line_type, ours)
