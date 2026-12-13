@@ -345,3 +345,19 @@ def test_a_refusal_is_an_answer_and_a_crash_or_a_missing_tool_is_a_failure(monke
     assert getattr(out, "exit_code", 0) == int(marked), out
     assert made["pages"][0].get("self_taught_failed", False) is marked and ("reader_note" in made["pages"][0]) is marked
     assert made["gd3"]["dictionary_state"] == ("failed" if marked else "refused")
+
+
+@pytest.mark.parametrize("code, writes", [(0, True), (3, False)])
+def test_what_was_learned_from_raw_pages_is_neither_kept_nor_remembered(monkeypatch, tmp_path, capsys, code, writes):
+    """GLYPHDRILL3 e752fb4: the cleaner failed while gd3-learn read, and its exit code says nothing of it."""
+    pdf, sc, seen = _scan(tmp_path, monkeypatch)
+    said = "gd3-learn: cleaner failed on 1 of 3 pages, read raw: 2"
+    tool = _tool(tmp_path, code, said + "\ngd3-learn: refused: labels 51", writes)
+    monkeypatch.setattr(GD3, "learn_tool", lambda: tool)
+    doc = {"pages": [{"page": 1, "lines": [{"text": "word", "type": "text", "region": {}}]}]}
+    monkeypatch.setattr(GD3, "lines", lambda *a, **k: json.loads(json.dumps(doc)))
+    out = C.cmd_glyphscan(pdf, self_taught=True)
+    made = json.loads(next(tmp_path.rglob("*lines.json")).read_text())
+    assert out.exit_code == 1 and made["pages"][0]["self_taught_failed"] is True and said in made["gd3"]["dictionary_note"]
+    assert said in capsys.readouterr().err
+    assert not GD3.self_trees_path(sc.blob_dir, pdf).exists() and not GD3.self_refused_path(sc.blob_dir, pdf).exists()

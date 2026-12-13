@@ -345,6 +345,10 @@ def pick_pages(pdf: Path, *, n: int = LEARN_PAGES) -> list[int]:
     return pages
 
 
+#: GLYPHDRILL3 e752fb4; the exit code stays that of the result
+_LEARNED_RAW = re.compile(r"^gd3-learn: cleaner failed on (\d+) of (\d+) pages, read raw: ([\d ]+)$")
+
+
 def learn(pdf: Path, reading: Path, out: Path) -> tuple:
     """(state, message). `state` is "learned", "rejected" or "failed".
 
@@ -367,6 +371,11 @@ def learn(pdf: Path, reading: Path, out: Path) -> tuple:
         return "failed", str(e)
     note = ((res.stderr or "") + (res.stdout or "")).strip().splitlines()
     msg = note[-1] if note else ""
+    raw = next((l for l in note if _LEARNED_RAW.match(l)), None)
+    if raw:                       # taught, or refused, from pages the cleaner did not clean: no answer about this document
+        print(raw, file=sys.stderr)
+        part.unlink(missing_ok=True)
+        return "failed", raw
     if res.returncode == 0 and part.is_file():
         part.replace(out)
         return "learned", msg
@@ -400,6 +409,11 @@ def learn_self(pdf: Path, out: Path) -> tuple:
         return "failed", str(e)
     note = ((res.stderr or "") + (res.stdout or "")).strip().splitlines()
     msg = note[-1] if note else ""
+    raw = next((l for l in note if _LEARNED_RAW.match(l)), None)
+    if raw:                       # taught, or refused, from pages the cleaner did not clean: no answer about this document
+        print(raw, file=sys.stderr)
+        part.unlink(missing_ok=True)
+        return "failed", raw
     if res.returncode == 0 and part.is_file():
         part.replace(out)
         return "learned", msg
