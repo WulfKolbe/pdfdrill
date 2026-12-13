@@ -2124,10 +2124,16 @@ _REL = frozenset(r"""= < > : \leq \le \geq \ge \neq \ne \equiv \sim \simeq \appr
 \parallel \perp \models \vdash \dashv \prec \succ \preceq \succeq \ll \gg \asymp \doteq \smile
 \frown \bowtie \uparrow \downarrow \updownarrow \Uparrow \Downarrow \hookrightarrow \hookleftarrow
 \rightharpoonup \leftharpoonup \nearrow \searrow \swarrow \nwarrow \leqslant \geqslant \lesssim
-\gtrsim \coloneqq \triangleq \nleq \ngeq \nsubseteq \twoheadrightarrow \rightleftharpoons""".split())
+\gtrsim \coloneqq \triangleq \nleq \ngeq \nsubseteq \twoheadrightarrow \rightleftharpoons
+\leftharpoondown \rightharpoondown \Updownarrow \nmid \nparallel \subsetneq \supsetneq \ncong \nsim
+\twoheadleftarrow \rightarrowtail \leftarrowtail \rightsquigarrow \leftrightharpoons \vartriangleleft
+\vartriangleright \trianglelefteq \trianglerighteq \vDash \Vdash \nsupseteq""".split())
 _BIN = frozenset(r"""+ - * \pm \mp \times \div \cdot \ast \star \circ \bullet \cap \cup \uplus \sqcap \sqcup
 \vee \wedge \lor \land \setminus \wr \diamond \oplus \ominus \otimes \oslash \odot \bigcirc \dagger
-\ddagger \amalg \triangleleft \triangleright \bigtriangleup \bigtriangledown \rhd \lhd \unlhd \unrhd""".split())
+\ddagger \amalg \triangleleft \triangleright \bigtriangleup \bigtriangledown \rhd \lhd \unlhd \unrhd
+\boxtimes \boxplus \boxminus \boxdot \ltimes \rtimes \leftthreetimes \rightthreetimes \smallsetminus
+\divideontimes \dotplus \Cap \Cup \barwedge \veebar \doublebarwedge \curlywedge \curlyvee \circledast
+\circledcirc \circleddash \centerdot \intercal""".split())
 _PUNCT = frozenset((",", ";", r"\colon", r"\ldotp"))
 _OPEN = frozenset(("(", "[", r"\{", r"\lbrace", r"\langle", r"\lfloor", r"\lceil", r"\lvert", r"\lVert"))
 _CLOSE = frozenset((")", "]", r"\}", r"\rbrace", r"\rangle", r"\rfloor", r"\rceil", r"\rvert", r"\rVert", "!", "?"))

@@ -79,3 +79,9 @@ def test_a_ligature_is_a_letter_of_its_upright_name():
     for g, t in zip(row, ("m", "fi", "b")):
         g.text, g.tex = t, TexToken(t, "atom", None, "corpus")
     assert [g.tex.latex for g in st._merge_operator_runs(row)] == [r"\mathrm{mfib}"]
+
+
+def test_an_exponent_that_ends_before_an_operator_is_not_its_limit():
+    r"""0806.1585 p31 `e^{ik\varphi(y)} \det^{-1/2}`, read `e\qquad\det\limits^{ik\varphi(y)..}`."""
+    tex = st.to_tex(_glyphs("exponent_before_det"), [])
+    assert tex.startswith(r"e^{ik\varphi(y)} \det"), tex

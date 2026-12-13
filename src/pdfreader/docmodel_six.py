@@ -551,6 +551,36 @@ def _is_greek_char(text) -> bool:
     return len(t) == 1 and ("\u0391" <= t <= "\u03c9" or t in "\u03d1\u03d5\u03d6\u03f1\u03f5")
 
 
+#: A symbol whose character says less than its font: MnSymbol names its `\circ`
+#: `circle` (and it maps to U+25CB); Computer Modern's small coproduct is `\amalg`.
+_SYMBOL_IN_FONT = (("MNSYMBOL", "\u25cb", r"\circ"), ("CMSY", "\u2210", r"\amalg"))
+
+
+def _named_symbol(g: "GlyphNode") -> str | None:
+    r"""LaTeX for a symbol no glyph table covers, from its CHARACTER.
+
+    One such glyph refused its whole formula, and the fallback sets every index
+    on the baseline: 2004.05631 p52 `\rho_{V} = UD^{2}U^{\dagger}` read
+    `\rho V = UD2U\dagger` because the dagger is Palladio's; 2002.06055's
+    MnSymbol has no name here for `\circ`, `\cong`, `\langle`, `\int` and
+    `\boxtimes`. The fallback already wrote these commands from the same table.
+
+    Only a glyph with a NAME, whose character is then known: without one the
+    character may be the encoding's accident. A root needs its argument.
+    """
+    ch = g.text
+    if len(ch) != 1 or ch.isascii() or not g.glyphname:
+        return None
+    font = (g.fontname or "").split("+")[-1].upper()
+    for stem, c, tex in _SYMBOL_IN_FONT:
+        if c == ch and font.startswith(stem):
+            return tex
+    tex = _maths_char(ch)
+    if tex == ch or not tex.startswith("\\") or tex == "\\sqrt":
+        return None
+    return tex
+
+
 def glyph_latex(g: "GlyphNode") -> str | None:
     """LaTeX for one glyph inside a maths span, or None to defer."""
     if g.tex.kind in ("fragment", "overlay", "accent", "rule"):
@@ -597,6 +627,9 @@ def glyph_latex(g: "GlyphNode") -> str | None:
     # wrong but the gaps between the symbols.
     if (g.glyphname or "").lower() in ("space", "uni0020") or g.text == " ":
         return " "
+    named = _named_symbol(g)
+    if named is not None:
+        return named
     if g.family in MATH_FAMILIES:
         return None                      # a maths glyph we could not identify
     t = g.text

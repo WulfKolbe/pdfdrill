@@ -1086,6 +1086,22 @@ def _attach_scripts(glyphs: list[GlyphNode]):
                 break
             claimed.setdefault(i, []).insert(0, j)
 
+    # A LIMIT REACHES OVER ITS OPERATOR; an exponent that ends before one does
+    # not. 0806.1585 p31 `e^{ik\varphi(y)} \det^{-\frac{1}{2}}`: the `)` ends
+    # within the window and drew the whole exponent of `e` onto the `\det`. So a
+    # run that stops short of the operator, and that nothing over or under the
+    # operator goes on from, is given back to the base it hangs on.
+    for i, js in list(claimed.items()):
+        end = max(glyphs[j].rect[2] for j in js)
+        if end > glyphs[i].rect[0]:
+            continue
+        level = glyphs[js[-1]].baseline
+        if not any(abs(glyphs[j].baseline - level) <= 0.5 * size
+                   and glyphs[j].size < SCRIPT_SIZE_RATIO * size
+                   and glyphs[j].rect[0] - end <= 0.3 * size
+                   for j in range(i + 1, len(glyphs))):
+            del claimed[i]
+
     stolen = {j for js in claimed.values() for j in js}
     out = []
     for pos, i in enumerate(main_idx):
