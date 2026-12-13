@@ -5708,9 +5708,72 @@ def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -
             out.append(head)
             i = j
         else:
+            # A NAME OF THE AUTHOR'S OWN, when the page sets a limit under it.
+            # Glued upright letters only: the run ends where the letters do.
+            j = i + 1
+            while (j < len(ordered) and _letter_ok(ordered[j])
+                   and ordered[j].fontname == g0.fontname
+                   and ordered[j].rect[0] - ordered[j - 1].rect[2] <= 0.12 * size):
+                j += 1
+            run = ordered[i:j]
+            if (len(run) >= 3 and _letter_ok(g0) and not texmap.is_bold(g0.fontname)
+                    and _limit_under(run, _all)):
+                cmd = r"\operatorname*{%s}" % "".join(g.text for g in run)
+                g0.rect = (g0.rect[0], min(g.rect[1] for g in run),
+                           run[-1].rect[2], max(g.rect[3] for g in run))
+                g0.text = cmd
+                g0.tex = TexToken(cmd, "bigop", None, "corpus")
+                g0.family = "math-symbol"
+                out.append(g0)
+                i = j
+                continue
             out.append(ordered[i])
             i += 1
     return out
+
+
+def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
+    r"""Is a row of script-size glyphs CENTRED UNDER this run of letters?
+
+    That is how TeX sets `\operatorname*{hocolim}_{\alpha\in A}`, and the names
+    are the author's: no list holds them. Letter by letter the wide limit was
+    dealt out among them (2103.01507 p151, `\mathrm{ho}_{\beta}\mathrm{c}_{\in}
+    \mathrm{o}_{A}\mathrm{lim}`). Measured on its operators: limit 0.60-0.86 em
+    below the name, the two centres within 0.2 pt. A subscript beside a name
+    starts at its right edge, so it is never centred; a line of text under a
+    word runs on past it.
+    """
+    size, base = run[0].size, run[0].baseline
+    x0, x1 = run[0].rect[0], run[-1].rect[2]
+    row = sorted((g for g in glyphs if g.text.strip()
+                  and 0.25 * size <= base - g.baseline <= 1.1 * size
+                  and x0 - 4 * size <= g.rect[0] and g.rect[2] <= x1 + 4 * size),
+                 key=lambda g: g.rect[0])
+    groups: list[list] = []
+    end = None
+    for g in row:
+        if end is None or g.rect[0] - end > 0.4 * size:
+            groups.append([])
+            end = g.rect[2]
+        groups[-1].append(g)
+        end = max(end, g.rect[2])
+    under = [gr for gr in groups
+             if min(g.rect[0] for g in gr) < x1 and max(g.rect[2] for g in gr) > x0]
+    if len(under) != 1 or any(g.size > 0.8 * size for g in under[0]):
+        return False
+    lo = min(g.rect[0] for g in under[0])
+    hi = max(g.rect[2] for g in under[0])
+    if abs((lo + hi) - (x0 + x1)) > 0.2 * size:
+        return False
+    # ...AND NOT THE NEXT LINE'S SUPERSCRIPT, which hangs on a full-size base
+    # standing beside it a little lower: 1510.06699 p37 has the `0` of
+    # `{}^{0}A_{\mu}^{\dagger ab}` centred under "ned" in "defined".
+    low = min(g.baseline for g in under[0])
+    if base - low < 0.5 * size:
+        return False
+    return not any(g.size > 0.8 * size and 0.1 * size <= low - g.baseline <= 0.9 * size
+                   and g.rect[0] <= hi + 0.4 * size and g.rect[2] >= lo - 0.4 * size
+                   for g in glyphs if g.text.strip())
 
 
 def _merge_enclosures(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:

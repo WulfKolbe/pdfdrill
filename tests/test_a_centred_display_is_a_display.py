@@ -74,6 +74,17 @@ def test_a_number_close_to_a_display_centred_before_it():
     assert mmd.equation_number(ln, right, left + 5.0) == []
 
 
+def test_the_first_row_of_a_broken_display_with_its_number_at_the_left():
+    """2103.01507 p115 (5.7.26) is not centred, and its number stands close; p259's
+    sentence "(11.3.27) because the additional .." opens the same way."""
+    ln, (left, right) = _line("leqno_first_row")
+    assert "".join(g.text for g in mmd.equation_number(ln, right, left)) == "(5.7.26)"
+    assert mmd.is_display(ln, left, right)
+    ln, (left, right) = _line("leqno_prose")
+    assert mmd.equation_number(ln, right, left) == []
+    assert not mmd.is_display(ln, left, right)
+
+
 def test_a_word_set_as_a_script_is_not_prose():
     ln, (left, right) = _line("script")
     assert mmd.is_display(ln, left, right)

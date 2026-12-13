@@ -1769,7 +1769,10 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             return False
         if is_italic(g.fontname):
             return False
-        return len(g.text) == 1 and g.text.isalpha() and g.text.isascii()
+        # ...or a LIGATURE of them: 2103.01507's `\mathrm{mfib}` has one glyph
+        # for its `fi`, and was read `\mathrm{m}fi\mathrm{b}`, the `fi` italic
+        return g.text.isalpha() and g.text.isascii() and (
+            len(g.text) == 1 or g.text in ("ff", "fi", "fl", "ffi", "ffl"))
 
     out: list[GlyphNode] = []
     i = 0
@@ -2329,6 +2332,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     out: list[str] = []
     bases: list = []
     reach: list = []
+    start: list = []      # where each part BEGINS: its base, or the limits that overhang it
     classes: list = []
     fracs: list = []
     for base, sup, sub in triples:
@@ -2389,6 +2393,11 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         # while every gap of 0.08 em or more was one blank; a `\quad` band put one after every
         # subscripted symbol (held-out lib:5ff8fa17ee85 p6, 17 -> 34 spacing flags).
         reach.append(max(g.rect[2] for g in ([base] if base is not None else []) + list(sup) + list(sub)))
+        # A LIMIT WIDER THAN ITS OPERATOR makes the part wider, and TeX puts what precedes it
+        # before the limit: 2103.01507 p289's `=\coprod\limits_{p+q=n}` was measured from the
+        # `\coprod` and got the overhang a second time, as `\hspace{0.62em}`.
+        start.append(min(g.rect[0] for g in [bases[-1]]
+                         + (list(sup) + list(sub) if part.endswith(r"\limits") else [])))
         # TeX's atom class of the part: its base's command decides (scripts do not change it)
         classes.append(texmap.atom_class(lit, base.tex.kind if base is not None and base.tex else None))
         fracs.append(bool(lit) and lit.lstrip().startswith(_FRACTION_HEADS))
@@ -2410,6 +2419,8 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             # only what TeX would NOT have put there is written: the gap less its own atom space,
             # and less the italic correction TeX adds after an italic letter that carries no script
             raw = g_em = (cur.rect[0] - reach[i - 1]) / size
+            if start[i] < cur.rect[0] and g_em > 0:
+                raw = g_em = max(0.0, (start[i] - reach[i - 1]) / size)
             # TeX's \\nulldelimiterspace (1.2 pt) stands either side of a fraction, outside its bar;
             # like the italic correction below it explains a gap and never makes one negative
             if g_em > 0:

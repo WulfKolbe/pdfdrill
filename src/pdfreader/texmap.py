@@ -2645,7 +2645,8 @@ def may_take_limits(latex: str | None = None,
     judged by the table, because `\log_2` and `\max_{x}` are identical runs of
     upright letters and geometry cannot separate them.
     """
-    if latex and latex.lstrip("\\") in LIMIT_OPERATORS:
+    if latex and (latex.lstrip("\\") in LIMIT_OPERATORS
+                  or latex.startswith("\\operatorname*{")):
         return True
     name = _operator_basename(glyphname)
     return bool(name) and (name in LARGE_OPERATORS_DISPLAY
@@ -2660,7 +2661,8 @@ def takes_limits(latex: str | None = None, glyphname: str | None = None) -> bool
     set in text style, where TeX puts the limits beside it -- so it is
     deliberately not in the display set.
     """
-    if latex and latex.lstrip("\\") in LIMIT_OPERATORS:
+    if latex and (latex.lstrip("\\") in LIMIT_OPERATORS
+                  or latex.startswith("\\operatorname*{")):
         return True
     name = _operator_basename(glyphname)
     return bool(name) and name in LARGE_OPERATORS_DISPLAY

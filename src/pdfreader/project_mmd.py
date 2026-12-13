@@ -459,6 +459,26 @@ _TAG_CHARS = frozenset("()0123456789.abcdefghijklmnopqrstuvwxyz"
                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 
+def _dotted_before_maths(head: list, rest: list) -> bool:
+    """Is this `(7.1.50)`, and nothing but mathematics after it on the line?
+
+    The first row of a display broken over two is not centred, and its number
+    may stand close: 2103.01507 p151 (7.1.50), 6.5 pt before the display. A
+    sentence that opens with a reference goes on in words (p259 "(11.3.27)
+    because the additional ..."); a list's `(5)` has no section in it.
+    """
+    if not re.match(r"^\(\w+\.\w", "".join(g.text for g in head).strip()):
+        return False
+    if sum(1 for g in rest if g.is_math) < 0.5 * len(rest):
+        return False
+    word = 0
+    for g in rest:
+        word = word + 1 if g.text.isalpha() and not g.is_math else 0
+        if word > 4:
+            return False
+    return True
+
+
 def equation_number(line, right: float, left: float | None = None) -> list:
     r"""The glyphs of a right-margin equation NUMBER, or [].
 
@@ -509,7 +529,9 @@ def equation_number(line, right: float, left: float | None = None) -> list:
             if (_EQ_TAG.match("".join(g.text for g in head).strip())
                     and (gap >= 3.0 * size
                          or (gap >= 0.4 * size and rgap >= 0.4 * size
-                             and abs(gap - rgap) <= 0.3 * max(gap, rgap)))):
+                             and abs(gap - rgap) <= 0.3 * max(gap, rgap))
+                         or (gap >= 0.4 * size and _dotted_before_maths(
+                             head, gs[i + 1:])))):
                 return head
             break
     # SPEED (EXACT): the suffix only grows as i falls, and `_EQ_TAG` admits
@@ -934,7 +956,13 @@ def is_display(ln: LineNode, left: float,
             # (42): 6.3 pt to the column's edge, 6.0 pt to the number).
             trail = [g for g in gs if id(g) in tag and g.rect[0] >= x1]
             rgap2 = min(g.rect[0] for g in trail) - x1 if trail else rgap
-            if any(lg > _GAP * size and rg > _GAP * size
+            # ...OR IT CARRIES A NUMBER. `equation_number` has found one set
+            # apart at the margin, and the prose test below still runs: the
+            # first row of a display broken over two stands at the left, not
+            # in the middle (2103.01507 p151 (7.1.50) `hocolim .. \to`).
+            if tag and any(g.is_math for g in body):
+                pass
+            elif any(lg > _GAP * size and rg > _GAP * size
                    and abs(lg - rg) <= 0.5 * max(lg, rg)
                    for lg, rg in ((lgap, rgap), (lgap2, rgap), (lgap, rgap2))):
                 pass                       # centred: it is a display
