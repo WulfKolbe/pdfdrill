@@ -3939,8 +3939,16 @@ def _one_formula(ln: LineNode) -> bool:
             rest and ln.spans[0].kind != "math"):
         return False
     size = line_size(ln)
-    return number or any(g.tex.kind == "bigop" or (g.text in docmodel._RELATIONS and g.size >= 0.9 * size)
-                         for sp in maths for g in sp.glyphs)
+    row = sorted((g for g in ln.glyphs if g.text.strip()), key=lambda g: g.rect[0])
+    # a number and much white before a formula is the number of a line of code (2303.03192 p7, `38   \Phi_i = ..`)
+    first = next((i for i, g in enumerate(row) if not g.text.isdigit()), 0)
+    if first and row[first].rect[0] - row[first - 1].rect[2] > 1.5 * size:
+        return False
+    if docmodel._is_item(row):
+        return False
+    listed = docmodel._listed([g for g in row if g.size >= 0.9 * size or g.tex.kind == "bigop"])
+    return number or any((g.tex.kind == "bigop" or (g.text in docmodel._RELATIONS and g.size >= 0.9 * size))
+                         and id(g) not in listed for sp in maths for g in sp.glyphs)
 
 
 def _has_words(ln: LineNode) -> bool:

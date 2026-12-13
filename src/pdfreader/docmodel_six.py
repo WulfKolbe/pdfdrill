@@ -1032,6 +1032,31 @@ _ITALIC_WORDS = frozenset(("an", "as", "at", "be", "by", "do", "if", "in", "is",
                            "am", "ab", "da", "du", "er", "es", "im", "ja", "le", "la", "un", "et", "en", "de"))
 
 
+def _listed(row) -> set:
+    r"""ids of the relations and large operators of a row (left to right) that stand alone between commas: items of a
+    list, they relate nothing. 1803.09123 p3 sets rows of labels `{V!L,=,n}  {=,V!D,n}`, `{\sum,V!i,u}` in a graph."""
+    out = set()
+    for i, g in enumerate(row):
+        if g.tex.kind != "bigop" and (g.text or "") not in _RELATIONS:
+            continue
+        left, right = (row[i - 1].text or "") if i else "", (row[i + 1].text or "") if i + 1 < len(row) else ""
+        if right in tuple(",;})]") and (left in tuple(",;{([") or g.tex.kind == "bigop"):
+            out.add(id(g))
+    return out
+
+
+def _is_item(row) -> bool:
+    """Does this row (left to right) begin with the mark of a list's item, `(a)  ..` or `4. ..`, and white after it? Or
+    is its only relation a `<` or `>` at its end, a bracket of text?  lib:6d90e8d27b8b p174's exercises
+    `(a)  (1 + t^2) x - t x = ..` and lib:1a36bfe66b9c p154's `4. Show that ..` were displays"""
+    text = "".join((g.text or "") for g in row[:3])
+    n = 3 if _re.fullmatch(r"\([a-z]\)", text) else 2 if _re.match(r"\d\.", text) else 0
+    if n and len(row) > n and row[n].rect[0] - row[n - 1].rect[2] > 0.3 * row[0].size:
+        return True
+    held = [g for g in row if (g.text or "") in _RELATIONS]
+    return len(held) == 1 and held[0] is row[-1] and held[0].text in "<>"
+
+
 def _named_functions(ordered, ismath) -> set:
     r"""The glyphs of a line that is ONE formula whose names are words: `Attention(S, V) = Softmax(S)V` (2104.03466 p6),
     `srel(l_j, l_k) = ..` (1909.00741 p4), `Typical(s, p) \Rightarrow Plausible(s, p)` (2001.04170 p4).
@@ -1056,7 +1081,8 @@ def _named_functions(ordered, ismath) -> set:
         if tag and _re.fullmatch(r"[(\[][A-Za-z]?[\d.]+[a-z]?[)\]]", "".join(g.text for g in tag)):
             gs = gs[:-cut] if end == 1 else gs[cut:]
     body = [g for g in gs if g.size >= 0.92 * dom]
-    if not body or not any((g.text or "") in _RELATIONS for g in body):
+    listed = _listed(body)
+    if _is_item(gs) or not any((g.text or "") in _RELATIONS and id(g) not in listed for g in body):
         return set()
     # row by row: the letters of a numerator and a denominator alternate from left to right (2604.22880 p12's
     # `1 - \frac{Levenshtein(A, B)}{\max(|A|, |B|)}`)

@@ -174,3 +174,35 @@ def test_a_sign_in_another_shape_is_not_lost(tokens, tex):
     for g, t in zip(row, tokens):
         g.text, g.tex = t, T.UNKNOWN if t[0] != "\\" else T.TexToken(t, "atom", None, "corpus")
     assert S.lost_signs(row, tex) == []
+
+
+def test_a_relation_alone_between_commas_relates_nothing():
+    """1803.09123 p3: rows of labels `{V!L,=,n}  {=,V!D,n}` under the formulas of a graph"""
+    labels = line("{Vx,=,n} {=,Vx,n}")
+    assert len(dm._listed(labels.glyphs)) == 2 and not dm._named_functions(labels.glyphs, lambda g: g.is_math)
+    assert not mmd._one_formula(line("|V,=,|n,=,|V,|n"))
+    for row in ("|f(|V,|n) = |a", "= |a,|b,|c"):
+        assert not dm._listed(line(row).glyphs) and mmd._one_formula(line(row))
+
+
+def test_a_numbered_line_of_code_is_no_display():
+    """2303.03192 p7: `38        \\Phi_i = \\Phi_p - \\Phi_s;`"""
+    code = line("|3|8 |a = |b - |c")
+    assert mmd._one_formula(code)
+    for g in code.glyphs[:2]:
+        g.rect = (g.rect[0] - 30, g.rect[1], g.rect[2] - 30, g.rect[3])
+    assert not mmd._one_formula(code)
+
+
+@pytest.mark.parametrize("mark, gap, item", [("(|a)", 5, True), ("(|a)", 0, False), ("|4.", 5, True), ("|4.", 0, False)])
+def test_an_item_of_a_list_is_no_display(mark, gap, item):
+    """lib:6d90e8d27b8b p174: `(a)  (1 + t^2) x - t x = ..`; `(a)b = c` is a formula, and `4.5` a number"""
+    row = line(mark + "|5|b = |c + |d").glyphs
+    n = 2 if mark[-1] == "." else 3
+    for g in row[:n]:
+        g.rect = (g.rect[0] - gap, g.rect[1], g.rect[2] - gap, g.rect[3])
+    assert dm._is_item(row) is item
+
+
+def test_a_bracket_at_the_end_is_no_relation():
+    assert dm._is_item(line("|0|1|2|v|2>").glyphs) and not dm._is_item(line("|f(|x) =").glyphs)

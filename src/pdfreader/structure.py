@@ -740,7 +740,36 @@ def _level(g: GlyphNode) -> float:
     return g.baseline
 
 
+#: white before a left index, in sizes of the row: more than an index keeps from its own base. Behind a slanted letter
+#: a raised one stands up to 0.22 off (309 pages)
+_LEFT_LOW, _LEFT_HIGH = 0.1, 0.3
+
+
 def _attach_scripts(glyphs: list[GlyphNode]):
+    r"""(base, superscripts, subscripts) of a row, as `_scripts_by_base` binds them, with left indices on their letter.
+
+    A script standing off the sign before it and against a letter that has a right index of its own is the letter's:
+    `{}_{1}F_{1}`, written with an empty base. lib:265db6b0a169 p110 had `\dfrac{1}{\Gamma(c)}_{1}F_{1}`.
+    """
+    triples = _scripts_by_base(glyphs)
+    if not triples:
+        return triples
+    size, out = _row_size(glyphs), []
+    for n, (base, sup, sub) in enumerate(triples):
+        after = triples[n + 1] if n + 1 < len(triples) else (None, [], [])
+        marks = sup + sub
+        if (base is not None and base.tex.kind != "bigop" and bool(sup) != bool(sub) and after[0] is not None
+                and (after[0].text or "").isalpha() and after[2]):
+            before = min(g.rect[0] for g in marks) - base.rect[2]
+            behind = after[0].rect[0] - max(g.rect[2] for g in marks)
+            if before > (_LEFT_HIGH if sup else _LEFT_LOW) * size and -0.05 * size < behind < min(before, 0.1 * size):
+                out += [(base, [], []), (None, sup, sub)]
+                continue
+        out.append((base, sup, sub))
+    return out
+
+
+def _scripts_by_base(glyphs: list[GlyphNode]):
     """Split a row into (main glyph, superscripts, subscripts) triples.
 
     Returns None when a script cannot be attributed — a script with no glyph
