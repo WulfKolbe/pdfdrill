@@ -51,7 +51,7 @@ def test_a_sibling_source_is_still_preferred(tmp_path):
 
 
 def test_an_explicit_tex_is_remembered_for_next_time(tmp_path):
-    far = tmp_path / "elsewhere" / "AKolbe-BA.tex"
+    far = tmp_path / "elsewhere" / "BAmuster-XY.tex"
     far.parent.mkdir()
     far.write_text("\\documentclass{scrbook}")
     sc = _Sidecar()
@@ -62,7 +62,7 @@ def test_an_explicit_tex_is_remembered_for_next_time(tmp_path):
 
 def test_the_remembered_path_is_used_when_no_flag_is_given(tmp_path):
     """The whole point: pass --tex once."""
-    far = tmp_path / "elsewhere" / "AKolbe-BA.tex"
+    far = tmp_path / "elsewhere" / "BAmuster-XY.tex"
     far.parent.mkdir()
     far.write_text("\\documentclass{scrbook}")
     sc = _Sidecar({"latex_source_path": str(far)})
@@ -95,15 +95,15 @@ def test_the_memory_is_recovered_from_a_model_built_before_it_existed(tmp_path):
     the library as it stands rather than only to future ingests."""
     srcdir = tmp_path / "thesis"
     srcdir.mkdir()
-    (srcdir / "AKolbe-BA.tex").write_text("\\documentclass{scrbook}")
+    (srcdir / "BAmuster-XY.tex").write_text("\\documentclass{scrbook}")
     blob = tmp_path / "blob"
     blob.mkdir()
     (blob / "model.docmodel.json").write_text(json.dumps({
         "meta": {"bibkey": "k", "latex_source_dir": str(srcdir),
-                 "latex_preamble": {"main": "AKolbe-BA.tex"}},
+                 "latex_preamble": {"main": "BAmuster-XY.tex"}},
         "streams": {}, "objects": [], "alignments": []}))
     got, err = C._locate_latex_source(_pdf(tmp_path), _Sidecar(blob=blob), None)
-    assert err is None and got == srcdir / "AKolbe-BA.tex"
+    assert err is None and got == srcdir / "BAmuster-XY.tex"
 
 
 def test_no_source_anywhere_still_reports_the_plain_message(tmp_path):

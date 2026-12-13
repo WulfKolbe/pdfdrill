@@ -1,7 +1,7 @@
 """A section's page is where its CONTENT is, not where its title is listed.
 
 MathPix reads the printed table of contents as a run of headings, so the Section
-objects took their page from the TOC page: 35 of 38 sections in kolbe2018hubbard
+objects took their page from the TOC page: 35 of 38 sections in sample2020thesis
 claimed page 2 while their content starts on pages 6 through 40.
 
 Visible as page labels marching 5, 2, 6, 2, 7, 2 down the reflow, but the damage

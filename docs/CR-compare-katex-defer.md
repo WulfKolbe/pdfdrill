@@ -63,7 +63,7 @@ this class of drift.)
 ## Note
 
 The already-published `heimUFT-compare.html` and
-`kolbe2018hubbard-compare.html` were hand-patched with this exact wrap and
+`sample2020thesis-compare.html` were hand-patched with this exact wrap and
 browser-verified (310/310 and 115/115 non-empty cells render, 0 errors). This CR
 is to fix the **generator** so future output is correct.
 

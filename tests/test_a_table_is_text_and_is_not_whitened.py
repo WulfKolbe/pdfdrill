@@ -7,7 +7,7 @@ tick values that are not printed anywhere", and the alignment must see "no
 figure strokes to hand to a passing text line".
 
 But both call sites took `figure_boxes`' default, which is figures AND tables.
-MEASURED on a board scan, lib:9027b2a8b957 p2, an invoice-type page:
+MEASURED on a board scan, p2, an invoice-type page:
 
     dark pixels in the table area    printed 190,801   shown to the model 4,757
     whole page                       printed 552,877   shown to the model 229,738

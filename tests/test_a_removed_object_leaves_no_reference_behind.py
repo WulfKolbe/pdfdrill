@@ -18,7 +18,7 @@ document, which is what says they have one cause:
     2312.11532             531            3                     3 /   3
     0864                   412            2                     2 /   2
     lib:c9daf79960c3      7890            1                     1 /   1
-    BH3, US6100897A, lib:5a5c76391c9c, lib:9027b2a8b957: none
+    BH3, US6100897A, lib:5a5c76391c9c, a board scan: none
 
 170 in all, every one of them listed by a Section. `parent` and
 `props["parent_section"]` are clean at zero, because the structure pass

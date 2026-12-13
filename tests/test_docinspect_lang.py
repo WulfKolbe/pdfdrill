@@ -127,7 +127,7 @@ def test_html_carries_the_language_list_and_a_persisted_choice():
     DOCUMENT (localStorage keyed by bibkey), so changing page keeps it."""
     m = _model([{"id": "p1", "type": "Paragraph", "props": {
         "text": "translated", "text_source": "übersetzt", "page": 1},
-        "realizations": []}], bibkey="kolbe2018hubbard")
+        "realizations": []}], bibkey="sample2020thesis")
     doc = docinspect.build_inspector_html(m, pages={}, title="t")
     data = json.loads(doc.split("const DATA = ", 1)[1].split(";\n", 1)[0])
     assert len(data["languages"]) == 2

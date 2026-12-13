@@ -13,7 +13,7 @@ THE FIXTURE is not a single-purpose synthetic (the shape test_conserve.py
 uses for isolated behaviour) — it carries ONE object of every type the
 2026-09 transclusion-audit measured LIVE as unreachable on a real document
 (1811.06102 for Theorem/Proof, narcissus for CodeListing, 2602.12042v1 for
-Algorithm/AlgorithmStep, kolbe2018hubbard for Link/List; MathTail had no
+Algorithm/AlgorithmStep, sample2020thesis for Link/List; MathTail had no
 live sample, so its shape is built from `cmd_tailsplit`'s own docstring
 instead), plus one of every BY_DESIGN type (Page, Table+TableCell+TableRow,
 Toc). It is deliberately not a copy of any one real `model.docmodel.json`
@@ -146,7 +146,7 @@ def _gated_fixture() -> Document:
                                          role="surface"))
     doc.add(step_obj)
 
-    # ---- VIOLATION: Link (kolbe2018hubbard: promoted from PDF hyperlink
+    # ---- VIOLATION: Link (sample2020thesis: promoted from PDF hyperlink
     # annotations, `src/pdfdrill/annotations.py`; no projector reference.)
     link_a = mp.append(text="see http://example.org", _page=1,
                        _line_index=8, type="text")
@@ -157,7 +157,7 @@ def _gated_fixture() -> Document:
                                          role="surface"))
     doc.add(link_obj)
 
-    # ---- VIOLATION: List (kolbe2018hubbard: `cmd_lists` builds a pure
+    # ---- VIOLATION: List (sample2020thesis: `cmd_lists` builds a pure
     # nesting/structure marker, no TITLE_SHAPES row, no projector reference —
     # the underlying ListItems can still be reachable on their own, which is
     # exactly why this is measured on the List object, not its items.)

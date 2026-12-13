@@ -55,7 +55,6 @@ EVIDENCE (library, deny-by-default git; never committed to this repo)
   ~/pdfdrill-library/out/656/named_documents.json  penev_A, penev_B,
                                                     1811.06102, narcissus,
                                                     2602.12042v1,
-                                                    kolbe2018hubbard,
                                                     SteerableWavelet...:
                                                     objects, counts,
                                                     violations, by_design,
@@ -114,7 +113,6 @@ WHAT WAS BUILT
                       violations before housekeeping.
   src/docops/conserve_baseline.json   NEW. The committed ratchet, DATA:
                       penev_A, penev_B, 1811.06102, narcissus,
-                      2602.12042v1, kolbe2018hubbard,
                       SteerableWaveletFramesBasedontheRieszTransform — the
                       documents named in this brief plus the ones the
                       audit live-verified. Not the full 1,362-document
@@ -145,7 +143,6 @@ WHAT WAS BUILT
   tests/test_conserve_gate.py   NEW, 13 tests. A fixture carrying ONE
                       object of every BY_DESIGN and every VIOLATION type
                       the transclusion-audit measured live (1811.06102,
-                      narcissus, 2602.12042v1, kolbe2018hubbard — named in
                       the fixture's own docstring so a future reader knows
                       which real documents its shapes come from), pinned to
                       a baseline that matches it exactly. Both directions
@@ -334,7 +331,6 @@ DEVIATION FROM THE BRIEF, STATED PLAINLY (fix round 1, finding 8)
   named subset of REAL documents is committed. `tests/test_conserve_gate.py`
   substitutes ONE synthetic Document assembled from the real object shapes
   the transclusion-audit measured live on four real documents (1811.06102,
-  narcissus, 2602.12042v1, kolbe2018hubbard, each named in the fixture's own
   docstring) — a fixture INFORMED by real models, not a real model or a
   subset of them. The reason is rule 19, not a shortcut: those four
   documents' `model.docmodel.json` files are private, license-bound content

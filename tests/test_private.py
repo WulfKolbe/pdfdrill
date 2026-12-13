@@ -6,6 +6,7 @@ import hashlib
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,22 +21,35 @@ INVOICE = "Rechnung 2026-07 Kunde (privat) – Scan"
 
 
 class PrivateIds(unittest.TestCase):
-    def test_the_list_is_drillgroups(self):
-        self.assertEqual(private.PRIVATE_DOCS,
-                         {"lib:9027b2a8b957", "scan-20260723-1130", "scan_20260530_213608"})
+    def test_the_repository_holds_no_list(self):
+        src = (ROOT / "src/pdfdrill/private.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"\b[0-9a-f]{12}\b", src), [])
+        self.assertFalse(hasattr(private, "PRIVATE_DOCS"))
+        listed = subprocess.run(["git", "ls-files", private.LOCAL_LIST], cwd=ROOT, capture_output=True, text=True).stdout
+        self.assertEqual(listed, "")
+
+    def test_without_the_list_no_library_is_walked(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as lib, mock.patch.object(private, "LIST_FILE", None):
+            for walk in (private.library_names, private.library_dirs, lambda r: private.library_glob(r, "*.pdf"),
+                         lambda r: private.is_private("2004.05631v1")):
+                with self.assertRaises(private.NoPrivateList) as said:
+                    walk(lib)
+                self.assertIn(private.LOCAL_LIST, str(said.exception))
+
+    def test_the_variable_names_the_file(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as top:
+            f = pathlib.Path(top, "mine.txt")
+            with mock.patch.dict(os.environ, {private.LIST_VARIABLE: str(f)}):
+                self.assertIsNone(private.list_file())       # named and not there: no list, not the next one
+                f.write_text("")
+                self.assertEqual(private.list_file(), f)
+                self.assertEqual(private.read_list(f), (frozenset(), ()))
 
     def test_doc_id_is_of_the_name(self):
         self.assertEqual(private.doc_id("2004.05631v1"), "2004.05631v1")
         self.assertEqual(private.doc_id("arxiv.2002.06055"), "arxiv.2002.06055")
         long = "Infineon-motorcontrol_handbook-v01"
         self.assertEqual(private.doc_id(long), "lib:" + hashlib.sha256(long.encode()).hexdigest()[:12])
-
-    def test_private_by_name(self):
-        for n in ("scan-20260723-1130", "scan_20260530_213608", "lib_9027b2a8b957-p0003", "lib:9027b2a8b957"):
-            self.assertTrue(private.is_private(n), n)
-        with mock.patch.object(private, "LOCAL_PATTERNS", ()):     # the committed ids alone
-            for n in ("arxiv.2002.06055", "scan-20260723-1131", "lib_9027b2a8b958-p0003", "2004.05631v1"):
-                self.assertFalse(private.is_private(n), n)
 
 
 class TheLocalList(unittest.TestCase):
@@ -66,11 +80,14 @@ class TheLocalList(unittest.TestCase):
             f = pathlib.Path(top, "a", private.LOCAL_LIST)
             f.parent.mkdir(parents=True)
             f.write_text("0123456789ab\nba9876543210\n~note-\\d+\n")
-            ids, patterns = private.local_list(here)
+            with mock.patch.dict(os.environ):
+                os.environ.pop(private.LIST_VARIABLE, None)
+                self.assertEqual(private.list_file(here).resolve(), f.resolve())
+            ids, patterns = private.read_list(f)
             self.assertEqual(ids, {"0123456789ab", "ba9876543210"})
             f.write_text("0123456789ab\nnot an id\n")
             with self.assertRaises(ValueError):
-                private.local_list(here)
+                private.read_list(f)
         with mock.patch.object(private, "LOCAL_PATTERNS", patterns):
             self.assertTrue(private.is_private("note-12") and private.is_private("note-12-p0004"))
             self.assertFalse(private.is_private("note-12b") or private.is_private("my-note-12"))
@@ -95,7 +112,7 @@ class NeverOpened(unittest.TestCase):
                         touched.append((real.__name__, os.fspath(p)))
                     return real(p, *a, **k)
                 return f
-            with mock.patch.object(private, "PRIVATE_DOCS", private.PRIVATE_DOCS | {private.doc_id(INVOICE)}), \
+            with mock.patch.object(private, "LOCAL_HASHES", frozenset({private.name_hash(INVOICE)})), \
                     mock.patch.object(builtins, "open", guard(builtins.open)), \
                     mock.patch.object(os, "stat", guard(os.stat)), \
                     mock.patch.object(os, "scandir", guard(os.scandir)), \

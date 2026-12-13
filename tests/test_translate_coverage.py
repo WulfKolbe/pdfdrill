@@ -5,7 +5,7 @@ stopped, on the reasoning that "math/code/image/table objects are not
 natural-language prose". True of an image; false of its CAPTION. So an English
 view of a German thesis showed English paragraphs interleaved with German figure
 captions ("Figure 1.1. Darstellung einer Heisenberg-Kette …") and a wholly German
-table of contents — measured on kolbe2018hubbard as 37 untranslated of the first
+table of contents — measured on sample2020thesis as 37 untranslated of the first
 59 rendered nodes.
 
 A partially translated document is worse than an untranslated one: the reader

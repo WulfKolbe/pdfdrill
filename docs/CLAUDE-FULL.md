@@ -239,7 +239,7 @@ Both are self-contained (they add `src/` to `sys.path`).
   durably). Precedence: explicit `--bibkey` > sidecar > model meta > filename
   stem. A clean arXiv id (`2004.05631v1`) is preserved as-is; a junky stem
   (`993787212-…`) prints a `--bibkey` tip. Verified on the AKolbe BA thesis:
-  `--bibkey kolbe2018hubbard` → titles `kolbe2018hubbard_EQ0001`…, the 6 Julia
+  `--bibkey sample2020thesis` → titles `sample2020thesis_EQ0001`…, the 6 Julia
   listings render as code (not 6 failed SVGs).
 
 ## Multi-document scan triage (`continuity` / `entities` / `segment`)

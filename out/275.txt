@@ -1,7 +1,6 @@
 275 — what a folder rename must touch
 ==============================================================================
 
-Measured on real drilled folders (0008113v1, 2409.18839, kolbe2018hubbard,
 0049). Two names are in play and they are not the same thing:
 
     FOLDER STEM   the directory name, and the `<stem>.*` filenames in it

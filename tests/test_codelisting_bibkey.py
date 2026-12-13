@@ -115,10 +115,10 @@ def test_code_diagram_in_section_body_not_imaged():
 def test_resolve_and_junk_hint():
     from pdfdrill.commands import resolve_bibkey, _bibkey_hint
     assert resolve_bibkey(Path("/x/2004.05631v1.pdf")) == "2004.05631v1"   # clean stem kept
-    assert resolve_bibkey(Path("/x/a.pdf"), explicit="kolbe2018hubbard") == "kolbe2018hubbard"
+    assert resolve_bibkey(Path("/x/a.pdf"), explicit="sample2020thesis") == "sample2020thesis"
     assert "Tip" in _bibkey_hint("993787212-Burkhard-Heim")   # junky leading digits
     assert _bibkey_hint("2004.05631v1") == ""                  # arXiv id not flagged
-    assert _bibkey_hint("kolbe2018hubbard") == ""
+    assert _bibkey_hint("sample2020thesis") == ""
 
 
 def test_bibkey_threads_and_persists():
@@ -126,22 +126,22 @@ def test_bibkey_threads_and_persists():
     from pdfdrill.sidecar import Sidecar
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        pdf = d / "AKolbe-BA.pdf"; pdf.write_bytes(b"%PDF-1.4\n")
-        (d / "AKolbe-BA.lines.json").write_text(json.dumps(
+        pdf = d / "BAmuster-XY.pdf"; pdf.write_bytes(b"%PDF-1.4\n")
+        (d / "BAmuster-XY.lines.json").write_text(json.dumps(
             {"source": _READER, "pages": [
             {"page": 1, "image_id": "i", "lines": [
                 {"id": "l1", "type": "text", "text": "Hello world.",
                  "text_display": "Hello world."}]}]}))
-        out = cmd_model(pdf, bibkey="kolbe2018hubbard")
-        assert "kolbe2018hubbard" in out
-        assert Sidecar(pdf).get_evidence("bibkey") == "kolbe2018hubbard"
+        out = cmd_model(pdf, bibkey="sample2020thesis")
+        assert "sample2020thesis" in out
+        assert Sidecar(pdf).get_evidence("bibkey") == "sample2020thesis"
         # tiddlers reuses the persisted key (no --bibkey) for titles + filename.
         cmd_tiddlers(pdf)
-        tf = d / "AKolbe-BA.pdf.drill" / "kolbe2018hubbard.tiddlers.json"
+        tf = d / "BAmuster-XY.pdf.drill" / "sample2020thesis.tiddlers.json"
         assert tf.exists()
         titles = [x["title"] for x in json.loads(tf.read_text())]
-        assert any(t.startswith("kolbe2018hubbard_") for t in titles)
-        assert "kolbe2018hubbard" in titles      # landing/document tiddler
+        assert any(t.startswith("sample2020thesis_") for t in titles)
+        assert "sample2020thesis" in titles      # landing/document tiddler
 
 
 if __name__ == "__main__":

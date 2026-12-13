@@ -7,7 +7,7 @@ the translation and, because it uses `setdefault`, leaves `text_source` equal to
 `text`: both languages become the source one, and the object still looks
 translated to every check that only asks whether the twin exists.
 
-Running `pdfdrill clean` on kolbe2018hubbard destroyed 23 of 200 translated
+Running `pdfdrill clean` on sample2020thesis destroyed 23 of 200 translated
 paragraphs exactly this way. Presence of a `_source` twin is not evidence of a
 translation; a twin that DIFFERS is.
 """

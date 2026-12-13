@@ -192,7 +192,6 @@
   "report": 24,
   "rph8-g15q": 1,
   "s41598-022-06895-0": 1,
-  "scan_20260530_231637": 1,
   "ziegenhagen": 1
  },
  "hits": [
@@ -4371,15 +4370,6 @@
    "uniformity_silent": true,
    "latex": "\\begin{gathered} \\pm g_{0} \\cdot g_{0}= \\pm g_{00}>0, \\\\ -\\left(g_{1} \\wedge g_{0}\\right) \\cdot\\left(g_{0} \\wedge g_{1}\\right)=-\\operatorname{det}\\left(\\begin{array}{ll} g_{00}, & g_{01} \\\\ g_{10}, & g_{11} \\end{array}\\right)>0, \\\\ \\pm\\left",
    "doc": "s41598-022-06895-0"
-  },
-  {
-   "node": "obj_09b86e446257",
-   "type": "Formula",
-   "field": "latex",
-   "detail": "array{ll} declares 2, rows [3] disagree (row 3 has 1)",
-   "uniformity_silent": true,
-   "latex": "\\begin{array}{ll}\\text { 类点 } & 1-76870-02-015769 \\\\ \\text { 真要 } & 0016104 \\\\ 0001 / 0003\\end{array}",
-   "doc": "scan_20260530_231637"
   },
   {
    "node": "obj_97e79c6bba5c",

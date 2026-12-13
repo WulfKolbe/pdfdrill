@@ -9,7 +9,7 @@ truncation was visible at all was `finish: length` in the call log, which
 nothing read.
 
 The board already knew this failure on this model ("every read aborts on
-Ollama's repeat limit (dot leaders)" — board.md, scan-20260723-1130 p2). What
+Ollama's repeat limit (dot leaders)" — board.md, scan-a p2). What
 pdfdrill had was no limit at all.
 
 Two signals, deliberately: `finish_reason == "length"` is the host's own and
@@ -92,7 +92,7 @@ def test_a_loop_is_dropped_and_reported(tmp_path, monkeypatch):
 
 def test_a_host_that_refuses_one_part_has_not_refused_the_document(
         tmp_path, monkeypatch):
-    """MEASURED on the board's own scan-20260723-1130, whose row reads "every
+    """MEASURED on the board's own scan-a, whose row reads "every
     read aborts on Ollama's repeat limit (dot leaders)": the host answers
     `HTTP 500 {"error": "prediction aborted, token repeat limit reached"}`.
     That propagated, and `glyphscan` lost the WHOLE DOCUMENT — "Nothing was

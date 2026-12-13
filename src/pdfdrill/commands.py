@@ -7719,7 +7719,7 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     serialized Document to <pdf>.drill/model.docmodel.json and records counts
     (objects, equations, equations carrying a CDN image) in the sidecar.
 
-    `bibkey` sets the tiddler-prefix / object namespace (e.g. `kolbe2018hubbard`)
+    `bibkey` sets the tiddler-prefix / object namespace (e.g. `sample2020thesis`)
     used by `tiddlers`/`report`/`compare`; it is persisted in the sidecar so
     later commands reuse it without re-passing `--bibkey`. Defaults to the
     filename stem (preserving clean arXiv ids like `2004.05631v1`).

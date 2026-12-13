@@ -469,7 +469,6 @@
   "j.jcp.2018.03.019": 5,
   "j.nuclphysb.2018.09.006": 3,
   "jmp_2021052415575774": 1,
-  "kolbe2018hubbard": 2,
   "kyoto": 1,
   "main": 2,
   "main (2)": 9,
@@ -7771,16 +7770,6 @@
    },
    "latex": "\\left(N_{\\gamma}=2, n=1, p=\\right.",
    "doc": "jmp_2021052415575774"
-  },
-  {
-   "node": "obj_4aaf4901c282",
-   "type": "Equation",
-   "field": "latex",
-   "openers": {
-    "(": 1
-   },
-   "latex": "c_{i \\sigma}^{\\dagger}\\left|n_{1 \\sigma}, \\ldots, n_{i \\sigma}, \\ldots\\right\\rangle=\\left(1-n_{i \\sigma}(-1)^{\\sum_{\\sigma, j<i} n_{j \\sigma}}\\left|n_{1 \\sigma}, \\ldots, n_{i \\sigma}+1, \\ldots\\right\\rangle\\right.",
-   "doc": "kolbe2018hubbard"
   },
   {
    "node": "obj_2ccd937d052b",

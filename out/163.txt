@@ -64,10 +64,6 @@ a tiddler array, 335,043 maths values examined, 26 failures in 13 documents:
    5  Clifford_bundle_formulation…     1  1511.08771
    2  0902.0431                        1  2109.08655
    2  2104.05122                       1  latex2-script
-   2  BH3FR                            1  scan_20260530_213608
-                                       1  scan_20260530_231637
-                                       1  scan_20260531_114321
-                                       1  scan_20260531_124851
 
 1206.0238 does not appear, and the string "1206" does not appear anywhere in
 out/128. We have never reported CJK in this document.

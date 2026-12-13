@@ -111,7 +111,7 @@ Which denominator applies depends on what is being scored:
   T4 (1) latex -> SLT          use B (21,230). Parsing needs no geometry;
   T4 (2) SLT <-> .lg round-trip     this is the corpus the 99.8% parse rate
                                     and the lossless round-trip were measured on.
-  T4 (3) the floor             use A-with-geometry (59, over kolbe2018hubbard
+  T4 (3) the floor             use A-with-geometry (59, over sample2020thesis
                                     and 2510.11170v2). The floor scores pdfminer
                                     CHARACTERS AND POSITIONS, so an equation
                                     with no rectangle cannot be scored at all.

@@ -67,7 +67,7 @@ from .pagemd import Item
 #: default. Every reason `yololayout.whiten` gives is about a picture — "the
 #: model … invent[s] axis labels and tick values", "no figure strokes to hand to
 #: a passing text line" — and a TABLE IS TEXT. MEASURED on a board scan
-#: (lib:9027b2a8b957 p2, an invoice-type page): 97.5 % of the table area's ink
+#: (a board scan, p2, an invoice-type page): 97.5 % of the table area's ink
 #: and 58 % of the page's was erased before the model saw it, the model then
 #: transcribed about 15 of the page's ~100 printed lines, the assembler spread
 #: those 15 over ~100 ink rows (a 5-word line 6 px tall), and `gd3-learn`
@@ -1519,7 +1519,7 @@ def read_page(png: Path, work: Path, *, blob_dir: Optional[Path] = None,
                                     max_tokens=max_tokens)
         except Exception as e:                                # noqa: BLE001
             # A HOST THAT REFUSES ONE CHUNK HAS NOT REFUSED THE DOCUMENT.
-            # MEASURED on the board's own scan-20260723-1130, the slice whose
+            # MEASURED on the board's own scan-a, the slice whose
             # row reads "every read aborts on Ollama's repeat limit (dot
             # leaders)": the host answers
             #     HTTP 500 {"error": "prediction aborted, token repeat limit

@@ -6,7 +6,7 @@ renders. Inline two of them into one HTML page and the second figure's `use`
 elements resolve to the FIRST figure's glyphs, because an id is document-global
 and the first definition wins.
 
-Measured on kolbe2018hubbard: 9 inline SVGs, 25 ids defined more than once
+Measured on sample2020thesis: 9 inline SVGs, 25 ids defined more than once
 (`page1` nine times), and 112 of 336 glyph references — 33% — drawing a glyph
 from a different figure. It is silent: the figure renders, with wrong letters.
 

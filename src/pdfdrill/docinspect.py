@@ -134,7 +134,7 @@ def svg_inline(svg: Any, token: "str | None" = None) -> str:
     FILE, so every figure restarts at g0-1; inlined into one page the second
     figure's `<use href="#g0-48">` resolved to the FIRST figure's glyph and the
     figure rendered with the wrong letters — 33% of the glyph references on
-    kolbe2018hubbard. See `pdfdrill.svg_ids`.
+    sample2020thesis. See `pdfdrill.svg_ids`.
     """
     from .svg_ids import inline_body
     return inline_body(svg, token)

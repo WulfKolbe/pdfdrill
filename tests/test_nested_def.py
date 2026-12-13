@@ -9,7 +9,7 @@ standalone definition. Lifted out of its context the parameters are unbound:
 
 yielded, additionally, `\\def\\lst@opliterate{#1}` — and `#1` with no parameter
 text is `! Illegal parameter number in definition of \\lst@opliterate`, which
-failed all 9 TikZ/table graphics of a real thesis (AKolbe-BA, listings hacks in
+failed all 9 TikZ/table graphics of a real thesis (BAmuster-XY, listings hacks in
 its preamble).
 """
 import sys

@@ -6,7 +6,7 @@ EVERY reading in the Gemma4 inspect set (2957de8, yolo) carries
 `px_per_pt: None` -- 1317 pages over ten documents, 0864 5, 1805.01788 10,
 2312.11532 11, lib:5a5c76391c9c 14, US6100897A 18, BH3 174,
 lib:c9daf79960c3 288, lib:008d43e5db48 370, lib:d68e0271bd4d 425,
-lib:9027b2a8b957 2. And it is not a Gemma4 gap: the MathPix references for
+a board scan, page 2. And it is not a Gemma4 gap: the MathPix references for
 0864, 1805.01788 and 2312.11532 declare None on all 26 of their pages too.
 
 So the KEY IS PRESENT AND ITS VALUE IS NULL, which is the shape that breaks

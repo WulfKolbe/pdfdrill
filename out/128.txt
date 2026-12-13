@@ -37,10 +37,6 @@ BY DOCUMENT (13 affected)
       1  1511.08771
       1  2109.08655
       1  latex2-script
-      1  scan_20260530_213608
-      1  scan_20260530_231637
-      1  scan_20260531_114321
-      1  scan_20260531_124851
 
 EVERY FAILING VALUE
 ------------------------------------------------------------------------
@@ -67,10 +63,6 @@ Clifford_bundle_formulation_of_BF_   021     0.005  ideographic description char
 latex2-script_EQ0002                 005     0.000  ideographic description character U+2FFB (⿻)
 p1810-miliaraki_FO0158                 -       ---  ideographic description character U+2FF4 (⿴)
 p1810-miliaraki_FO0257                 -       ---  CJK ideograph U+5186 (円)
-scan_20260530_213608_FO0001            -       ---  CJK ideograph U+7C7B (类)
-scan_20260530_231637_FO0001            -       ---  CJK ideograph U+7C7B (类)
-scan_20260531_114321_FO0001            -       ---  CJK ideograph U+5A04 (娄)
-scan_20260531_124851_FO0001            -       ---  CJK ideograph U+6807 (标)
 
 SPECIFICITY — the check that decides whether this validator is safe
 ------------------------------------------------------------------------

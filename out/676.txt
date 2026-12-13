@@ -231,7 +231,6 @@ let the listing say "not a transclusion site" instead, and would let
 A GAP FOUND WHILE CHECKING THIS, out of scope and recorded: the conserve
 ratchet (656, `src/docops/conserve_baseline.json`) covers SEVEN documents —
 1811.06102, 2602.12042v1, SteerableWaveletFramesBasedontheRieszTransform,
-kolbe2018hubbard, narcissus, penev_A and one more — and NONE of the 20
 published ones. `conserve --gate` on kohlhase-omdoc therefore fails with "no
 baseline row for this bibkey — zero tolerance" and names Citation (533) and
 CodeListing (195) as new unreachable types. That is pre-existing and

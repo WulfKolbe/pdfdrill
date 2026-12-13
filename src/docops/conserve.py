@@ -206,7 +206,7 @@ BY_DESIGN: dict[str, str] = {
 #: placed in any Section's `children` at all — exactly what
 #: `test_conserve.py`'s own passing (g) proves
 #: (`test_g_a_paragraph_under_an_unreachable_section_is_unreachable`) and
-#: what 646-g/646-j found on real documents (kolbe2018hubbard's empty-
+#: what 646-g/646-j found on real documents (sample2020thesis's empty-
 #: caption subsections; penev_B's 15 page-1 paragraphs in no Section's
 #: children).
 _BLOCK_LEVEL_REASON = (

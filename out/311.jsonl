@@ -606,8 +606,6 @@
 {"doc": "AIAA2010-021-NFF-1", "equations": 16, "formulas": 158, "eq_below": 0, "fo_below": 0, "with_confidence": 16, "worst": 0.9512417090591043, "pdf_pages": null, "bytes": 2371459}
 {"doc": "AIAA5595JCP2007DarkAbbreviated", "equations": 15, "formulas": 86, "eq_below": 0, "fo_below": 0, "with_confidence": 15, "worst": 0.998046875, "pdf_pages": null, "bytes": 1779776}
 {"doc": "AIP2010Hauser", "equations": 14, "formulas": 150, "eq_below": 0, "fo_below": 0, "with_confidence": 14, "worst": 0.6908411979675293, "pdf_pages": null, "bytes": 2407263}
-{"doc": "AKolbe20260316_Bundeskasse", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 132691}
-{"doc": "AKolbe20260316_stadtkasse", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 158532}
 {"doc": "A_Class_of_Conceptual_Spaces_Consisting_of_Boundar", "equations": 50, "formulas": 284, "eq_below": 0, "fo_below": 0, "with_confidence": 50, "worst": 0.78515625, "pdf_pages": null, "bytes": 3203014}
 {"doc": "A_Survey_on_Quaternion_Algebra_and_Geometric_Algebra_Applications_in_Engineering_and_Computer_Science_19952020", "equations": 65, "formulas": 271, "eq_below": 4, "fo_below": 0, "with_confidence": 65, "worst": 0.24942977762030505, "pdf_pages": null, "bytes": 10068434}
 {"doc": "A_Tensor_Based_Data_Model_for_Polystore_An_Applica", "equations": 3, "formulas": 82, "eq_below": 0, "fo_below": 0, "with_confidence": 3, "worst": 0.5229411965865438, "pdf_pages": null, "bytes": 2370035}
@@ -995,8 +993,6 @@
 {"doc": "W16-2909", "equations": 0, "formulas": 9, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1097610}
 {"doc": "WCFS_2021_MawhorterPeter_Fractalcoordinatesfo", "equations": 0, "formulas": 33, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1801591}
 {"doc": "WDorg4", "equations": 78, "formulas": 2373, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 34088045}
-{"doc": "WKolbe20250829_ELSTER", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 92004}
-{"doc": "WKolbe_Rechnung_FrontscheibeA6_2025", "equations": 0, "formulas": 24, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 671053}
 {"doc": "WallingTalk", "equations": 26, "formulas": 83, "eq_below": 0, "fo_below": 0, "with_confidence": 26, "worst": 0.6793352896347642, "pdf_pages": null, "bytes": 1099398}
 {"doc": "Week_14", "equations": 0, "formulas": 19, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 473421}
 {"doc": "ZZ Top Volume 1 Guitar Vocal CLASSIC Authentic Guitar-Tab Edition includes complete Solos (Hamstein Music) (z-lib.org)", "equations": 0, "formulas": 50, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1012527}
@@ -1006,7 +1002,6 @@
 {"doc": "agt.2013.13.2193", "equations": 12, "formulas": 115, "eq_below": 1, "fo_below": 0, "with_confidence": 12, "worst": 0.21640894045475534, "pdf_pages": null, "bytes": 1459676}
 {"doc": "akbc2014_submission_13", "equations": 0, "formulas": 28, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 878366}
 {"doc": "akbc2014_submission_8", "equations": 5, "formulas": 46, "eq_below": 1, "fo_below": 0, "with_confidence": 5, "worst": 0.33673232063734043, "pdf_pages": null, "bytes": 1286812}
-{"doc": "akolberesultsmaster", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 13423}
 {"doc": "algebraicQM", "equations": 0, "formulas": 64, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 678150}
 {"doc": "angled-survey", "equations": 31, "formulas": 296, "eq_below": 0, "fo_below": 0, "with_confidence": 31, "worst": 0.841796875, "pdf_pages": null, "bytes": 3524747}
 {"doc": "anglemaps_SIGGRAPH_2015", "equations": 22, "formulas": 122, "eq_below": 1, "fo_below": 0, "with_confidence": 22, "worst": 0.18984900482891437, "pdf_pages": null, "bytes": 2954742}
@@ -1078,7 +1073,6 @@
 {"doc": "fe901db790b36bc93b47bc24f37c1b5c_lec8", "equations": 38, "formulas": 53, "eq_below": 0, "fo_below": 0, "with_confidence": 38, "worst": 0.505206823348999, "pdf_pages": null, "bytes": 1293680}
 {"doc": "fgene-13-927222", "equations": 14, "formulas": 55, "eq_below": 0, "fo_below": 0, "with_confidence": 14, "worst": 0.5836091041564941, "pdf_pages": null, "bytes": 2113191}
 {"doc": "fgene-13-927222 (1)", "equations": 14, "formulas": 55, "eq_below": 0, "fo_below": 0, "with_confidence": 14, "worst": 0.5836091041564941, "pdf_pages": null, "bytes": 2114658}
-{"doc": "finanzamt2026", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 92758}
 {"doc": "first", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 7757}
 {"doc": "flattened", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1422}
 {"doc": "fncom-16-1078150", "equations": 44, "formulas": 58, "eq_below": 2, "fo_below": 0, "with_confidence": 44, "worst": 0.10980583736276715, "pdf_pages": null, "bytes": 3809363}
@@ -1125,14 +1119,12 @@
 {"doc": "keller-helmert-icaps2013", "equations": 8, "formulas": 84, "eq_below": 1, "fo_below": 0, "with_confidence": 8, "worst": 0.4881927967071533, "pdf_pages": null, "bytes": 3331504}
 {"doc": "kira_kempinska_GIS2017", "equations": 7, "formulas": 27, "eq_below": 0, "fo_below": 0, "with_confidence": 7, "worst": 0.962890625, "pdf_pages": null, "bytes": 793556}
 {"doc": "kolbe", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 96857}
-{"doc": "kolbe2018hubbard", "equations": 61, "formulas": 238, "eq_below": 0, "fo_below": 0, "with_confidence": 61, "worst": 0.523907052011964, "pdf_pages": null, "bytes": 5905678}
 {"doc": "kp_output", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1422}
 {"doc": "kyoto", "equations": 47, "formulas": 145, "eq_below": 1, "fo_below": 0, "with_confidence": 47, "worst": 0.38098720724804025, "pdf_pages": null, "bytes": 2404768}
 {"doc": "latex2-script", "equations": 2, "formulas": 4, "eq_below": 1, "fo_below": 0, "with_confidence": 1, "worst": 4.684436387656353e-06, "pdf_pages": null, "bytes": 440928}
 {"doc": "lattic_constants_bigmodel", "equations": 9, "formulas": 30, "eq_below": 0, "fo_below": 0, "with_confidence": 9, "worst": 1, "pdf_pages": null, "bytes": 397443}
 {"doc": "ldow2014_paper_03", "equations": 8, "formulas": 105, "eq_below": 4, "fo_below": 0, "with_confidence": 8, "worst": 0.05595481930114665, "pdf_pages": null, "bytes": 2813685}
 {"doc": "lecture01", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 18045}
-{"doc": "leitz_label_kolbe", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 13590}
 {"doc": "lenort", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 78645}
 {"doc": "lie1", "equations": 29, "formulas": 51, "eq_below": 1, "fo_below": 0, "with_confidence": 29, "worst": 0.24825062110079996, "pdf_pages": null, "bytes": 950929}
 {"doc": "linguist", "equations": 0, "formulas": 16, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 905567}
@@ -1281,31 +1273,6 @@
 {"doc": "s41598-022-26602-3", "equations": 17, "formulas": 103, "eq_below": 0, "fo_below": 0, "with_confidence": 17, "worst": 0.681640625, "pdf_pages": null, "bytes": 1562523}
 {"doc": "s42256-022-00556-7", "equations": 20, "formulas": 276, "eq_below": 3, "fo_below": 0, "with_confidence": 20, "worst": 0.38786551872436165, "pdf_pages": null, "bytes": 6023256}
 {"doc": "saarland.univ.web.rev", "equations": 6, "formulas": 56, "eq_below": 0, "fo_below": 0, "with_confidence": 6, "worst": 0.5611887273844332, "pdf_pages": null, "bytes": 1079786}
-{"doc": "scan_20260527_202821", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 417232}
-{"doc": "scan_20260527_203727", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 418545}
-{"doc": "scan_20260527_204203", "equations": 0, "formulas": 12, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 354984}
-{"doc": "scan_20260528_211713", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 132040}
-{"doc": "scan_20260530_205842", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 159753}
-{"doc": "scan_20260530_210015", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 137844}
-{"doc": "scan_20260530_210342", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 208463}
-{"doc": "scan_20260530_210514", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 84133}
-{"doc": "scan_20260530_210623", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 62202}
-{"doc": "scan_20260530_211129", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 141832}
-{"doc": "scan_20260530_211808", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1503}
-{"doc": "scan_20260530_212419", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1503}
-{"doc": "scan_20260530_212914", "equations": 0, "formulas": 3, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 107615}
-{"doc": "scan_20260530_213421", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 94773}
-{"doc": "scan_20260530_213608", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 98175}
-{"doc": "scan_20260530_213818", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 92143}
-{"doc": "scan_20260530_214259", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1487}
-{"doc": "scan_20260530_230729", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 1487}
-{"doc": "scan_20260530_231215", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 95011}
-{"doc": "scan_20260530_231637", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 112378}
-{"doc": "scan_20260531_114026", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 56690}
-{"doc": "scan_20260531_114321", "equations": 0, "formulas": 2, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 111409}
-{"doc": "scan_20260531_124307", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 44575}
-{"doc": "scan_20260531_124851", "equations": 0, "formulas": 1, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 149597}
-{"doc": "scan_20260531_125820", "equations": 0, "formulas": 0, "eq_below": 0, "fo_below": 0, "with_confidence": 0, "worst": null, "pdf_pages": null, "bytes": 140207}
 {"doc": "schenkel", "equations": 8, "formulas": 62, "eq_below": 0, "fo_below": 0, "with_confidence": 8, "worst": 0.6298828125, "pdf_pages": null, "bytes": 1176682}
 {"doc": "schibuolapaper", "equations": 6, "formulas": 77, "eq_below": 0, "fo_below": 0, "with_confidence": 6, "worst": 0.9055163860321045, "pdf_pages": null, "bytes": 4400312}
 {"doc": "sdisoth2013", "equations": 47, "formulas": 146, "eq_below": 1, "fo_below": 0, "with_confidence": 47, "worst": 0.23074275150178, "pdf_pages": null, "bytes": 2319904}

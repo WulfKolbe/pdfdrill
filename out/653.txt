@@ -377,7 +377,6 @@ AFTER THE FIX (review finding 1: the whole point of this section)
   read "bad" for their OWN real anchor counts, unchanged from 646/652:
     penev_A: 243 unclaimed, 29 doubly-claimed
     penev_B, SteerableWaveletFramesBasedontheRieszTransform, narcissus,
-    kolbe2018hubbard: also "bad", each for its own real anchor counts
   PLUS 1,191 non-baseline bibkeys that ALSO carry a real, nonzero
   unclaimed and/or doubly-claimed anchor count — genuine, baseline-
   independent transclusion defects, not ratchet noise. Named examples

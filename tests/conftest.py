@@ -45,3 +45,11 @@ if str(ROOT) not in sys.path:
 SRC = ROOT / "src"
 if SRC.is_dir() and str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+
+# A LIBRARY IS WALKED ONLY WHERE THE MACHINE SAYS WHAT IS PRIVATE (pdfdrill/private.py). A fresh clone has no such file,
+# and its tests walk stand-in libraries they made themselves: there the empty list stands in, for child processes too.
+import os  # noqa: E402
+
+if not os.environ.get("PDFDRILL_PRIVATE_LIST") and not any(
+        (up / "work/private-ids.txt").is_file() for up in Path(__file__).resolve().parents):
+    os.environ["PDFDRILL_PRIVATE_LIST"] = str(Path(__file__).resolve().parent / "data" / "nothing-is-private.txt")

@@ -686,7 +686,7 @@ lossless round-trip; 64% single-expression).
 The floor takes pdfminer characters+positions, applies the crudest relation
 rules (baseline overlap ⇒ Right; raised+smaller ⇒ Sup), emits `.lg`, scores
 against gold with LgEval. **Population is settled: 59 equations over 2
-documents** (kolbe2018hubbard 54, 2510.11170v2 5) — `provenance == "tex"` AND
+documents** (sample2020thesis 54, 2510.11170v2 5) — `provenance == "tex"` AND
 region+page. The 21,230 source-built equations have zero geometry and cannot
 feed a positional floor. Report as anecdotal at n=59; report BOTH rows
 (single-expression subset, full set with environments as `Unresolved`); never

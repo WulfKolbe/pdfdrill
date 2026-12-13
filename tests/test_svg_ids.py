@@ -4,7 +4,7 @@ dvisvgm numbers its glyph paths per FILE, so every figure restarts at g0-1.
 Inlined into one page, the second figure's `<use xlink:href="#g0-48">` resolves
 to the FIRST figure's glyph — the figure still renders, with the wrong letters.
 
-Measured on kolbe2018hubbard before the fix: 9 inline SVGs, 25 ids defined more
+Measured on sample2020thesis before the fix: 9 inline SVGs, 25 ids defined more
 than once, 112 of 336 glyph references (33%) pointing into a foreign figure.
 Reported by the external drillcheck audit; these tests pin both the transform
 and every projector that inlines.
