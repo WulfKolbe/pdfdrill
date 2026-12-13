@@ -33,8 +33,47 @@ class PrivateIds(unittest.TestCase):
     def test_private_by_name(self):
         for n in ("scan-20260723-1130", "scan_20260530_213608", "lib_9027b2a8b957-p0003", "lib:9027b2a8b957"):
             self.assertTrue(private.is_private(n), n)
-        for n in ("arxiv.2002.06055", "scan-20260723-1131", "lib_9027b2a8b958-p0003", "2004.05631v1"):
-            self.assertFalse(private.is_private(n), n)
+        with mock.patch.object(private, "LOCAL_PATTERNS", ()):     # the committed ids alone
+            for n in ("arxiv.2002.06055", "scan-20260723-1131", "lib_9027b2a8b958-p0003", "2004.05631v1"):
+                self.assertFalse(private.is_private(n), n)
+
+
+class TheLocalList(unittest.TestCase):
+    """ids kept on one machine, outside git, compared with the hash of the name"""
+
+    def listed(self, *names):
+        return mock.patch.object(private, "LOCAL_HASHES", frozenset(private.name_hash(n) for n in names))
+
+    def test_a_short_name_is_found_by_its_hash(self):
+        # doc_id leaves "Stand-in-7" as it is, so a comparison of ids alone would let it through
+        self.assertEqual(private.doc_id("Stand-in-7"), "Stand-in-7")
+        with self.listed("Stand-in-7"):
+            for n in ("Stand-in-7", "Stand-in-7-p0012", "lib_%s-p0003" % private.name_hash("Stand-in-7")):
+                self.assertTrue(private.is_private(n), n)
+            self.assertFalse(private.is_private("Stand-in-8"))
+        self.assertFalse(private.is_private("Stand-in-7"))
+
+    def test_a_name_that_is_not_utf8(self):
+        raw = b"Stand-in \xfc 7"
+        name = os.fsdecode(raw)
+        self.assertEqual(private.name_hash(name), hashlib.sha256(raw).hexdigest()[:12])
+        with self.listed(name):
+            self.assertTrue(private.is_private(name))
+
+    def test_the_list_is_read_from_a_folder_above(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as top:
+            here = pathlib.Path(top, "a", "src", "x.py")
+            f = pathlib.Path(top, "a", private.LOCAL_LIST)
+            f.parent.mkdir(parents=True)
+            f.write_text("0123456789ab\nba9876543210\n~note-\\d+\n")
+            ids, patterns = private.local_list(here)
+            self.assertEqual(ids, {"0123456789ab", "ba9876543210"})
+            f.write_text("0123456789ab\nnot an id\n")
+            with self.assertRaises(ValueError):
+                private.local_list(here)
+        with mock.patch.object(private, "LOCAL_PATTERNS", patterns):
+            self.assertTrue(private.is_private("note-12") and private.is_private("note-12-p0004"))
+            self.assertFalse(private.is_private("note-12b") or private.is_private("my-note-12"))
 
 
 class NeverOpened(unittest.TestCase):

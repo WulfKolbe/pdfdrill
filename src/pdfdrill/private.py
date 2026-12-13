@@ -20,6 +20,37 @@ import re
 PRIVATE_DOCS = frozenset({"lib:9027b2a8b957", "scan-20260723-1130", "scan_20260530_213608"})
 
 
+#: a list kept on one machine, outside git: one entry per line, sha256(folder name)[:12] or `~` and a pattern for whole names
+LOCAL_LIST = "work/private-ids.txt"
+
+
+def name_hash(name: str) -> str:
+    """the first 12 hex digits of sha256 of the folder name's own bytes (a name need not be valid UTF-8)"""
+    return hashlib.sha256(os.fsencode(name)).hexdigest()[:12]
+
+
+def local_list(start=__file__) -> tuple[frozenset, tuple]:
+    """(ids, patterns) of the machine's own list, from the nearest folder above `start` that has one; no list is no
+    entries, a line that is neither raises, so a damaged list never passes for an empty one"""
+    for up in pathlib.Path(start).resolve().parents:
+        f = up / LOCAL_LIST
+        if f.is_file():
+            ids, patterns = set(), []
+            for n, line in enumerate(f.read_text(encoding="ascii").split("\n"), 1):
+                line = line.strip()
+                if line.startswith("~"):
+                    patterns.append(re.compile(line[1:]))
+                elif re.fullmatch(r"[0-9a-f]{12}", line):
+                    ids.add(line)
+                elif line:
+                    raise ValueError(f"{f}: line {n} is neither a 12-digit id nor a pattern")
+            return frozenset(ids), tuple(patterns)
+    return frozenset(), ()
+
+
+LOCAL_HASHES, LOCAL_PATTERNS = local_list()
+
+
 def doc_id(name: str) -> str:
     """the document id drillgroup shares (board_draw.doc_id): the folder name if it is short, plain and has a digit,
     else lib: and the first 12 hex digits of sha256 of the folder NAME"""
@@ -32,9 +63,13 @@ def is_private(name: str) -> bool:
     """a folder (or a set entry such as lib_<sha12>-p0003) of a private document, by its name alone"""
     base = re.sub(r"-p\d+(?:-[a-z]+)?$", "", name)
     ids = {name, base, doc_id(name), doc_id(base)}
+    hashes = {name_hash(name), name_hash(base)}  # of the name always: doc_id leaves a short name as it is
     m = re.match(r"lib[_:]([0-9a-f]{12})", name)
     if m:
         ids.add("lib:" + m[1])
+        hashes.add(m[1])
+    if hashes & LOCAL_HASHES or any(p.fullmatch(n) for p in LOCAL_PATTERNS for n in (name, base)):
+        return True
     return bool(ids & PRIVATE_DOCS) or any(p in name for p in PRIVATE_DOCS if not p.startswith("lib:"))
 
 
