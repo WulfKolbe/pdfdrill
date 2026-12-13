@@ -149,7 +149,7 @@ def _graph():
                                "properties": {"iban": "DE89370400440532013000",
                                               "bic": "COKSDE33XXX"}, "evidence": []},
             "document:1": {"id": "document:1", "type": "document", "subtype": "invoice",
-                           "properties": {"title": "Wasserabrechnung 2025",
+                           "properties": {"title": "Sample Report Text 2025",
                                           "kassenzeichen": "0106.104791.001"},
                            "evidence": []},
         },
@@ -196,7 +196,7 @@ def test_semantic_okf_relations_as_markdown_links():
 
 
 def test_semantic_okf_index_lists_entities_by_type():
-    b = X.semantic_to_okf(_graph(), "wb", {"title": "Wasserabrechnung"}, "T") \
+    b = X.semantic_to_okf(_graph(), "wb", {"title": "Sample Report Text"}, "T") \
         if False else X.semantic_to_okf(_graph(), "wb", "T")
     idx = b["index.md"]
     assert _fm(idx)["type"] == "Document"

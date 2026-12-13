@@ -238,7 +238,7 @@ Both are self-contained (they add `src/` to `sys.path`).
   the flag (a `tiddlers --bibkey` override is written back to the model meta
   durably). Precedence: explicit `--bibkey` > sidecar > model meta > filename
   stem. A clean arXiv id (`2004.05631v1`) is preserved as-is; a junky stem
-  (`993787212-…`) prints a `--bibkey` tip. Verified on the AKolbe BA thesis:
+  (`993787212-…`) prints a `--bibkey` tip. Verified on the sample thesis:
   `--bibkey sample2020thesis` → titles `sample2020thesis_EQ0001`…, the 6 Julia
   listings render as code (not 6 failed SVGs).
 
