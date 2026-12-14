@@ -1626,6 +1626,18 @@ def fetch_gemma(pdf_path: str | Path, *, pages: Optional[Sequence[int]] = None,
                 f"alone. That reading was paid for. Run `pdfdrill gemmaocr "
                 f"{pdf_path.stem} --rebuild` to re-assemble it for free, or "
                 f"--force if the shape is really what you want.")
+    # A MathPix reading was bought too, and this lane writes both of its files. Without --force it is refused; with it
+    # the two are parked, under the name the other readers use.
+    from .commands import _is_mathpix_lines
+    if _is_mathpix_lines(Path(targets["lines.json"])):
+        if not force:
+            raise ReadRefused(
+                f"{Path(targets['lines.json']).name} is a MathPix reading that was paid for, and this would replace it. "
+                f"`model`, `md` and `inspect` work from it. --force reads again and keeps it as a .mathpix.bak file.")
+        for f in (Path(t) for t in targets.values()):
+            bak = f.with_suffix(".mathpix.bak" + f.suffix)
+            if f.is_file() and not bak.exists():
+                bak.write_bytes(f.read_bytes())
     if not force and not rebuild and is_gemma_lines(targets["lines.json"]):
         return {"status": "cached", "files": targets, "usage": {},
                 "provider": ""}

@@ -174,6 +174,11 @@ def cmd_mathpix(pdf: Path) -> str:
             "bytes": p.stat().st_size if p.exists() else 0,
         })
 
+    # The other commands work in the document's own folder where it has one: the reading goes there too.
+    from .relocate import bring_bought_reading
+    folder = pdf.resolve().parent / pdf.stem
+    brought = bring_bought_reading(pdf, folder, fresh=result["status"] == "downloaded") if folder.is_dir() else []
+
     sc.set_evidence("mathpix_pdf_id", result.get("pdf_id"))
     sc.set_evidence("mathpix_status", result["status"])
     sc.set_evidence("mathpix_files", files_meta)
@@ -190,6 +195,9 @@ def cmd_mathpix(pdf: Path) -> str:
         note = (f"\nNote: arXiv:{aid} also has the FREE author-LaTeX route "
                 f"(`pdfdrill injectlatex` for gold equations, `abstract` for "
                 f"the abs page) — cheaper next time.")
+    if brought:
+        note += (f"\nAlso put into {folder}/, where the other commands work: {', '.join(brought)}. "
+                 f"What they replaced is kept there as {pdf.stem}.before-mathpix.*")
     return warn + _format_mathpix(result, files_meta) + note
 
 
@@ -21063,7 +21071,9 @@ def _md_is_ours(path: Path, sc: "Sidecar | None" = None) -> bool:
         want = str(layer.get("sha256") or "")
         if want and layer.get("blob") == path.name:
             import hashlib as _hashlib
-            return _hashlib.sha256(raw).hexdigest() == want
+            # a layer SERVED from MathPix records the purchase's own checksum
+            return (_hashlib.sha256(raw).hexdigest() == want
+                    and str(layer.get("source") or "") != "mathpix")
     head = raw[:4096].decode("utf-8", "replace")
     return any(sig in head for sig in _OUR_MD_SIGNATURES)
 

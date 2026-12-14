@@ -2268,6 +2268,10 @@ def _with_verdict(result, pdf, md=False, llm=False):
         if llm:
             files.extend(sorted(sc.blob_dir.glob("*.llm.txt")))
         v = _v.assess(pdf, sc, files)
+        # The Markdown that was paid for stays as MathPix delivered it, to the byte: the verdict is in the output.
+        from .commands import _bought_mathpix_md
+        bought = _bought_mathpix_md(pdf, sc)
+        files = [f for f in files if bought is None or Path(f).resolve() != bought.resolve()]
     except Exception:                                          # noqa: BLE001
         return result
     return _v.finish(result, v, files)

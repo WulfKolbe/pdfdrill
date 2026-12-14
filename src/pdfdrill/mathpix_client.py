@@ -305,6 +305,10 @@ def _is_mathpix_output(ext: str, path: str) -> bool:
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             data = json.load(fh)
+        # A reading that names another producer is that one's, whatever its lines carry: our glyph reader fills every
+        # field below (2026-12-14: pages without a word passed as MathPix's).
+        if data.get("source") and "mathpix" not in str(data["source"]).lower():
+            return False
         for page in data.get("pages", [])[:3]:
             for line in page.get("lines", [])[:40]:
                 if any(k in line for k in _MATHPIX_LINE_FIELDS):

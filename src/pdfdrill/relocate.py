@@ -137,6 +137,62 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         raise OSError("copy of %s is short" % src)
 
 
+#: What MathPix delivers, the reading first: it decides about the others.
+BOUGHT = (".lines.json", ".md", ".tex.zip")
+
+
+def bring_bought_reading(pdf: Path, target: Path, fresh: bool = False) -> list[str]:
+    """A MathPix reading beside `pdf` goes into the document's folder `target`, also where one of ours has its name.
+    Returns the names brought.
+
+    Pages of formulas as pictures (2026-12-14): the free lane had written an empty reading into the folder; MathPix
+    delivered beside the PDF a minute later; "a destination that exists is skipped" kept the empty file, and `md` wrote
+    a hundred bytes from it while the Markdown that was paid for lay one folder up.
+
+    Only a MathPix reading replaces, and only one that is not MathPix's, unless it was bought just now (`fresh`). What
+    was there is kept as `<stem>.before-mathpix<ext>`, the files beside the PDF stay where they are.
+    """
+    from .mathpix_client import _is_mathpix_output
+    pdf, target = Path(pdf).resolve(), Path(target).resolve()
+    stem = pdf.stem
+    reading, own = pdf.parent / f"{stem}.lines.json", target / f"{stem}.lines.json"
+    if (pdf.parent == target or not target.is_dir() or not _is_mathpix_output("lines.json", str(reading))
+            or (_is_mathpix_output("lines.json", str(own)) and not fresh)):
+        return []
+    copy = target / pdf.name
+    if copy.is_file() and copy.read_bytes() != pdf.read_bytes():
+        return []                                       # another document of that name
+    brought = []
+    for ext in BOUGHT:
+        src, dst = pdf.parent / f"{stem}{ext}", target / f"{stem}{ext}"
+        if not src.is_file() or (dst.is_file() and dst.read_bytes() == src.read_bytes()):
+            continue
+        if dst.exists():
+            kept, n = target / f"{stem}.before-mathpix{ext}", 1
+            while kept.exists():
+                n += 1
+                kept = target / f"{stem}.before-mathpix-{n}{ext}"
+            dst.rename(kept)
+        _link_or_copy(src, dst)
+        dst.touch()                                     # newer than the model built from what it replaces
+        brought.append(dst.name)
+    # The record goes with the files: `md` knows a bought Markdown by it alone and would write its own over the one
+    # that was paid for. And what was built from the old reading is void.
+    from .sidecar import Sidecar
+    sc = Sidecar(copy if copy.is_file() else target / pdf.name)
+    sc.set_evidence("mathpix_files", [{"format": e[1:], "path": f"{stem}{e}", "bytes": (target / f"{stem}{e}").stat().st_size}
+                                      for e in BOUGHT if (target / f"{stem}{e}").is_file()])
+    sc.set_evidence("mathpix_status", "downloaded")
+    sc.add_fact("MATHPIX_KNOWN")
+    for fact in ("MODEL_BUILT", "MD_BUILT", "NEEDS_VISION_OCR"):
+        sc.remove_fact(fact)
+    for name in ("model_source", "model_object_counts"):
+        sc.set_evidence(name, None)
+    getattr(sc, "layers", {}).pop("md", None)
+    sc.save()
+    return brought
+
+
 def apply_relocation(pdf: str | Path, library: str | Path,
                      owned_only: bool = False, copy: bool = False) -> tuple[int, int]:
     """Execute the plan with shutil.move. Returns (moved, skipped). A destination
@@ -177,6 +233,7 @@ def apply_relocation(pdf: str | Path, library: str | Path,
         LAST_MOVES.append((src, dst))
         moved += 1
     if copy:
+        bring_bought_reading(Path(pdf), Path(library).resolve() / Path(pdf).stem)
         return (moved, skipped)
     # remove the now-empty legacy blob dir if we drained it
     blob = Path(pdf).resolve().parent / f"{Path(pdf).name}.drill"

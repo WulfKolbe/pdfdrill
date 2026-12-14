@@ -73,8 +73,27 @@ class Verdict(NamedTuple):
         return f"{MARK} {self.state}" + (" — " + "; ".join(parts) if parts else "")
 
 
+#: Fewer words of text than this a page, on pages that carry pictures: the text is IN the pictures.
+WORDS_PER_PICTURE_PAGE = 10
+
+
+def text_in_pictures(sc) -> str:
+    """The sentence for a document whose pages are pictures and whose free reading found next to nothing, or "".
+
+    2026-12-14: slides of formulas as images, less than a word a page read, and the run said REACHED."""
+    if "pdfminer" not in str(sc.get_evidence("model_source", None) or ""):
+        return ""                                       # a bought or a model's reading has read the pictures
+    words = ((getattr(sc, "layers", None) or {}).get("md") or {}).get("words")
+    pages = int(sc.get_evidence("page_count_text", 0) or 0)
+    images = int(sc.get_evidence("image_count", 0) or 0)
+    if words is None or not pages or images < pages or int(words) >= WORDS_PER_PICTURE_PAGE * pages:
+        return ""
+    return (f"text: only {words} word(s) on {pages} page(s) with {images} images, the content is in the pictures; "
+            f"`pdfdrill mathpix <pdf>` (paid) or `pdfdrill gemmaocr <pdf>` (metered) reads them")
+
+
 def decide(has_text: bool, maths_unread: bool, judged: bool = False,
-           unread_chars: int = 0, ink=None) -> Verdict:
+           unread_chars: int = 0, ink=None, pictures: str = "") -> Verdict:
     if not has_text:
         return Verdict(NOT_REACHED, ("text: no reading",), judged, ink)
     # THE JUDGE DECIDES WHEN IT HAS MEASURED THE PAGE. `ink.faults is None`
@@ -86,7 +105,7 @@ def decide(has_text: bool, maths_unread: bool, judged: bool = False,
             return Verdict(DEGRADED, (), judged, ink)
         # Clean ink answers the maths guess too — see the module docstring.
         return Verdict(REACHED, (), judged, ink)
-    missing = []
+    missing = [pictures] if pictures else []
     if unread_chars:
         # The reader met a glyph it has no character for and said so in the
         # text itself — as U+FFFD, or as pdfminer's `(cid:N)`, which is what
@@ -210,6 +229,7 @@ def assess(pdf: Path, sc, files=()) -> Verdict:
             pass
     return decide(has_text, maths_unread,
                   unread_chars=unread_chars(files) if has_text else 0,
+                  pictures=text_in_pictures(sc) if has_text else "",
                   ink=_ink_for(pdf, sc) if has_text else None)
 
 
