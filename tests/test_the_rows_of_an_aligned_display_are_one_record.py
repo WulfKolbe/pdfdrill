@@ -194,7 +194,7 @@ def test_the_relations_of_a_row_are_not_those_of_its_limits():
     """1903.04829 p13: `.. = \\frac{\\sum_{k=0}^{n-1} ..}{..}`; the `=` of a limit beside the row's middle is smaller"""
     from types import SimpleNamespace as N
     row = [("a", 0, 10), ("=", 10, 10), ("k", 20, 7), ("=", 26, 7), ("(", 40, 10), ("=", 50, 10), (")", 60, 10), ("=", 70, 10)]
-    ln = N(rect=(0, 0, 80, 10), glyphs=[N(text=t, size=z, rect=(x, 2, x + 5, 8), tex=N(latex=t)) for t, x, z in row])
+    ln = N(rect=(0, 0, 80, 10), glyphs=[N(baseline=2, text=t, size=z, rect=(x, 2, x + 5, 8), tex=N(latex=t)) for t, x, z in row])
     assert dm._row_rels(ln) == [[10, 15], [70, 75]]
 
 
@@ -203,3 +203,63 @@ def test_the_rows_of_a_table_end_at_one_x_and_are_none():
     out = _join(_rec(1, "\\[\nK\\hspace{6.76em}Z \\times Z\n\\]", 500, 100, 900, 40),
                 _rec(2, "\\[\n(S, (2, 1))\\quad Z \\times Z\n\\]", 300, 150, 1100, 40))
     assert len(out) == 2
+
+
+ROW = [100.0, 10.0, 107.0, 98.0]            # 10 pt, at 3 px per point
+
+
+def _page(*recs):
+    return dm.join_aligned_rows({"pages": [{"px_per_pt": 3.0, "lines": list(recs)}]})["pages"][0]["lines"]
+
+
+def _d(i, body, x, y, w, relx=None, typ="math"):
+    return _rec(i, "$" + body + "$" if typ == "text" else "\\[\n" + body + "\n\\]", x, y, w, 30, relx, typ, ROW)
+
+
+def test_a_block_the_c_route_joined_takes_the_rows_above_and_below_it():
+    """2412.08415 p13: four rows, the middle two came as one `aligned`"""
+    block = _rec(2, "\\[\n\\begin{aligned}b&=c\\leq d,\\\\e&\\leq f,\\end{aligned}\n\\]", 300, 140, 300, 70, (400.0, 500.0), row=ROW)
+    out = _page(_d(1, "a = h", 280, 100, 300, 400.0), block, _d(3, "g \\leq k", 320, 220, 200, 400.0))
+    assert [r["text"] for r in out] == [
+        "\\[\n\\begin{aligned}a &= h \\\\ b&=c\\leq d,\\\\e&\\leq f, \\\\ g &\\leq k\\end{aligned}\n\\]"]
+
+
+def test_a_row_that_begins_with_an_operator_goes_on():
+    """2004.13117 p3: `:= \\exists c :` and the rows `\\wedge ..` under it, one of them typed text"""
+    out = _page(_d(1, "C := x :", 200, 100, 300, 300.0), _d(2, "s > 1", 292, 140, 100, 350.0),
+                _d(3, "\\wedge c \\neq d", 299, 180, 100, None, "text"))
+    assert [r["text"] for r in out] == ["\\[\n\\begin{aligned}C &:= x : \\\\ &s > 1 \\\\ &\\wedge c \\neq d\\end{aligned}\n\\]"]
+
+
+def test_a_row_after_an_open_end_keeps_its_place():
+    out = _page(_d(1, "L(a, b) =", 200, 100, 300, 470.0), _d(2, "x + y", 260, 140, 300))
+    assert [r["text"] for r in out] == ["\\[\n\\begin{aligned}&L(a, b) = \\\\ &\\hspace{2.00em}x + y\\end{aligned}\n\\]"]
+
+
+def test_centred_rows_as_close_as_gather_sets_them_are_one():
+    """1904.10887 p3; two displays of their own stand further apart"""
+    a, b = (1, "R = avg(U)", 300, 100, 200, 350.0), (2, "O = F(R, S, T)", 250, 145, 300, 290.0)
+    assert [r["text"] for r in _page(_d(*a), _d(*b))] == ["\\[\n\\begin{gathered}R = avg(U) \\\\ O = F(R, S, T)\\end{gathered}\n\\]"]
+    assert len(_page(_d(*a), _d(2, "O = F(R, S, T)", 250, 157, 300, 290.0))) == 2
+
+
+def test_the_items_of_a_list_are_no_centred_rows():
+    out = _page(_d(1, "\\mathrm{a})\\ x = y", 300, 100, 200, 350.0), _d(2, "\\mathrm{b})\\ y = x", 298, 145, 204, 360.0))
+    assert len(out) == 2
+
+
+def test_a_row_that_begins_left_of_the_block_gives_it_the_space():
+    r"""sdisoth2013 p6: `\Longleftrightarrow ..` starts 2.4 em left of the first row; outside its box it was cut off"""
+    out = _page(_d(1, "A = B", 300, 100, 300, 400.0), _d(2, "\\Longleftrightarrow C = D", 240, 140, 300, (240.0, 450.0)))
+    assert [r["text"] for r in out] == [
+        "\\[\n\\begin{aligned}\\hspace{2.00em}&A = B \\\\ &\\hspace{-2.28em}\\Longleftrightarrow C = D\\end{aligned}\n\\]"]
+
+
+def test_a_number_at_the_left_is_a_record_of_its_own():
+    """the same display's third row, `(9) <=> ..`, joins the others then"""
+    row = _d(3, "(9)\\hspace{1.66em}\\Longleftrightarrow E = F", 100, 180, 440, (240.0, 460.0))
+    row["_after"] = 240.0
+    out = _page(_d(1, "A = B", 300, 100, 300, 400.0), _d(2, "\\Longleftrightarrow C = D", 240, 140, 300, (240.0, 450.0)), row)
+    assert [(r["type"], r["region"]["top_left_x"]) for r in out] == [("math", 240), ("equation_number", 100)]
+    assert out[1]["text"] == "(9)" and out[1]["region"]["width"] < 60
+    assert out[0]["text"].count("\\Longleftrightarrow") == 2 and "(9)" not in out[0]["text"]

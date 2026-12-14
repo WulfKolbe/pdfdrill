@@ -10242,17 +10242,22 @@ def _row_rels(ln) -> list:
     """
     h = ln.rect[3] - ln.rect[1]
     mid = 0.5 * (ln.rect[1] + ln.rect[3])
-    row = sorted((g for g in ln.glyphs if abs(0.5 * (g.rect[1] + g.rect[3]) - mid) <= 0.25 * h), key=lambda g: g.rect[0])
+    base = (_row_metrics(ln) or [None])[0]                  # a symbol font's box can stand higher than its ink does
+    row = sorted((g for g in ln.glyphs if abs(0.5 * (g.rect[1] + g.rect[3]) - mid) <= 0.25 * h
+                  or base is not None and abs(getattr(g, "baseline", base + h) - base) <= 0.05 * g.size), key=lambda g: g.rect[0])
     free, held, depth = [], [], 0
+    colon = None
     for g in row:
         t = (g.text or "").strip()
         tex = g.tex.latex if getattr(g, "tex", None) else ""
         if t in _ROW_REL_TEXT or tex in _ROW_REL_TEX:
-            (held if depth else free).append((g.size, [g.rect[0], g.rect[2]]))
+            near = t == "=" and colon is not None and abs(g.rect[0] - colon[2]) <= 0.15 * g.size
+            (held if depth else free).append((g.size, [colon[0] if near else g.rect[0], g.rect[2]]))      # `:=` is one
         elif t in ("(", "[", "{"):
             depth += 1
         elif t in (")", "]", "}"):
             depth = max(0, depth - 1)
+        colon = g.rect if t == ":" else None
     signs = free or held
     main = max((z for z, _x in signs), default=0.0)         # the `=` of a limit `k=0` is smaller: 1903.04829 p13
     return [x for z, x in signs if z >= 0.9 * main]
@@ -10349,6 +10354,10 @@ def _mark_row_relations(out: dict, pages: list["PageNode"], k: float) -> None:
             ln = pn.lines[rc["_i"]]
             rc["_rels"] = [[(a - pn.rect[0]) * k, (b - pn.rect[0]) * k] for a, b in _row_rels(ln)]
             rc["_row"] = _row_metrics(ln)
+            row = sorted((g for g in ln.glyphs if (g.text or "").strip()), key=lambda g: g.rect[0])
+            end = next((i for i, g in enumerate(row) if g.text.strip() == ")"), None)
+            if row and row[0].text.strip() == "(" and end is not None and end + 1 < len(row):
+                rc["_after"] = (row[end + 1].rect[0] - pn.rect[0]) * k         # where a row goes on behind its `(9)`
 
 
 #: LaTeX's \baselineskip per size (size10.clo, size11.clo, size12.clo); 1.2 times a size without an entry
@@ -10487,11 +10496,46 @@ def join_aligned_rows(data: dict) -> dict:
     """
     tag_re = _re.compile(r"\\tag\{[^{}]*\}")
     columns_re = _re.compile(r"\\hspace\{(?:[2-9]|\d\d+)\.\d*em\}|\\qquad")
+    rel = "|".join(_re.escape(t) + ("(?![a-zA-Z])" if t[0] == "\\" else "") for t in _ROW_REL_SRC)
+    ops = r"\\(?:wedge|vee|land|lor|times|cdot|oplus|otimes|cup|cap|pm)(?![a-zA-Z])"
+    item = _re.compile(r"\(?(?:\\[a-z]+\{)?(?:[a-z]|\d+|[ivx]+)\}?\)")        # `a) ..` over `b) ..`: a list (ws2526ueb00 p2)
+    open_end = _re.compile(r"(?:" + rel + "|" + ops + r"|[+-])\Z")
+    open_start = _re.compile(r"(?:" + rel + "|" + ops + r"|\+)")
+
+    block_re = _re.compile(r"\\\[\s*\\begin\{aligned\}((?:(?!\\begin\{).)*)\\end\{aligned\}\s*\\\]\s*\Z", _re.S)
+
+    def block(rc):
+        """the rows of a display the C route has joined itself (2412.08415 p13: two of the four), or None"""
+        m = block_re.match(rc.get("text") or "")
+        return m.group(1).strip() if m else None
 
     def display(rc):
         t = rc.get("text") or ""
         return (rc.get("type") == "math" and "top_left_x" in (rc.get("region") or {})
-                and t.startswith("\\[") and "\\begin{" not in t)
+                and t.startswith("\\[") and ("\\begin{" not in t or block(rc) is not None))
+
+    def em(rc, k):
+        """the row's text size in region pixels"""
+        return ((rc.get("_row") or [0, 0])[1] or 0) * k
+
+    def inner(rc):
+        t = rc["text"].strip()
+        return (t[1:-1] if t.startswith("$") else t[2:-2]).strip()
+
+    def body_of(rc):
+        return tag_re.sub("", inner(rc)).strip()
+
+    def lone(rc):
+        """a `text` line that is one formula and begins with an operator: a row typed wrongly (2004.13117 p3)"""
+        t = (rc.get("text") or "").strip()
+        return (rc.get("type") == "text" and "top_left_x" in (rc.get("region") or {}) and len(t) > 2
+                and t[0] == t[-1] == "$" and "$" not in t[1:-1] and bool(open_start.match(t[1:-1].strip())))
+
+    def open_between(up, down, first):
+        """the formula goes on: one row ends with an operator, or the next begins with one"""
+        a, b = body_of(up), body_of(down)
+        return bool(open_end.search(a) or open_start.match(b)
+                    or a.endswith(":") and down["region"]["top_left_x"] > first["region"]["top_left_x"])
 
     def box(rc):
         r = rc["region"]
@@ -10529,11 +10573,44 @@ def join_aligned_rows(data: dict) -> dict:
         first unmarked and the second behind `&`, in two columns. Where the print and the text count
         differently, only the first is known to be the same."""
         rels = r.get("_rels") or []
-        marks = _relation_marks(tag_re.sub("", r["text"].strip()[2:-2]).strip())
+        if block(r) is not None:                            # only the one its `&` stands at
+            row = block(r).split("\\\\")[0]
+            at = row.find("&")
+            marks = _relation_marks(row.replace("&", "", 1))
+            n = next((n for n, m in enumerate(marks) if m[0] == at), None)
+            return [] if n is None or row.count("&") != 1 or n and len(rels) != len(marks) else rels[n:n + 1]
+        marks = _relation_marks(body_of(r))
         return rels if len(rels) == len(marks) else rels[:1] if marks else []
+
+    left_number = _re.compile(r"(\\\[\s*)(\([^()\s]+\))\\hspace\{\d+\.\d*em\}(?=" + rel + ")")
+
+    def split_left_number(recs):
+        r"""`(9)\hspace{1.66em}\Longleftrightarrow ..` (sdisoth2013 p6): a number at the left of a row that goes on with
+        its relation is a record of its own, like one at the right"""
+        for n in range(len(recs) - 1, -1, -1):
+            rc = recs[n]
+            m = left_number.match(rc.get("text") or "") if display(rc) and rc.get("_after") else None
+            if not m or not _LONE_NUMBER.match(m.group(2)):
+                continue
+            x0, y0, x1, y1 = box(rc)
+            at = rc["_after"]
+            size = em(rc, po.get("px_per_pt") or 0)
+            if not size or not x0 + size < at < x1:
+                continue
+            num = {**rc, "id": f"{rc.get('id')}n", "type": "equation_number", "text": m.group(2), "text_display": m.group(2),
+                   "complete": True, "confidence": 1.0}
+            for key in ("gaps", "rules", "unread_rules", "deferred_glyphs", "children_ids", "_i", "_rels", "_row", "_after"):
+                num.pop(key, None)
+            for q, a, b in ((num, x0, x0 + min(0.52 * size * len(m.group(2)), at - x0 - 1)), (rc, at, x1)):
+                a, b = round(a), round(b)                   # region pixels: the crop box's origin is off already
+                q["region"] = {"top_left_x": a, "top_left_y": y0, "width": b - a, "height": y1 - y0}
+                q["cnt"] = [[a, y0], [b, y0], [b, y1], [a, y1]]
+            rc["text"] = rc["text_display"] = m.group(1) + rc["text"][m.end():].lstrip()
+            recs.insert(n, num)
 
     for po in data.get("pages", []):
         recs = po.get("lines") or []
+        split_left_number(recs)
         drop: set[int] = set()
         a = 0
         while a < len(recs):
@@ -10542,13 +10619,17 @@ def join_aligned_rows(data: dict) -> dict:
                 continue
             group = [a]
             after = right = False
+            centred = False
+            shifts: dict[int, float] = {}       # rows without a shared relation: how far (px) behind `&` they begin
+            free = False                        # no relation at all carries `&`: it stands before the first row
+            k = po.get("px_per_pt") or 0
             shared = relations(recs[a])         # the relations every row of the group has one under
             b = a + 1
             while b < len(recs):
                 if number(recs[b]):
                     b += 1
                     continue
-                if not display(recs[b]) or beside(b, recs):
+                if not (display(recs[b]) or lone(recs[b])) or beside(b, recs):
                     break
                 ax0, ay0, ax1, ay1 = box(recs[group[-1]])
                 bx0, by0, bx1, by1 = box(recs[b])
@@ -10559,10 +10640,36 @@ def join_aligned_rows(data: dict) -> dict:
                 tol = 0.06 * lim
                 rb = relations(recs[b])
                 under = [x for x in shared if any(abs(y[0] - x[0]) <= tol for y in rb)]
-                edge = False
-                if not right and (under if rb else shared and bx0 >= shared[0][0] - tol):
+                edge = middle = False
+                size = min(em(recs[group[-1]], k), em(recs[b], k))
+                whole = block(recs[group[-1]]) is None and block(recs[b]) is None
+                if centred:
+                    under = []
+                if not right and not centred and not free and not lone(recs[b]) and (under if rb else shared and bx0 >= shared[0][0] - tol):
                     pass
-                elif ((right or len(group) == 1) and abs(ax1 - bx1) <= tol and abs(ax0 - bx0) > lim
+                elif ((size or lone(recs[b])) and whole and not right and not centred and not after
+                      and open_between(recs[group[-1]], recs[b], recs[a])
+                      and not any(columns_re.search(recs[n]["text"]) for n in (group[-1], b))):
+                    size = size or em(recs[group[-1]], k) or em(recs[a], k)
+                    if not size:
+                        break
+                    if len(group) == 1 and not (shared and bx0 >= shared[0][0] - 0.35 * size):    # `&` is 0.278 em before it
+                        free, shared = True, []
+                    anchor = box(recs[a])[0] if free else shared[0][0] - 0.278 * size
+                    starts = open_start.match(body_of(recs[b]))
+                    lead = 0.0 if not starts else 0.278 if _re.match(rel, starts.group()) else 0.222
+                    shifts[b] = (bx0 - anchor) / size - lead
+                    group.append(b)
+                    b += 1
+                    continue
+                elif (size and whole and not right and (centred or len(group) == 1) and gap <= 0.75 * size
+                      and abs(ax0 + ax1 - bx0 - bx1) <= 0.3 * size
+                      and max(em(recs[group[-1]], k), em(recs[b], k)) <= 1.05 * size
+                      and all(recs[n].get("complete", True) and "\\quad" not in recs[n]["text"]
+                              and not columns_re.search(recs[n]["text"]) and not item.match(body_of(recs[n]))
+                              for n in (group[-1], b))):
+                    middle = True       # `gather`: 2405.15071 p8
+                elif (whole and not centred and not shifts and (right or len(group) == 1) and abs(ax1 - bx1) <= tol and abs(ax0 - bx0) > lim
                       # two numbers end alike, and so do the rows of a table (lib:4fe66a01e509 p335)
                       and not any("\\tag" in recs[n]["text"] or columns_re.search(recs[n]["text"]) for n in (group[-1], b))):
                     edge = True         # rows without `&` end at one x
@@ -10574,9 +10681,11 @@ def join_aligned_rows(data: dict) -> dict:
                         break       # the judge sets this one at TeX's pitch, and the page does not
                 if edge:
                     right = True
+                elif middle:
+                    centred = True
                 elif rb:
                     shared = under
-                elif bx0 >= shared[0][1] - tol:
+                elif bx0 >= shared[0][1] - tol and whole and not shifts:
                     after = True    # `+ ...` under what follows the sign: `A = & -..`, `& +..`
                 group.append(b)
                 b += 1
@@ -10587,22 +10696,40 @@ def join_aligned_rows(data: dict) -> dict:
                         recs[ni]["type"] = "equation_number"
                 rows, tags = [], []
                 for n, gi in enumerate(group):
-                    body = recs[gi]["text"].strip()[2:-2].strip()
+                    body = inner(recs[gi])
+                    if block(recs[gi]) is not None:
+                        rows.append(block(recs[gi]))
+                        tags.append("")
+                        continue
                     t = tag_re.findall(body)
                     tags.append(t[0] if t else "")
                     body = tag_re.sub("", body).strip()
-                    if not right:
+                    if gi in shifts:
+                        body = "&" + (f"\\hspace{{{shifts[gi]:.2f}em}}" if abs(shifts[gi]) >= 0.1 else "") + body
+                    elif free:
+                        body = "&" + body
+                    elif not right and not centred:
                         rels = relations(recs[gi])
                         body = _mark_row(body, n == 0, after, min(range(len(rels)), key=lambda q: abs(
                             rels[q][0] - shared[0][0])) if rels else 0)
                     rows.append(body)
+                if shifts:
+                    # a row may begin left of the whole block (sdisoth2013 p6's `\\Longleftrightarrow`): TeX sets it outside
+                    # the box then, so the block starts with that much space
+                    size = em(recs[group[0]], k) or em(recs[group[1]], k)
+                    left, others = (min(box(recs[gi])[0] for gi in group if (gi in shifts) == moved) for moved in (True, False))
+                    past = (others - left) / size if size else 0.0
+                    if past >= 0.1:
+                        rows[0] = f"\\hspace{{{past:.2f}em}}" + rows[0]
                 if any(tags):
                     rows = [r + (" " + t if t else " \\notag") for r, t in zip(rows, tags)]
                 body = " \\\\ ".join(rows)
                 if any(tags):
-                    text = "\\begin{align*}" + body + "\\end{align*}"
+                    env = "gather*" if centred else "align*"
+                    text = f"\\begin{{{env}}}" + body + f"\\end{{{env}}}"
                 else:
-                    text = "\\[\n\\begin{aligned}" + body + "\\end{aligned}\n\\]"
+                    env = "gathered" if centred else "aligned"
+                    text = f"\\[\n\\begin{{{env}}}" + body + f"\\end{{{env}}}\n\\]"
                 rs = [recs[gi] for gi in group]
                 first = rs[0]
                 boxes = [box(r) for r in rs]
@@ -10628,6 +10755,7 @@ def join_aligned_rows(data: dict) -> dict:
         for r in recs:
             r.pop("_rels", None)
             r.pop("_row", None)
+            r.pop("_after", None)
     return data
 
 
