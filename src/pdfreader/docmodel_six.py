@@ -7825,6 +7825,81 @@ def _cropboxes(path: str) -> dict:
     return out
 
 
+def _one_of_each_print(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
+    r"""A sign printed two or three times for a bold face, as one sign.
+
+    `\pmb` ("poor man's bold") sets its argument three times, 0.025 em apart, the middle one raised a little:
+    lib:265db6b0a169 p110 read `n\!n\!n\,=\,0\!0\!0` under its sum, wider than the sum, so that the fraction behind it
+    moved. The same character of the same font and size whose BOX is shifted by less than a tenth of its width is the
+    same sign. The next real pair is 0.14 apart, the two signs of `\perp\!\!\!\perp` (1903.04829 p5); the letters of
+    `ll` and the bars of `||` stand a whole width apart. The box and not the baseline: the pieces of a tall bracket
+    all have one baseline.
+
+    Two texts that lie over each other (2310.08579 p4) share a letter by chance. A sign made bold is printed again at
+    once, or with its whole word: then the letter beside it is printed again at the same shift. Else nothing is merged.
+
+    Printed apart, the sign is bold: `\pmb` in maths, in running text a font with PDF's own mark for a face made bold
+    (`,Bold`). Printed twice at one place, or in a bold font already, it only counts once."""
+    box = lambda g, h: (h.rect[0] - g.rect[0], h.rect[1] - g.rect[1])          # noqa: E731
+    first: dict = {}
+    prints: dict = {}
+    for n, g in enumerate(glyphs):
+        w = g.rect[2] - g.rect[0]
+        if not (g.text or "").strip() or w <= 0:
+            continue
+        key = (g.text, g.glyphname, g.fontname, round(g.size, 2))
+        twin = next((m for m in first.get(key, ()) if max(map(abs, box(glyphs[m], g))) < 0.1 * w), None)
+        if twin is None:
+            first.setdefault(key, []).append(n)
+        else:
+            prints.setdefault(twin, []).append(n)
+    if not prints:
+        return glyphs
+    again = {m: {n} | set(prints[n]) for n in prints for m in (n, *prints[n])}
+
+    def by_chance(n) -> bool:
+        """not printed again at once, and no letter that touches it is printed again at the same shift"""
+        order = sorted(glyphs[m].stream for m in again[n])
+        if all(b - a <= 3 for a, b in zip(order, order[1:])):
+            return False
+        word = False
+        g, far = glyphs[n], max((box(glyphs[n], glyphs[m]) for m in prints[n]), key=lambda d: max(map(abs, d)))
+        for m, h in enumerate(glyphs):
+            if (m in again[n] or h.fontname != g.fontname or abs(h.size - g.size) > 0.01 or not (h.text or "").strip()
+                    or abs(h.rect[1] - g.rect[1]) > 0.3 * g.size
+                    or max(h.rect[0] - g.rect[2], g.rect[0] - h.rect[2]) > 0.15 * g.size):
+                continue
+            if not any(max(abs(a - b) for a, b in zip(box(h, glyphs[k]), far)) < 0.01 * g.size
+                       or max(abs(a + b) for a, b in zip(box(h, glyphs[k]), far)) < 0.01 * g.size
+                       for k in again.get(m, ()) if k != m):
+                return True
+            word = True
+        return not word
+
+    gone, out = set(), list(glyphs)
+    for n, more in prints.items():
+        g = glyphs[n]
+        apart = max(max(map(abs, box(g, glyphs[m]))) for m in more)
+        if apart >= 0.005 * g.size and by_chance(n):
+            continue
+        gone.update(more)
+        if apart < 0.005 * g.size or _bold_font(g.fontname):
+            continue
+        if g.is_math or g.tex.kind == "bigop":
+            tex = glyph_latex(g)
+            if tex:
+                bold = rf"\mathop{{\pmb{{{tex}}}}}" if g.tex.kind == "bigop" else rf"\pmb{{{tex}}}"
+                out[n] = replace(g, tex=g.tex._replace(latex=bold, kind="atom" if g.tex.kind == "unknown" else g.tex.kind))
+        else:
+            out[n] = replace(g, fontname=f"{g.fontname},Bold")
+    return [g for n, g in enumerate(out) if n not in gone]
+
+
+def _bold_font(name) -> bool:
+    from pdfreader.project_mmd import _is_bold
+    return _is_bold(name)
+
+
 def build(path: str, pages: Iterable[int] | None = None, *,
           ink: "bool | None" = None) -> list[PageNode]:
     """Build the document model. One GlyphNode per LTChar, no exceptions.
@@ -8120,6 +8195,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 if _is_plain_rule(o.bbox):
                     rules.append(RuleNode(id=f"p{pno}r{n}", page=pno, rect=o.bbox))
 
+        # not in the invisible text of a scan: it has no ink, and it is known by its count (BH2 p201)
+        if invisible != len(glyphs):
+            glyphs = _one_of_each_print(glyphs)
         page_size = _dominant_size(glyphs)
 
         # 778 -- A GLYPH CANNOT ADVANCE 8.16pt WHILE BEING 0.12pt TALL.
