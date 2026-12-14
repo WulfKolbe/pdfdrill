@@ -781,33 +781,37 @@ class _Rows(list):
 _LIMIT_OFF_CENTRE = 0.12
 
 
-def _centred_limits(glyphs, ops, size: float) -> dict:
+def _centred_limits(glyphs, ops, size: float | None = None) -> dict:
     r"""{operator: (rows over it, rows under it)}, as indices, for the limits TeX CENTRED on their operator.
 
     TeX ships an operator with limits as one box: upper limit, operator, lower limit, each row centred. So the glyphs
     emitted directly after the operator that stand below it are its lower limit, those directly before it and above it
     are its upper one, and the middle of each row says whether that is true. Neither alone is enough (see the notes in
     `_scripts_by_base`): the stream names an owner for every script, x cannot tell two limits that touch. A limit wider
-    than its operator reaches over its neighbours, 1705.09391 p5's `\sum_{k=\max(0,a_i+b_j-n)}^{\min(a_i,b_j)}`.
+    than its operator reaches over its neighbours (`size` is the row's; a whole page has none, and each operator
+    stands for its own), 1705.09391 p5's `\sum_{k=\max(0,a_i+b_j-n)}^{\min(a_i,b_j)}`.
     """
     order = sorted((i for i, g in enumerate(glyphs) if getattr(g, "stream", -1) >= 0), key=lambda i: glyphs[i].stream)
     place = {i: k for k, i in enumerate(order)}
     found = {}
-    ops = [i for i in ops if glyphs[i].size >= SCRIPT_SIZE_RATIO * size]      # not the `\\max` inside a limit
+    row_size = size
+    ops = [i for i in ops if not row_size or glyphs[i].size >= SCRIPT_SIZE_RATIO * row_size]      # not the `\\max` inside a limit
     for i in ops:
         if i not in place:
             continue
         op = glyphs[i]
+        size = row_size or op.size
         ink = op.ink if op.tex.kind == "bigop" and op.ink is not None else None
         low = ink[1] if ink else op.baseline
-        high = ink[3] if ink else op.baseline + 0.4 * op.size
+        # a sum of the extension font hangs from its reference point: that is its top
+        high = ink[3] if ink else op.baseline + (0.0 if op.tex.kind == "bigop" and op.family == "math-extension" else 0.4) * op.size
         sides = []
         for step in (-1, 1):
             run = []
             k = place[i] + step
             while 0 <= k < len(order):
                 g = glyphs[order[k]]
-                if g.size >= SCRIPT_SIZE_RATIO * size or order[k] in ops:
+                if g.size >= SCRIPT_SIZE_RATIO * size or (row_size and order[k] in ops):
                     break
                 if not (g.baseline + 0.4 * g.size <= low if step > 0 else g.baseline >= high - 0.1 * size):
                     break
@@ -834,6 +838,40 @@ def _centred_limits(glyphs, ops, size: float) -> dict:
         if len(sides) == 2 and any(sides):
             found[i] = tuple(sides)
     return found
+
+
+def _is_a_letter(g: GlyphNode) -> bool:
+    """A Latin or Greek letter of a maths font, in any of its alphabets: what a subscript of its own size may hang on.
+    Not a bracket (s42256-022-00556-7 p2's `(`) nor an accent the PDF gives some other sign (lib:5a5c76391c9c p4)."""
+    t = unicodedata.normalize("NFKC", g.text or "")
+    return g.is_math and len(t) == 1 and t.isalpha() and ord(t) < 0x400
+
+
+def _limits_on_operators(glyphs: list[GlyphNode], rules) -> list[GlyphNode]:
+    r"""The row without the limits centred on its operators; each operator is a copy that carries its own.
+
+    Before anything is joined: two limit rows lie over each other, and by x their letters mix (0711.0273 p6's
+    `\sum_{\text{causal, triangulated} \atop \text{spacetimes }g\in G}` was joined to `sp`, `ac`, `et`). Limits with a rule
+    in them, a fraction or an overline, stay in the row: the rule's own pass has to see them.
+    """
+    ops = [i for i, g in enumerate(glyphs) if g.tex is not None and texmap.may_take_limits(g.tex.latex, g.glyphname)]
+    if not ops:
+        return glyphs
+    carried, gone = {}, set()
+    for i, sides in _centred_limits(glyphs, ops).items():
+        js = [j for rows in sides for r in rows for j in r]
+        x0, x1 = min(glyphs[j].rect[0] for j in js), max(glyphs[j].rect[2] for j in js)
+        levels = [glyphs[j].baseline for j in js]
+        if any(r.rect[0] < x1 and r.rect[2] > x0 and min(levels) - 1 <= r.rect[1] <= max(levels) + glyphs[js[0]].size
+               for r in rules) or getattr(glyphs[i], "limits", None):
+            continue
+        op = replace(glyphs[i])
+        op.limits = tuple([[glyphs[j] for j in r] for r in rows] for rows in sides)
+        carried[i] = op
+        gone.update(js)
+    if not carried:
+        return glyphs
+    return [carried.get(i, g) for i, g in enumerate(glyphs) if i not in gone]
 
 
 def _scripts_by_base(glyphs: list[GlyphNode]):
@@ -1144,7 +1182,7 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
 
     claimed: dict[int, list] = {}
     for i in limit_ops:
-        if i in centred:
+        if i in centred or getattr(glyphs[i], "limits", None):
             continue
         ox0, ox1 = glyphs[i].rect[0], glyphs[i].rect[2]
         for j in range(i - 1, -1, -1):
@@ -1242,6 +1280,11 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                     # `T` at 6 pt, 0.42 em up). A letter 0.29 em over a
                     # letter stays refused: the held bdac rule,
                     # test_a_full_size_raised_letter_is_still_refused
+                    # ...and one LOWERED under it, by 0.2 em: 0711.0273 p6's
+                    # `\\mathcal{G}_{a,N}` in a limit, all 6 pt, 0.33 em down
+                    and not (glyphs[i].size <= SCRIPTSCRIPT_PT and g.size <= glyphs[i].size + 0.1
+                             and _is_a_letter(glyphs[i])
+                             and g.baseline <= glyphs[i].baseline - 0.2 * size)
                     and not (glyphs[i].size <= SCRIPTSCRIPT_PT
                              and g.baseline >= glyphs[i].baseline
                              + (0.35 if (g.text or "").strip().isalpha() else 0.25) * size)):
@@ -1372,14 +1415,14 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                     cut = lv[kmax]
                     sup = [g for g in sub if round(g.baseline, 1) > cut]
                     sub = [g for g in sub if round(g.baseline, 1) <= cut]
-        over, under = centred.get(i, ((), ()))
+        over, under = getattr(glyphs[i], "limits", None) or [
+            [[glyphs[j] for j in r] for r in rows] for rows in centred.get(i, ((), ()))]
         for rows, side in ((over, sup), (under, sub)):
-            if rows:                     # a mark beside the operator stays behind them
-                side[:0] = [glyphs[j] for r in rows for j in r]
+            side[:0] = [g for r in rows for g in r]      # a mark beside the operator stays behind them
         if len(over) > 1 and len(sup) == sum(map(len, over)):
-            sup = _Rows(sup, [[glyphs[j] for j in r] for r in over], size)
+            sup = _Rows(sup, over, size)
         if len(under) > 1 and len(sub) == sum(map(len, under)):
-            sub = _Rows(sub, [[glyphs[j] for j in r] for r in under], size)
+            sub = _Rows(sub, under, size)
         out.append((glyphs[i], sup, sub))
 
     # 735 — A LEADING SCRIPT IS NOT A REASON TO DROP THE ROW.
@@ -2534,6 +2577,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     glyphs = [_answered(g) for g in sorted(glyphs, key=lambda g: g.rect[0])]
     if not glyphs:
         return ""
+    glyphs = _limits_on_operators(glyphs, rules or [])
     glyphs = _merge_mapsto(glyphs)
     glyphs = _merge_negations(glyphs)
     glyphs = _merge_accents(glyphs, depth)

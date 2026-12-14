@@ -1226,11 +1226,14 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # `\left`/`\right` of its neighbour landed in different spans.
     if line.glyphs and (any(r.role == "fraction" for r in line.rules)
                         or _holds_a_matrix(line.glyphs)):
-        mathy = sum(1 for g in line.glyphs if g.is_math)
-        letters = sum(1 for g in line.glyphs
+        # a limit is mathematics in whatever font: 0711.0273 p6 has
+        # `\sum_{\text{causal, triangulated} \atop \text{spacetimes }g\in G}`
+        own = [g for g in line.glyphs if not getattr(g, "limit", False)]
+        mathy = sum(1 for g in own if g.is_math)
+        letters = sum(1 for g in own
                       if not g.is_math and g.text.strip().isalpha())
-        if (mathy >= 0.25 * len(line.glyphs) and letters <= 0.35 * len(line.glyphs)
-                and not _has_prose_word(line.glyphs)):
+        if (mathy >= 0.25 * len(own) and letters <= 0.35 * len(own)
+                and not _has_prose_word(own)):
             whole = sorted(line.glyphs, key=lambda g: g.rect[0])
             # ...BUT NOT ITS NUMBER. Kept in the maths span, gate page
             # 5a5c p4's `(2)` lost its brackets to the text-face peel and read
@@ -1256,7 +1259,7 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # dense page that is most of the line.
     dom = _dominant_size(line.glyphs)
     ordered = sorted(line.glyphs, key=lambda g: g.rect[0])
-    mathish = {id(g) for g in ordered if g.is_math}
+    mathish = {id(g) for g in ordered if g.is_math or getattr(g, "limit", False)}
     # 775 -- IS THIS LINE A DISPLAY? The absorption rules below are calibrated
     # against a WORD SPACE, and a line with no words in it has none: `_word_gap`
     # on page 673 of Obertelli & Sagawa measures 1.42pt, which is the kerning
@@ -6368,6 +6371,67 @@ def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -
     return out
 
 
+def _scripts_to_their_rows(groups: list, scripts: bool = True) -> None:
+    r"""Give each script and each centred limit to the row of the sign it belongs to (changes `groups`).
+
+    Rows are formed by baseline, so a subscript of one display row and the limit of the next can meet on one level:
+    1408.0838 p9's `p_{Y,\\Theta\\mid X,Z}` lost its subscript to the `\\sum` a row below, and
+    `\\sum_{ab\\in A\\times B}` its limit to the row below that. The page says whose each is: a limit is emitted beside its
+    operator and centred on it; a script is emitted right after its letter and touches it.
+    """
+    from pdfreader.structure import _centred_limits
+    from pdfreader.texmap import may_take_limits
+    glyphs = [g for gr in groups for g in gr]
+    if not any(g.stream >= 0 and g.stream != glyphs[0].stream for g in glyphs):
+        return
+    home = {id(g): n for n, gr in enumerate(groups) for g in gr}
+    ops = [i for i, g in enumerate(glyphs) if g.stream >= 0 and g.tex is not None
+           and may_take_limits(g.tex.latex, g.glyphname)]
+    move: dict[int, int] = {}
+    held: set[int] = set()
+    for i, sides in _centred_limits(glyphs, ops).items():
+        for rows in sides:
+            for r in rows:
+                for j in r:
+                    held.add(id(glyphs[j]))
+                    glyphs[j].limit = True
+                    move[id(glyphs[j])] = home[id(glyphs[i])]
+    def hangs(g, on, after, level=None) -> bool:
+        """A script of `on`, starting where `after` ends; on the `level` of the script before it a thin space may stand
+        between, `i^{\\prime}\\,j^{\\prime}`."""
+        room = 0.35 if level is not None and abs(g.baseline - level.baseline) <= 0.03 * on.size else 0.15
+        return (-0.15 * on.size <= g.rect[0] - after.rect[2] <= room * on.size
+                and 0.05 * on.size <= abs(g.baseline - on.baseline)
+                and -0.4 * on.size <= g.baseline - on.baseline <= 0.6 * on.size)
+
+    if not scripts:
+        glyphs = []
+    base = first = last = None       # the letter, its last script, the last sign of all
+    for g in sorted((g for g in glyphs if g.stream >= 0), key=lambda g: g.stream):
+        if id(g) in held:
+            base = None
+            continue
+        if base is not None and g.size < 0.85 * base.size and g.stream - last.stream <= 2:
+            if hangs(g, base, last, first) or hangs(g, base, base):
+                first = g
+            elif first is None or g.size > 0.9 * first.size or not hangs(g, first, last):
+                base = None
+            if base is not None:
+                move[id(g)] = home[id(base)]
+                last = g
+                continue
+        base, first = (g if (g.text or "").strip() and g.tex.kind != "bigop" else None), None
+        last = base
+    gone = [(g, n) for gr in groups for g in gr if (n := move.get(id(g))) is not None and n != home[id(g)]]
+    for g, n in gone:
+        groups[home[id(g)]].remove(g)
+        groups[n].append(g)
+    for k, n in {home[id(g)]: n for g, n in gone}.items():      # no row of blanks stays behind (2004.01679 p14)
+        if not any((g.text or "").strip() or g.tex.latex for g in groups[k]):
+            groups[n] += groups[k]
+            groups[k] = []
+
+
 def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
     r"""Is a row of script-size glyphs CENTRED UNDER this run of letters?
 
@@ -8920,6 +8984,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     groups[_i] = []
                     break
 
+        # the limits now: a row of them over or under a fraction's line keeps numerator and denominator apart
+        # (0711.0273 p6's `\\frac{1}{C_{g}}`); the scripts when the rows are final
+        _scripts_to_their_rows(groups, scripts=False)
+
         # 731 — A RADICAL SIGN FOLLOWS ITS VINCULUM.
         #
         # The sign is raised like any tall furniture, so grouping can leave it
@@ -9328,6 +9396,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 _move_glyphs(groups, [(g, src, dest) for dest, src, g in _moves])
 
         _return_sandwiched_runs(groups, span_pt, _bars, _in_diagram if diagrams else None)
+        # what the passes above left on a wrong row; before them it took the levels they go by
+        _scripts_to_their_rows(groups)
         _folded = _fold_fence_stacks(groups, span_pt)
         rule_line = {k: _folded.get(v, v) for k, v in rule_line.items()}
         # A BAR FOLLOWS ITS ROW. The passes between the bar assignment and
@@ -10572,7 +10642,7 @@ def join_aligned_rows(data: dict) -> dict:
 
     ON THE FINAL READING. `glyphlines` replaces a display's text by the C
     route's afterwards (`cdisplay.splice`, matched by region); joined before
-    it, the rows kept our first reading (eqlists T1 held-out:
+    it, the rows kept our first reading (eqlists T1, the known 100:
     arxiv.2605.30882v1 p8 joined as `\nabla\eta ql`, residual 0.57). So
     `to_lines_json` notes each display row's relation signs (`_rels`, region
     pixels), the writers join after the splice, and the note is removed here.
