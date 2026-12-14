@@ -223,7 +223,8 @@ commands:
   - name: force
     flag: --force
     type: flag
-    help: learn the dictionary again (re-reads the five pages if they are not in the sidecar)
+    help: 'learn the dictionary again (re-reads the five pages if they are not in the sidecar); also needed where a
+      MathPix reading that was paid for is there, which is kept as <stem>.lines.mathpix.bak.json'
   - name: no-dict
     flag: --no-dict
     type: flag
@@ -4441,6 +4442,7 @@ commands:
   - name: force
     flag: --force
     type: flag
+    help: 'write into a MathPix reading that was paid for too; it is kept as <stem>.lines.mathpix.bak.json'
   typed: true
 - name: equations
   section: Build / extract

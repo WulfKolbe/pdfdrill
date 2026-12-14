@@ -2963,7 +2963,9 @@ def _do_drill(args):
             elif self_taught:
                 # Audit A07 -- FAIL CLOSED: no other lane runs, because on a
                 # free lane that could be a model.
-                lane_note = (f"{pdf.name}: scan → --self-taught: NO READING "
+                from .commands import _bought_reading_kept
+                lane_note = (_bought_reading_kept(pdf, "glyphscan --self-taught")
+                             or f"{pdf.name}: scan → --self-taught: NO READING "
                              f"(no self-taught dictionary, and the compiled-in "
                              f"fonts read no text). No other lane was run; "
                              f"`--hybrid` allows one.")

@@ -469,6 +469,9 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     from . import gd3 as _gd3, ocr_router as _or, probes
     from .cli import Report
     sc = Sidecar(pdf)
+    if not force and (kept := _bought_reading_kept(
+            pdf, "glyphscan" + (" --self-taught" if self_taught else " --hybrid" if hybrid else ""))):
+        return Report(kept, 1)
     if not _gd3.available():
         return Report(f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}", 1)
 
@@ -592,10 +595,8 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                         + ".\n"
                         f"  Declare a local host (`pdfdrill doctor` says how) "
                         f"and run this again — free,\n"
-                        f"  or have those pages read another way:\n"
-                        f"    pdfdrill mathpix {pdf.name} --pages "
-                        f"{','.join(map(str, want))}   (PAID)\n"
-                        f"  then: pdfdrill glyphscan {pdf.name}", 1)
+                        f"  or buy a reading of the whole document, which needs no glyphscan:\n"
+                        f"    pdfdrill mathpix {pdf.name}   (PAID)", 1)
             out.append(f"learning this document's dictionary from pages "
                        f"{','.join(map(str, want))}, read by {provider} "
                        f"({cost}) into {teacher.parent.name}/.")
@@ -974,6 +975,17 @@ def _self_taught_dictionary(pdf: Path, sc, trees: Path, rejected: Path,
         out.append(f"--self-taught: gd3-learn self failed ({msg}) — the "
                    f"compiled-in fonts read it.")
     return {"rejected": "refused"}.get(state, state), out
+
+
+def _bought_reading_kept(pdf: Path, command: str) -> str:
+    """The refusal of a free command to write over a MathPix reading, or "" where there is none. `--force` is the way past
+    it, and the reading is parked then: the rule of `glyphlines` and `gemmaocr`, for every command (2026-12-14)."""
+    target = Path(_gr_lines_target(pdf))
+    if not _is_mathpix_lines(target):
+        return ""
+    return (f"{command} NOT run for {pdf.name}: {target.name} is a MathPix reading that was paid for, and this would "
+            f"write over it. `model`, `md` and `inspect` work from it.\n"
+            f"  pdfdrill {command} {pdf.name} --force   (keeps it as {target.with_suffix('.mathpix.bak.json').name})")
 
 
 def _gr_lines_target(pdf: Path) -> str:
@@ -12349,9 +12361,8 @@ def _fold_eq_records_into_lines_json(lines_path: Path, records: list,
     laid out top-to-bottom at synthetic y positions (when none is supplied) and
     each `equation_number` is placed at its equation's `top_left_y` so
     `EquationProcessor` pairs them by page+y. Returns (n_equations, n_numbers).
-    A non-tesseract (MathPix) lines.json is BACKED UP first (guard became a
-    note, never a refusal): the named command executes, the paid layer stays
-    recoverable as <name>.mathpix.bak.json."""
+    A MathPix lines.json gets here only with `visionocr --force`, and is BACKED
+    UP first: the paid layer stays recoverable as <name>.mathpix.bak.json."""
     lj = json.loads(lines_path.read_text(encoding="utf-8"))
     # 846 — ONE DETECTOR. This asked `lj.get("source") not in (…)` itself, a
     # second answer to a question `_is_mathpix_lines` already answers, and it
@@ -12438,6 +12449,10 @@ def cmd_visionocr(pdf: Path, ingest: str | None = None, dpi: int = 200,
     sc = Sidecar(pdf)
     key = resolve_bibkey(pdf, None, sc)
     lines_path = _lines_json_path(pdf)
+    # before the pages are read: a reading by an agent costs too
+    if not force and (kept := _bought_reading_kept(pdf, "visionocr")):
+        from .cli import Report
+        return Report(kept, 1)
 
     def _rebuild_and_clear(n_eq: int, n_num: int, via: str) -> str:
         cmd_model(pdf, force=True)

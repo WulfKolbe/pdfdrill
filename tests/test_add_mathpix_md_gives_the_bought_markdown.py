@@ -123,21 +123,39 @@ def test_eight_words_on_nine_pages_of_pictures_are_no_success():
     assert verdict.text_in_pictures(_SC(8, 462, "mathpix")) == ""
 
 
-@pytest.mark.parametrize("command", ["glyphlines", "gemmaocr --geometry-only", "gemmaocr", "gemmaocr --rebuild"])
+@pytest.mark.parametrize("command", ["glyphlines", "gemmaocr --geometry-only", "gemmaocr", "gemmaocr --rebuild",
+                                     "glyphscan", "glyphscan --self-taught", "visionocr", "visionocr --ingest"])
 def test_no_reader_replaces_a_bought_reading_unasked(tmp_path, monkeypatch, command):
     pdf, lines, md = (tmp_path / f"x{e}" for e in (".pdf", ".lines.json", ".md"))
     pdf.write_bytes(PDF), lines.write_text(json.dumps(BOUGHT)), md.write_text(PAID_MD)
     assert commands._is_mathpix_lines(lines)
     from pdfdrill import gemma_reader
     monkeypatch.setattr(gemma_reader, "read_preflight", lambda *a, **k: (True, "", ""))
-    out = (commands.cmd_glyphlines(pdf) if command == "glyphlines" else
-           commands.cmd_gemmaocr(pdf, geometry_only="only" in command, rebuild="rebuild" in command))
+    records = tmp_path / "records.json"
+    records.write_text(json.dumps([{"page": 1, "number": "1", "latex": "x", "kind": "equation"}]))
+    out = {"glyphlines": lambda: commands.cmd_glyphlines(pdf),
+           "glyphscan": lambda: commands.cmd_glyphscan(pdf, self_taught="self" in command),
+           "visionocr": lambda: commands.cmd_visionocr(pdf, ingest=str(records) if "ingest" in command else None),
+           "gemmaocr": lambda: commands.cmd_gemmaocr(pdf, geometry_only="only" in command, rebuild="rebuild" in command),
+           }[command.split()[0]]()
     assert "MathPix" in out and "--force" in out, out
+    assert "self" not in command or f"{command} x.pdf --force" in out     # the way past it is the same command
     assert json.loads(lines.read_text()) == BOUGHT and md.read_text() == PAID_MD
 
 
+def test_visionocr_with_force_writes_and_keeps_the_bought_one(tmp_path, monkeypatch):
+    pdf, lines, records = (tmp_path / n for n in ("x.pdf", "x.lines.json", "records.json"))
+    pdf.write_bytes(PDF), lines.write_text(json.dumps(BOUGHT))
+    records.write_text(json.dumps([{"page": 1, "number": "1", "latex": "x", "kind": "equation"}]))
+    monkeypatch.setattr(commands, "cmd_model", lambda *a, **k: "")
+    monkeypatch.setattr(commands, "cmd_eqnums", lambda *a, **k: "")
+    assert "folded 1 equation" in commands.cmd_visionocr(pdf, ingest=str(records), force=True)
+    assert json.loads((tmp_path / "x.lines.mathpix.bak.json").read_text()) == BOUGHT
+    assert json.loads(lines.read_text()) != BOUGHT
+
+
 def test_every_command_that_writes_a_reading_keeps_the_bought_one():
-    """`--force`, `model --reader glyphs`, `glyphscan` and `visionocr` read again on request: each parks it before it writes."""
+    """`--force` and `model --reader glyphs` read again on request: each place that writes parks the bought one first."""
     import re
     for name in ("commands", "gemma_reader"):
         src = (Path(commands.__file__).parent / f"{name}.py").read_text(encoding="utf-8")
