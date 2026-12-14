@@ -891,13 +891,18 @@ def _text_punct_out_of_cm_maths(spans: list, line) -> list:
         if 2 * sum(own) <= len(own):
             return {id(g) for g in gs if peel(g)}
         out, opened = set(), []
-        for g in gs:
+        apart = set()           # `Opus_{spc} (Opus_{mon})`, 0864 p4: a word space before the bracket, it is the sentence's
+        for before, g in zip([None, *gs], gs):
             t = g.text.strip()
             if t in ("(", "[", "{"):
                 opened.append(g)
+                if before is not None and before.text.strip().isalnum() and g.rect[0] - before.rect[2] > 0.2 * g.size:
+                    apart.add(id(g))
             elif t in (")", "]", "}"):
                 if opened:
-                    opened.pop()
+                    partner = opened.pop()
+                    if id(partner) in apart and _has_word(gs[gs.index(partner) + 1:gs.index(g)]):      # no `f (x_1)`
+                        out |= {id(partner), id(g)}
                 else:
                     out.add(id(g))
         out |= {id(g) for g in opened}
@@ -2993,6 +2998,30 @@ def _base_in_own_row(g, own: dict) -> bool:
                 and abs(prev.baseline - h.baseline) <= 0.05 * h.size
                 and -0.3 * g.size <= prev.rect[0] - h.rect[2] <= 0.5 * g.size)
     return False
+
+
+def _opens_its_display(g, base, own: int, idx: list, at_stream: dict, rules: list, span_pt: float) -> "int | None":
+    """The row of the glyph drawn after `g` under the same bar, when the one before it is not on that bar's line.
+
+    A display that opens with a fraction: the glyph before its numerator ends the text line above, and 1805.01788 p3's
+    `relevance, i.e.:` took the sum and its upper limit. None where the glyph before is the guide it usually is.
+    """
+    def off(r, x) -> bool:
+        return (r.rect[0] - 1 <= 0.5 * (x.rect[0] + x.rect[2]) <= r.rect[2] + 1
+                and 0.12 * span_pt < abs(x.baseline - 0.5 * (r.rect[1] + r.rect[3])) <= 1.5 * span_pt)
+    bars = [r for r in rules if r.role == "fraction" and off(r, g)]
+    if not bars or g.size < 0.95 * span_pt or base is None or any(abs(0.5 * (r.rect[1] + r.rect[3]) - base.baseline) <= 1.5 * span_pt for r in bars):
+        return None
+    k = bisect.bisect_right(idx, (g.stream, own))
+    while k < len(idx) and idx[k][1] == own:
+        k += 1
+    if k == len(idx):
+        return None
+    after = at_stream.get(idx[k][0])
+    if after is None or max(after.rect[0] - g.rect[2], g.rect[0] - after.rect[2]) > span_pt:
+        return None
+    # ...on the same side of it: a figure's box is no fraction (1102.1889 p37)
+    return idx[k][1] if any(off(r, after) and (after.baseline > r.rect[1]) == (g.baseline > r.rect[1]) for r in bars) else None
 
 
 def _stream_base_beside(g, base, rules: list, span_pt: float) -> bool:
@@ -8850,6 +8879,11 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # FOLLOW THE BASE WHERE IT WENT: see `_followed_row`.
                     dest = _followed_row(k, _idx, _at_stream, groups, dest,
                                          span_pt)
+                    opens = _opens_its_display(g, _at_stream.get(_idx[k][0]), _i, _idx, _at_stream, rules, span_pt)
+                    if opens is not None:
+                        if groups[opens] and opens != _i:
+                            moved.append((opens, g))
+                        continue
                     if dest == _i or not groups[dest]:
                         continue
                     # 781 — A SCRIPT IS SMALL AGAINST THE ROW IT WOULD JOIN,
@@ -10772,6 +10806,15 @@ def _mark_generated_text(out: dict) -> None:
                 rec["type"] = "list_item"
 
 
+def _without_its_number(tex: str, number: str) -> str:
+    r"""A display without the number at its end, letters in a face of their own: lib:58b03e9a7cdb p263's
+    `.., \hspace{4.28em}(\mathrm{A}.2.4) \]` was set with the number twice."""
+    between = r"(?:[\s${}]|\\(?:mathrm|mathit|mathbf|mathsf|textrm|textit|textbf|text|boldsymbol)(?=\{))*"
+    body = between.join(re.escape(c) for c in number.replace(" ", ""))
+    return re.sub(r"(?:\\hspace\{[^{}]*\}|\\q?quad(?![a-zA-Z])|\\[,;: ]|\s)*" + between.replace("}]", "]") + body
+                  + r"\}?\s*(\\\])?\s*\Z", lambda m: "\n" + m.group(1) if m.group(1) else "", tex)
+
+
 def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> None:
     r"""Make an equation's number its own line, after the display it labels.
 
@@ -10875,6 +10918,8 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
                     rec[_key] = (_t[:_at] + _t[_at + len(_tagtext):]).strip()
                 elif _pieces.search(_t):
                     rec[_key] = _t[:_pieces.search(_t).start()].strip()
+                else:
+                    rec[_key] = _without_its_number(_t, _tagtext)
             # …and the display stops where its own ink stops, ON BOTH SIDES:
             # a number at the LEFT margin (heldout2 lib:7d0e122ab412 p391's
             # `(3) a\wedge B := ..`) left the display's box starting at the
