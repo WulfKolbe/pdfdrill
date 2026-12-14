@@ -3130,8 +3130,49 @@ def _overlines_a_run(node: "RuleNode", glyphs, size: float) -> bool:
     gx0 = min(g.rect[0] for g in under)
     gx1 = max(g.rect[2] for g in under)
     top = max(g.rect[3] for g in under)
-    return (abs(gx0 - x0) <= 1.0 and abs(gx1 - x1) <= 1.0
+    # the box of a slanted last letter reaches past its advance: `R^*df`, 1.3 pt at 12 pt (2009.10417 p6)
+    return (abs(gx0 - x0) <= 1.0 and -max(1.0, 0.15 * size) <= gx1 - x1 <= 1.0
             and -0.6 * size <= mid - top <= 0.6 * size)
+
+
+def _overlines_maths(node: "RuleNode", glyphs, size: float, others=()) -> bool:
+    r"""Is this bar `\overline{\Sigma(p_1, p_2, p_3)}`: exactly as wide as the unbroken maths under it, no fraction's?
+
+    A denominator can be exactly as wide as its bar too; then a numerator stands above.
+    """
+    if not _overlines_a_run(node, glyphs, size):
+        return False
+    x0, y0, x1, y1 = node.rect
+    mid = 0.5 * (y0 + y1)
+    inside = [g for g in glyphs if x0 - 1.0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1.0]
+    run = sorted((g for g in inside if 0 < mid - g.baseline < 1.2 * size), key=lambda g: g.rect[0])
+    if not any(g.is_math for g in run):
+        return False
+    end = run[0].rect[2]
+    for g in run[1:]:
+        if g.rect[0] - end > size:              # a table's row between two rules has gaps
+            return False
+        end = max(end, g.rect[2])
+    above = [g for g in inside if 0 < g.baseline - mid < 1.2 * size and (g.text or "").strip()]
+    if not above:
+        return True
+
+    def own_bar(g):
+        cx = 0.5 * (g.rect[0] + g.rect[2])
+        return any(o is not node and o.rect[0] - 1 <= cx <= o.rect[2] + 1
+                   and abs(g.baseline - 0.5 * (o.rect[1] + o.rect[3])) < 1.2 * size for o in others)
+
+    # A numerator need not be centred (Word sets `1/q^k` off centre), so ink above a bar is a numerator unless it is
+    # seen to be another line: its lowest row of text size goes on, without a word space, past an end of the bar, and
+    # no smaller ink lies under that row (1604.04795 p4: the F of an inline `F/s^k` does).
+    row = min((g for g in above if g.size >= 0.8 * size and g.family != "math-extension"),
+              key=lambda g: g.baseline, default=None)
+    if row is None or row.baseline - min(g.baseline for g in above) > 0.3 * size:
+        return False
+    return any(g.size >= 0.95 * row.size and g.family != "math-extension"
+               and abs(g.baseline - row.baseline) <= 0.1 * size and (g.text or "").strip()
+               and not (x0 - 1.0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1.0)
+               and g.rect[2] - x0 >= -0.5 * size and g.rect[0] - x1 <= 0.5 * size and not own_bar(g) for g in glyphs)
 
 
 #: An underline sits at most this far (em) below its argument's baseline;
@@ -3309,6 +3350,8 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
             above_b.append(g.baseline)
         elif -window < d < 0:
             below_b.append(g.baseline)
+    if (x1 - x0) > (y1 - y0) and _overlines_maths(node, glyphs, size, others or ()):
+        return "overline"
     # T-0154 — A FRACTION BAR'S OPERANDS ARE MATHEMATICS.
     #
     # Neither width test above reaches a table's row rule when the table is

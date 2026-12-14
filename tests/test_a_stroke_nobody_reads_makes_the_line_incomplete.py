@@ -50,3 +50,49 @@ def test_a_stroke_that_was_taken_or_lies_outside_is_not():
     ln = _line(N_K, [r])
     dm._note_loose_strokes([ln], [r, far])
     assert ln.loose == []
+
+
+def _run(text, x0, base, size=10.0, w=5.0, math=True):
+    return [_g(c, x0 + i * w, x0 + (i + 1) * w, base, size, math) for i, c in enumerate(text)]
+
+
+def test_a_bar_as_wide_as_the_maths_under_it_is_its_overline():
+    r"""`\overline{\Sigma(p_1, p_2, p_3)}` (a board page) was a separator: 5 em wide, text above"""
+    text = _run("thespheresandtheequationabove", 60, 512, math=False)
+    assert dm._rule_role(_rule(100, 150, 509.7), _run("S(p1,p2,p)", 100, 500) + text, 10.0) == "overline"
+
+
+def test_a_denominator_as_wide_as_its_bar_stays_one():
+    top = _run("a+b", 117.5, 514)
+    assert dm._rule_role(_rule(100, 150, 509.7), _run("S(p1,p2,p)", 100, 500) + top, 10.0) == "fraction"
+
+
+def test_the_row_of_a_table_under_its_rule_is_not_overlined():
+    row = _run("ab", 100, 500) + _run("cd", 140, 500)
+    assert not dm._overlines_maths(_rule(100, 150, 509.7), row, 10.0)
+
+
+def test_the_box_of_a_slanted_last_letter_may_fall_short():
+    """`R^*df`, 1.3 pt at 12 pt (2009.10417 p6)"""
+    run = _run("Rdf", 324.0, 483.9, 12.0, 8.0)
+    assert dm._overlines_a_run(_rule(324.0, 349.3, 493.7), run, 12.0)
+    assert not dm._overlines_a_run(_rule(324.0, 353.0, 493.7), run, 12.0)
+
+
+def test_the_line_above_an_inline_fraction_does_not_hide_its_numerator():
+    r"""`\frac{F}{s^k}` (1604.04795 p4) with `s` of the text line above within reach"""
+    glyphs = [_g("F", 272.3, 277.4, 458.5, 7), _g("s", 271.3, 275.1, 451.0, 7), _g("k", 275.1, 278.9, 453.0, 5),
+              _g("s", 269.5, 274.2, 465.5, 10)]
+    assert not dm._overlines_maths(_rule(271.3, 279.5, 457.0), glyphs, 10.0)
+
+
+def test_a_numerator_that_ends_in_a_script_is_one():
+    r"""`\frac{m+\gamma^u}{m+E\gamma^u}` (1705.02519 p6): without its `u` the numerator stands off centre"""
+    top = _run("m+g", 102, 513.3, 7.0, 12.0) + [_g("u", 138, 148, 516.3, 5)]
+    assert not dm._overlines_maths(_rule(100, 150, 510.0), _run("m+Eg^u", 100, 500.5, 7.0, 50 / 6) + top, 10.0)
+
+
+def test_a_numerator_off_centre_is_one():
+    r"""Chats-5 p6, set in Word: `\\frac{1}{q^{k-1}}` with the 1 off the bar's centre"""
+    glyphs = _run("qk-1", 100, 500.5, 10.0, 6.25) + [_g("1", 107, 112, 514, 10)]
+    assert not dm._overlines_maths(_rule(100, 125, 510.0), glyphs, 10.0)
