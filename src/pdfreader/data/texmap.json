@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "596592fe73573718e7ef58163999b92c7c18466b5843c960b3c6d9168a34309d",
+"texmap_sha256": "56dfd894db1dd59ad487e50d2c336a7c0d4c7e478f2a6d931bb0d951993f7a67",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -8369,7 +8369,7 @@ null
 ]
 ],
 [
-"[\\w-]*Math[-_ ]?(Italic|MI|Letters?)[\\w-]*",
+"[\\w-]*Math[-_ ]?(Italic|B?MI|Letters?)[\\w-]*",
 "math-italic",
 [
 "computermodernsans-mathitalicregular10pt",
@@ -8378,6 +8378,7 @@ null
 "fourier-math-letters-bold-italic",
 "fourier-math-letters-italic",
 "katex_math-italic",
+"libertinemathbmi",
 "libertinemathmi",
 "lmmathitalic10-bold",
 "lmmathitalic10-bolditalic",
@@ -20063,7 +20064,7 @@ null
 "liberationserif-bolditalic cid": "text",
 "liberationserif-italic": "text",
 "liberationserif-italic cid": "text",
-"libertinemathbmi": "text",
+"libertinemathbmi": "math-italic",
 "libertinemathbrm": "text",
 "libertinemathmi": "math-italic",
 "libertinemathrm": "text",

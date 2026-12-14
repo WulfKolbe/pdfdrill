@@ -33,3 +33,11 @@ def test_plain_maths_italic_stays_plain():
 
 def test_punctuation_is_not_bolded():
     assert _p("PbjxxxMTMIB", "comma") == ","
+
+
+def test_a_maths_italic_whose_name_says_bold():
+    """Known 100: 1906.02691 p13, 1602.06844 p5 (Latin Modern), 1901.05797 p8 (newtx) lost every bold vector."""
+    for font in ("FDEGTQ+LMMathItalic10-Bold", "WQAFQT+rntxbmi", "ABC+rtxbmi", "ABC+NewPXBMI", "ABC+LibertineMathBMI7"):
+        assert _p(font, "x") == r"\boldsymbol{x}", font
+    for font in ("ABC+LMMathItalic10-Regular", "ABC+rntxmi", "ABC+rtxmi", "ABC+NewPXMI", "ABC+LibertineMathMI7", "ABC+CMBRMI10"):
+        assert _p(font, "x") == "x", font

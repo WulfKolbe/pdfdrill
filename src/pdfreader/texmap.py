@@ -150,7 +150,7 @@ FAMILY_RULES = [
     #
     # The separator is optional and may be `-`, `_` or a space; `Letters` is
     # Fourier's name for what other families call `Italic`.
-    (re.compile(r"[\w-]*Math[-_ ]?(Italic|MI|Letters?)[\w-]*", re.I), "math-italic"),
+    (re.compile(r"[\w-]*Math[-_ ]?(Italic|B?MI|Letters?)[\w-]*", re.I), "math-italic"),
     (re.compile(r"[\w-]*Math[-_ ]?(Symbols?|SY)[\w-]*", re.I), "math-symbol"),
     (re.compile(r"[\w-]*Math[-_ ]?(Extension|EX)[\w-]*", re.I), "math-extension"),
     # MATHPAZO's own fonts beside its italic: the blackboard capitals, and the upright Greek capitals (with the infinity).
@@ -1209,7 +1209,10 @@ def _bold_math_glyph(name: str, fontname: str | None) -> "TexToken | None":
 
 
 #: B13 -- a BOLD maths italic: TeX's `cmmib`, MathTime's `MTMIB`/`MTMBI`.
-_BOLD_MATH_ITALIC = re.compile(r"cmmib\d*|mtmib|mtmbi", re.I)
+#: The same marks in any maths italic (the caller asks only for those): tx, newtx, newpx and Libertine's `bmi`
+#: (1901.05797 p8's `rntxbmi`), MathTime Pro's `MT2BMIT`. A name that says bold in full, as Latin Modern's
+#: `LMMathItalic10-Bold` does (1906.02691 p13, 1602.06844 p5), is `is_bold`'s.
+_BOLD_MATH_ITALIC = re.compile(r"cmmib|mtmib|mtmbi|bmi", re.I)
 _BOLDABLE = re.compile(r"[A-Za-z]|\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|"
                        r"zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|"
                        r"varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|"
@@ -1227,7 +1230,7 @@ def _bold_math_italic(tok: "TexToken", fontname: str | None) -> "TexToken | None
     """
     if tok.latex is None or not fontname:
         return None
-    if not any(_BOLD_MATH_ITALIC.search(b) for b in _faces(fontname)):
+    if not (is_bold(fontname) or any(_BOLD_MATH_ITALIC.search(b) for b in _faces(fontname))):
         return None
     if not _BOLDABLE.fullmatch(tok.latex):
         return None
