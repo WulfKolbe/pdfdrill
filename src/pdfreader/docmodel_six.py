@@ -2276,6 +2276,8 @@ class LineNode:
     #: The page's text is an OCR layer (`_ocr_layer_page`): its glyph sizes
     #: and baselines are the engine's word fits, not typesetting.
     ocr: bool = False
+    #: Strokes in this line's maths that no formula uses: it is not complete.
+    loose: list[RuleNode] = field(default_factory=list)
     #: The page sets its maths in Computer Modern / Latin Modern (a CMMI,
     #: CMSY, CMEX or LMMath glyph anywhere on it).
     cm_maths: bool = False
@@ -2719,6 +2721,32 @@ def _big_delim_raise(glyphname: str | None) -> float:
         if glyphname.endswith(suffix):
             return ems
     return 0.0
+
+
+def _underlined_by(rule: "RuleNode", rows: "list[list[GlyphNode]]") -> "int | None":
+    """The row that holds the glyph an underline is drawn under: the nearest one above it, in its width"""
+    x0, _y0, x1, _y1 = rule.rect
+    mid = 0.5 * (rule.rect[1] + rule.rect[3])
+    near = [(g.baseline - mid, i) for i, row in enumerate(rows) for g in row
+            if x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1
+            and 0 <= g.baseline - mid <= UNDER_DEPTH * max(g.size, 1.0)]
+    return min(near)[1] if near else None
+
+
+def _note_loose_strokes(lines: "list[LineNode]", rules: "list[RuleNode]") -> None:
+    """A short stroke inside a line's maths that no line took is noted there, so the line does not count as complete"""
+    taken = {id(r) for ln in lines for r in ln.rules}
+    for r in rules:
+        x0, y0, x1, y1 = r.rect
+        if id(r) in taken or x1 - x0 <= y1 - y0:
+            continue
+        mid = 0.5 * (y0 + y1)
+        for ln in lines:
+            if not (ln.type == "formula" and ln.rect[0] <= x0 and x1 <= ln.rect[2] and ln.rect[1] <= mid <= ln.rect[3]):
+                continue
+            if any(g.is_math and x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1 for g in ln.glyphs):
+                ln.loose.append(r)
+                break
 
 
 def _covers_as_overline(rule: "RuleNode", mid: float,
@@ -3672,6 +3700,13 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                 return False
         return True
 
+    def _script_above() -> bool:
+        want = min(set(above_b), key=lambda b: abs(b - mid))
+        near = [g for g in glyphs
+                if abs(g.baseline - want) <= 0.1 * max(size, 1.0)
+                and x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1]
+        return bool(near) and max(g.size for g in near) < 0.8 * max(size, 1.0)
+
     above = _is_own_row(above_b) or _script_fraction()
     below_row = _is_own_row(below_b)
     if above and (below_row or below_b):
@@ -3683,7 +3718,10 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
     # capitals -- so the overline test below took it for a bar over THAT
     # line. Ink above that fits the bar within UNDER_DEPTH, with the nearest
     # ink below farther than OVER_REACH, is the underlined argument.
-    if not above and above_b and _fits_the_bar(above_b):
+    # An argument alone on its row is `above` too, and is underlined all the
+    # same: the script `k` of `n^{\underline{k}}` (1903.04829 p13). A short
+    # rule under a lone table entry is what must not pass: only script type.
+    if above_b and (not above or _script_above()) and _fits_the_bar(above_b):
         _up = min(above_b) - mid
         _down = (mid - max(below_b)) if below_b else float("inf")
         # A ZERO-HEIGHT rule is a stroked line (pdfminer gives a stroke no
@@ -9127,6 +9165,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         groups = [groups[i] for i in keep]
         rule_line = {k: remap[v] for k, v in rule_line.items() if v in remap}
 
+        page_glyph_rows = groups
+        _first_line = len(page.lines)
         for idx, group in enumerate(groups):
             group, dropped = merge_fragments(group)
             # B3 — THE VERTICAL extent comes from the glyphs' measured ink
@@ -9236,6 +9276,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         and r.rect[0] >= gx0 - 6 and r.rect[2] <= gx1 + 6):
                     mine.append(r)
                     continue
+                # ... and one under a script or in a numerator is the line's
+                # that holds its argument, at any height (1903.04829 p13).
+                if (getattr(r, "role", None) == "underline"
+                        and _underlined_by(r, page_glyph_rows) == idx):
+                    mine.append(r)
+                    continue
                 if mid < base - 0.15 * span_pt:
                     continue
                 # Widening this window to the line's own extent was tried
@@ -9296,6 +9342,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     ocr=ocr_page, cm_maths=cm_maths_page,
                 )
             )
+        _note_loose_strokes(page.lines[_first_line:], rules)
         for group in rotated_groups:
             gx0 = min(g.rect[0] for g in group)
             gy0 = min(g.rect[1] for g in group)
@@ -9944,7 +9991,7 @@ def to_lines_json(pages: list[PageNode],
                         "is_printed": True,
                         "is_handwritten": False,
                         "conversion_output": False,
-                        "confidence": 1.0 if all(
+                        "confidence": 1.0 if not ln.loose and all(
                             sp.kind == "text" or span_latex(sp) is not None
                             for sp in sps) else 0.0,
                         "confidence_rate": 1.0,
@@ -9968,7 +10015,7 @@ def to_lines_json(pages: list[PageNode],
                         # something a reader has to know.
                         "text_display": _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
                             rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0]))),
-                        "complete": all(
+                        "complete": not ln.loose and all(
                             sp.kind == "text" or span_latex(sp) is not None
                             for sp in sps
                         ),
@@ -9977,6 +10024,8 @@ def to_lines_json(pages: list[PageNode],
                              "region": _px_region(r.rect, p, k)}
                             for r in ln.rules
                         ],
+                        **({"unread_rules": [{"role": r.role, "region": _px_region(r.rect, p, k)}
+                                             for r in ln.loose]} if ln.loose else {}),
                         "deferred_glyphs": [
                             {"id": g.id, "region": _px_region(g.rect, p, k),
                              "font": g.fontname, "glyphname": g.glyphname}
@@ -10423,6 +10472,7 @@ def join_aligned_rows(data: dict) -> dict:
                 first["cnt"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
                 first["text"] = first["text_display"] = text
                 first["complete"] = all(r.get("complete", True) for r in rs)
+                first["confidence"] = min(r.get("confidence", 1.0) for r in rs)
                 first["rules"] = [x for r in rs for x in r.get("rules", [])]
                 drop.update(id(r) for r in rs[1:])
                 a = b
@@ -10491,6 +10541,7 @@ def _box_framed_displays(out: dict, pages: list["PageNode"], k: float) -> None:
                                "width": xs1 - xs0, "height": ys1 - ys0}
             first["text"] = first["text_display"] = text
             first["complete"] = all(rc.get("complete", True) for rc in recs)
+            first["confidence"] = min(rc.get("confidence", 1.0) for rc in recs)
             first["rules"] = [x for rc in recs for x in rc.get("rules", [])]
             first["cnt"] = [[xs0, ys0], [xs1, ys0], [xs1, ys1], [xs0, ys1]]
             drop = set(inside[1:])
@@ -10784,9 +10835,11 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
             num["cnt"] = _contour((tx0, ln.rect[1], tx1, ln.rect[3]), p, k)
             # The number is not the equation: neither carries the other's
             # pieces, and a `deferred_glyphs` list on a label is meaningless.
-            for key in ("gaps", "rules", "deferred_glyphs", "children_ids",
+            for key in ("gaps", "rules", "unread_rules", "deferred_glyphs", "children_ids",
                         "_i"):
                 num.pop(key, None)
+            if ln.loose:                                    # the stroke is the formula's
+                num["complete"], num["confidence"] = True, 1.0
             # …AND IT STOPS CARRYING THE NUMBER'S TEXT.
             #
             # T-0156. This split gave the number its own record, its own
