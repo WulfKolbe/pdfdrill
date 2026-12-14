@@ -251,6 +251,7 @@ def cmd_gemmaocr(pdf: Path, force: bool = False, strips: int = 6,
                 f"  NumPy is a BASE dependency of pdfdrill — `pip install "
                 f"numpy`, or re-run `pip install -e .` / `bash bootstrap.sh`.\n"
                 f"  (`pdfdrill doctor` reports both halves of this lane.)")
+    from .cli import Report
     from . import gemma_reader as _gr, pdf_reading
     from .net import NetworkBlocked
 
@@ -266,7 +267,7 @@ def cmd_gemmaocr(pdf: Path, force: bool = False, strips: int = 6,
         n_pages = len(want) if want else probes.page_count(sc)
         ok, level, msg = _gr.read_preflight(n_pages, cost=cost)
         if not ok:
-            return f"Model-lane read refused — {msg}"
+            return Report(f"Model-lane read refused — {msg}", 1)
         if level == "warn":
             warn = f"\u26a0 {msg}\n"
         elif cost == "free":
@@ -281,10 +282,10 @@ def cmd_gemmaocr(pdf: Path, force: bool = False, strips: int = 6,
                                  rebuild=rebuild,
                                  geometry_only=geometry_only)
     except NetworkBlocked as e:
-        return str(e)
+        return Report(str(e), 1)
     except _gr.ReadRefused as e:
-        return (f"Model-lane read refused before spending: {e}\n"
-                f"(`pdfdrill doctor` lists which providers have keys.)")
+        return Report(f"Model-lane read refused before spending: {e}\n"
+                      f"(`pdfdrill doctor` lists which providers have keys.)", 1)
     except Exception as e:
         # THE RESUME NOTE WAS AN ASSERTION ABOUT DISK, MADE WITHOUT LOOKING.
         # It was printed for every failure, including `--geometry-only`, which
@@ -308,7 +309,7 @@ def cmd_gemmaocr(pdf: Path, force: bool = False, strips: int = 6,
         else:
             tail = ("\nNo page had been read yet, so there is nothing to "
                     "resume from and nothing was spent.")
-        return f"Model-lane read failed: {e}{tail}"
+        return Report(f"Model-lane read failed: {e}{tail}", 1)
 
     lines_path = Path(result["files"]["lines.json"])
     n_lines = 0
@@ -18747,9 +18748,8 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     if lines_path.exists() and not force:
         src = str(_lines_json_source(lines_path) or "")
         if _is_mathpix_lines(lines_path):
-            return (f"{lines_path.name} is MathPix output — the richest source "
-                    f"there is, and this would replace it. `glyphlines --force "
-                    f"{pdf.name}` if that is what you want.")
+            from .cli import Report
+            return Report(_bought_reading_kept(pdf, "glyphlines"), 1)
         if src.startswith("pdfminer-docmodel"):
             return (f"{lines_path.name} already read by pdf2mmd. "
                     f"`glyphlines --force {pdf.name}` to re-read.")

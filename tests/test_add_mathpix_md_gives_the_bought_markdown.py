@@ -139,6 +139,7 @@ def test_no_reader_replaces_a_bought_reading_unasked(tmp_path, monkeypatch, comm
            "gemmaocr": lambda: commands.cmd_gemmaocr(pdf, geometry_only="only" in command, rebuild="rebuild" in command),
            }[command.split()[0]]()
     assert "MathPix" in out and "--force" in out, out
+    assert out.exit_code == 1                                             # a script must not take it for a reading
     assert "self" not in command or f"{command} x.pdf --force" in out     # the way past it is the same command
     assert json.loads(lines.read_text()) == BOUGHT and md.read_text() == PAID_MD
 
