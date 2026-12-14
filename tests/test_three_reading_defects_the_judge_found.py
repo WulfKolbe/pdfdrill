@@ -197,7 +197,7 @@ def test_an_italic_log_is_letters_not_the_operator():
 def test_an_ocr_layer_page_is_recognised():
     # board 116: BH1 p113 (invisible text) and lib:025faeafae2f p153 (visible
     # Courier under a full-page image) are OCR layers; a born page is not
-    from pdfminer.layout import LTImage
+    from pdfdrill_pdfminer.layout import LTImage
 
     def image(x0, y0, x1, y1):
         im = LTImage.__new__(LTImage)

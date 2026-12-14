@@ -40,8 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.layout import LTChar
 
 
 @dataclass

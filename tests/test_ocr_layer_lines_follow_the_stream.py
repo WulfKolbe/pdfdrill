@@ -52,7 +52,7 @@ def skewed_ocr_page(path, lines=3):
 
 
 def test_a_skewed_invisible_line_is_read_whole_and_marked_as_ocr(tmp_path):
-    pytest.importorskip("pdfminer")
+    pytest.importorskip("pdfdrill_pdfminer")
     from pdfdrill import commands as C
     pdf = skewed_ocr_page(tmp_path / "ocr.pdf")
     # the mark comes with the reading itself: inspect reaches the reader through

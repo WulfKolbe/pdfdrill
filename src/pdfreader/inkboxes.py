@@ -50,16 +50,16 @@ from __future__ import annotations
 import io
 import re
 
-from pdfminer.converter import PDFLayoutAnalyzer
-from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
-from pdfminer.pdfpage import PDFPage
-from pdfminer.pdftypes import resolve1
+from pdfdrill_pdfminer.converter import PDFLayoutAnalyzer
+from pdfdrill_pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfdrill_pdfminer.pdfpage import PDFPage
+from pdfdrill_pdfminer.pdftypes import resolve1
 
 #: Fallback for a pdfminer without R2. The fork's rule is the authority.
 _PSEUDO = re.compile(r"^[a-zA-Z]\d+$")
 
 try:                                                         # pragma: no cover
-    from pdfminer.layout import glyphname_reliable as _reliable
+    from pdfdrill_pdfminer.layout import glyphname_reliable as _reliable
 except Exception:                                            # noqa: BLE001
     _reliable = None
 
@@ -212,15 +212,14 @@ def build_gap() -> str | None:
     guess, and always a reason" is what a caller can act on.
     """
     try:
-        from pdfminer.pdffont import PDFFont
+        from pdfdrill_pdfminer.pdffont import PDFFont
     except Exception:                                        # noqa: BLE001
         return "pdfminer is not importable"
     if not hasattr(PDFFont, "spec"):
         return ("this pdfminer build has no `PDFFont.spec` (R3): the font "
                 "dictionary is dropped, so no embedded font program is "
-                "reachable. Rebuild the fork — "
-                "vendor/install-pdfminer-fork.sh --rebuild (the installer "
-                "SILENTLY REUSES an existing venv without that flag)")
+                "reachable. Write the copy again: "
+                "vendor/make-pdfminer-copy.sh")
     return None
 
 

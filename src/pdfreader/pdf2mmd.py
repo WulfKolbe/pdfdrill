@@ -45,9 +45,9 @@ def parse_pages(spec: str | None, total: int):
 
 
 def page_count(pdf: str) -> int:
-    from pdfminer.pdfdocument import PDFDocument
-    from pdfminer.pdfpage import PDFPage
-    from pdfminer.pdfparser import PDFParser
+    from pdfdrill_pdfminer.pdfdocument import PDFDocument
+    from pdfdrill_pdfminer.pdfpage import PDFPage
+    from pdfdrill_pdfminer.pdfparser import PDFParser
     with open(pdf, "rb") as fh:
         return sum(1 for _ in PDFPage.create_pages(PDFDocument(PDFParser(fh))))
 

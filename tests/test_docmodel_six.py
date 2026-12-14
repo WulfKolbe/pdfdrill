@@ -72,8 +72,8 @@ def page209():
 class TestG1EveryGlyphSurvives:
     def test_node_count_equals_char_count(self, page209):
         """G1: one GlyphNode per LTChar. Nothing is dropped, ever."""
-        from pdfminer.high_level import extract_pages
-        from pdfminer.layout import LTChar
+        from pdfdrill_pdfminer.high_level import extract_pages
+        from pdfdrill_pdfminer.layout import LTChar
 
         chars = 0
         for layout in extract_pages(MIELKE, page_numbers=list(P209)):
@@ -2299,7 +2299,7 @@ class TestAFlippedMatrixIsNotARotation:
     """
 
     def _char(self, matrix, size=0.12, adv=8.16, x=202.44, base=618.12):
-        from pdfminer.layout import LTChar
+        from pdfdrill_pdfminer.layout import LTChar
         return {"matrix": matrix, "size": size, "adv": adv,
                 "rect": (x, base, x + adv, base + 0.16)}
 

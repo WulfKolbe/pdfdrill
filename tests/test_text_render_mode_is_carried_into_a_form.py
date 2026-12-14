@@ -42,7 +42,7 @@ def _pdf(path, tr_outside):
 
 
 def _modes(pdf):
-    from pdfminer.layout import LTChar
+    from pdfdrill_pdfminer.layout import LTChar
 
     def walk(o):
         if isinstance(o, LTChar):

@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pytest                                                  # noqa: E402
 
-pytest.importorskip("pdfminer")
+pytest.importorskip("pdfdrill_pdfminer")
 
 from pdfreader.texmap import is_cmex_family, untrusted_name     # noqa: E402
 

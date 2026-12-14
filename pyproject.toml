@@ -162,6 +162,8 @@ exclude = ["pdfreader.out*"]
 py-modules = ["streamreader_entry"]
 
 [tool.setuptools.package-data]
+# pdfminer.six with the glyph-identity patch, under its own name (vendor/make-pdfminer-copy.sh)
+pdfdrill_pdfminer = ["cmap/*", "py.typed", "LICENSE"]
 # the bundled font-category table (offline; built by tools/build_font_categories.py),
 # the skillsync-generated --help body, and the complete bundled SKILL folder
 # (commands.yaml manifest + SKILL.md) so `pdfdrill skill` works from an installed wheel.

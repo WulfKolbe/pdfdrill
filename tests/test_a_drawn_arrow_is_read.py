@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from pdfminer.layout import LTCurve, LTLine
+from pdfdrill_pdfminer.layout import LTCurve, LTLine
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 

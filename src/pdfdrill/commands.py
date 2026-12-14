@@ -1323,7 +1323,7 @@ def _pdfminer_char_dump(pdf: Path) -> dict:
     pdfminer.six is absent so the caller can fall back."""
     from . import cid_glyphs as _cid, pdfminer_layer as PM
     if not PM.available():
-        raise RuntimeError("pdfminer.six not installed")
+        raise RuntimeError("pdfdrill_pdfminer is missing: install pdfdrill again")
     recs = PM.char_records(str(pdf))                 # top-left origin: top/bottom
     # `char_records` is the whole-document dumper; it has no image branch of
     # its own, so an image record arriving here is filtered rather than
@@ -3030,7 +3030,8 @@ def cmd_doctor() -> str:
 
     lines.append("")
     lines.append("Python deps:")
-    for mod, note in [("pdfminer", "core: born-digital text layer (model)"),
+    for mod, note in [("pdfdrill_pdfminer", "core: born-digital text layer with the glyphs' names (bundled copy)"),
+                      ("pdfminer", "pip's pdfminer.six, for pdfplumber"),
                       ("pdfplumber", "core: tables / image rects / URL anchors"),
                       ("pydantic", "core (md/drill path)"),
                       ("pypdf", "core (formfields/attachments)"),
@@ -3043,11 +3044,6 @@ def cmd_doctor() -> str:
                                   "(PDF metadata, no pixel touch)")]:
         ok = importlib.util.find_spec(mod) is not None
         lines.append(f"  [{'OK ' if ok else 'MISSING'}] {mod:<10} — {note}")
-        if mod == "pdfminer" and ok:
-            from pdfreader import build_identity
-            if build_identity.missing("glyph_identity"):
-                lines.append("  [MISSING] pdfminer's glyph names — this is the stock build: FORMULAS ARE NOT READ. Run "
-                             "`bash vendor/install-pdfminer-fork.sh --here` in a clone of pdfdrill (bootstrap.sh does)")
     # libpostal: a find_spec on `postal` isn't enough (the C-extension needs
     # libpostal.so loadable), so actually attempt the load via the preloader.
     try:
@@ -15362,8 +15358,8 @@ def cmd_fontspans(pdf: Path, pages: str | None = None) -> str:
     from . import pdfminer_layer as PM
 
     if not PM.available():
-        return ("pdfminer.six is not installed — the font-span leg needs it "
-                "(`pip install pdfminer.six`).")
+        return ("pdfdrill_pdfminer is missing — the font-span leg needs it, and it is part of "
+                "pdfdrill: install pdfdrill again.")
     sc = Sidecar(pdf)
     # born-digital gate: a scan has no glyph layer to read
     recs = PM.char_records(str(sc.pdf_path), pages=pages)

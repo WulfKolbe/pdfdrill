@@ -400,8 +400,8 @@ def tex_document(log: Path, syn: Path | None, work: Path) -> list[dict]:
 
 def published_pages(pdf: Path) -> list[dict]:
     """pdfminer's lines and characters, page by page"""
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LAParams, LTChar, LTContainer, LTFigure, LTTextLine
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import LAParams, LTChar, LTContainer, LTFigure, LTTextLine
     out = []
     for page in extract_pages(str(pdf), laparams=LAParams()):
         lines, chars = [], []
@@ -482,9 +482,9 @@ def font_glyph_names(pdf: Path) -> dict:
     """{base font name (no subset tag): {code: glyph name}} from every embedded Type 1 program's own
     Encoding. A TeX slot no table of ours names (newtx's LMX 0xcd) is that code in this font
     (`summationtext.1`); the published PDF carries the font TeX set it in."""
-    from pdfminer.pdfdocument import PDFDocument
-    from pdfminer.pdfparser import PDFParser
-    from pdfminer.pdftypes import resolve1
+    from pdfdrill_pdfminer.pdfdocument import PDFDocument
+    from pdfdrill_pdfminer.pdfparser import PDFParser
+    from pdfdrill_pdfminer.pdftypes import resolve1
     out: dict = {}
     with open(pdf, "rb") as fh:
         doc = PDFDocument(PDFParser(fh))
@@ -510,7 +510,7 @@ def font_glyph_names(pdf: Path) -> dict:
 
 def glyph_char(name: str) -> str | None:
     """the character a glyph name stands for (Adobe Glyph List), its variant suffixes dropped"""
-    from pdfminer.glyphlist import glyphname2unicode as agl
+    from pdfdrill_pdfminer.glyphlist import glyphname2unicode as agl
     for n in (name, name.split(".")[0], _VARIANT.sub("", name)):
         if n in agl:
             c = agl[n]

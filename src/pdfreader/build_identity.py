@@ -65,7 +65,7 @@ def _has_char_text_state() -> bool:
     try:
         import inspect
 
-        from pdfminer.layout import LTChar
+        from pdfdrill_pdfminer.layout import LTChar
         src = inspect.getsource(LTChar.__init__)
         return "self.fontsize" in src and "self.scaling" in src
     except Exception:                                        # noqa: BLE001
@@ -78,17 +78,17 @@ def features() -> dict:
            "char_text_state": False, "glyphname_reliable": False,
            "render_mode": False}
     try:
-        from pdfminer.encodingdb import EncodingDB
+        from pdfdrill_pdfminer.encodingdb import EncodingDB
         out["glyph_identity"] = hasattr(EncodingDB, "get_encoding_names")
     except Exception:                                        # noqa: BLE001
         pass
     try:
-        from pdfminer.pdffont import PDFFont
+        from pdfdrill_pdfminer.pdffont import PDFFont
         out["font_spec"] = hasattr(PDFFont, "spec")
     except Exception:                                        # noqa: BLE001
         pass
     try:
-        import pdfminer.layout as _L
+        import pdfdrill_pdfminer.layout as _L
         out["glyphname_reliable"] = hasattr(_L, "glyphname_reliable")
         import inspect
         out["render_mode"] = "self.render_mode" in inspect.getsource(
@@ -140,9 +140,7 @@ def stale_build(feats: dict | None = None) -> list:
     whatever patch was current when the installer last ran. Those differ the
     moment the patch is edited, and recording the first while describing the
     second is the kind of provenance that is worse than none. Non-empty here
-    means: rebuild the fork (`vendor/install-pdfminer-fork.sh --rebuild`) —
-    and note that the installer SILENTLY REUSES an existing venv without that
-    flag, which is exactly how this drifts.
+    means: write the copy again (`vendor/make-pdfminer-copy.sh`).
     """
     feats = features() if feats is None else feats
     try:
@@ -165,9 +163,9 @@ def identity() -> dict:
     try:
         import inspect
 
-        import pdfminer
-        out["version"] = getattr(pdfminer, "__version__", None)
-        out["path"] = str(Path(inspect.getfile(pdfminer)).parent)
+        import pdfdrill_pdfminer
+        out["version"] = getattr(pdfdrill_pdfminer, "__version__", None)
+        out["path"] = str(Path(inspect.getfile(pdfdrill_pdfminer)).parent)
     except Exception as e:                                   # noqa: BLE001
         out["error"] = f"{type(e).__name__}: {e}"
     out["glyph_identity_patch"] = bool(out["features"]["glyph_identity"])
@@ -181,8 +179,8 @@ def summary() -> str:
     f = d["features"]
     have = ", ".join(k for k, v in f.items() if v) or "none"
     behind = d.get("build_behind_patch") or []
-    note = ("; BUILD BEHIND THE PATCH (missing %s) — rebuild with "
-            "vendor/install-pdfminer-fork.sh --rebuild" % ", ".join(behind)) if behind else ""
+    note = ("; COPY BEHIND THE PATCH (missing %s) — run "
+            "vendor/make-pdfminer-copy.sh" % ", ".join(behind)) if behind else ""
     return ("pdfminer %s, glyph-identity patch %s [%s], patch %s%s"
             % (d.get("version") or "?",
                "yes" if d["glyph_identity_patch"] else "NO",

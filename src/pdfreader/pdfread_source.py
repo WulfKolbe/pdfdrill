@@ -97,8 +97,8 @@ def identity() -> str:
 
 def pdfminer_identity() -> str:
     try:
-        import pdfminer
-        return "pdfminer " + str(pdfminer.__version__)
+        import pdfdrill_pdfminer
+        return "pdfminer " + str(pdfdrill_pdfminer.__version__)
     except Exception:                                        # noqa: BLE001
         return "pdfminer"
 
@@ -154,7 +154,7 @@ def _bbox(o, b):
 
 
 def _char(r):
-    from pdfminer.layout import LTChar, glyphname_reliable
+    from pdfdrill_pdfminer.layout import LTChar, glyphname_reliable
     c = LTChar.__new__(LTChar)
     c.record_n = r.get("n")             # the drawing-order counter: the glyph's id
     c._text = r["text"]
@@ -179,7 +179,7 @@ def _char(r):
 
 
 def _path(r):
-    from pdfminer.layout import LTCurve, LTLine, LTRect
+    from pdfdrill_pdfminer.layout import LTCurve, LTLine, LTRect
     cls = {"line": LTLine, "rect": LTRect}.get(r["kind"], LTCurve)
     o = cls.__new__(cls)
     _bbox(o, r["bbox"])
@@ -197,7 +197,7 @@ def _path(r):
 
 def _image(r):
     """pdfminer wraps every image (XObject or inline) in its own LTFigure."""
-    from pdfminer.layout import LTFigure, LTImage
+    from pdfdrill_pdfminer.layout import LTFigure, LTImage
     f = LTFigure.__new__(LTFigure)
     f.name, f.matrix, f.groups, f._objs = None, None, None, []
     _bbox(f, r["bbox"])
@@ -213,7 +213,7 @@ def _image(r):
 
 
 def _page_box(rec):
-    from pdfminer.utils import apply_matrix_rect
+    from pdfdrill_pdfminer.utils import apply_matrix_rect
     x0, y0, x1, y1 = rec["mediabox"]
     rot = rec.get("rotate", 0)
     if rot == 90:
@@ -230,7 +230,7 @@ def _page_box(rec):
 
 def read(path: str, pages, ink: bool):
     """{pairs, links, bands, crop} from pdfread, or ReaderUnavailable."""
-    from pdfminer.layout import LTPage
+    from pdfdrill_pdfminer.layout import LTPage
     from pdfreader.docmodel_six import LinkNode
 
     pairs, links, bands, crop = [], {}, {}, {}
@@ -296,7 +296,7 @@ def read(path: str, pages, ink: bool):
         elif t == "image":
             stack[-1].add(_image(r))
         elif t == "form":
-            from pdfminer.layout import LTFigure
+            from pdfdrill_pdfminer.layout import LTFigure
             f = LTFigure.__new__(LTFigure)
             f.name, f.matrix, f.groups, f._objs = (
                 r.get("name"), tuple(r.get("matrix") or ()), None, [])

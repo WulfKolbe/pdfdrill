@@ -638,9 +638,9 @@ def render_mode_counts(pdf, pages):
     if not pages:
         return {}
     try:
-        from pdfminer.converter import PDFLayoutAnalyzer
-        from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
-        from pdfminer.pdfpage import PDFPage
+        from pdfdrill_pdfminer.converter import PDFLayoutAnalyzer
+        from pdfdrill_pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+        from pdfdrill_pdfminer.pdfpage import PDFPage
     except Exception:                                        # noqa: BLE001
         return None
     cnt: "collections.Counter" = collections.Counter()

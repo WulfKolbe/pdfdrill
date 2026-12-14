@@ -5,7 +5,8 @@ Third-party source this repository carries rather than depends on by path.
 ## `pdfminer-glyph-identity.patch`
 
 The glyph-identity fork of **pdfminer.six**, pinned to upstream commit
-**`a18de2a`**. Applied on install; see `docs/superpowers/specs/2026-09-30-pdf2mmd-integration-design.md`.
+**`a18de2a`**. `make-pdfminer-copy.sh` applies it and writes `src/pdfdrill_pdfminer`, the copy that travels in the
+wheel and that the reader imports; see `docs/superpowers/specs/2026-09-30-pdf2mmd-integration-design.md`.
 
 **What it does.** Stock pdfminer answers "what Unicode character is this cid?"
 and drops the entry when there is no answer — which is why a `/star` or
@@ -27,10 +28,16 @@ ser7 ran commit 784 for a week while this machine ran 820, and how deleting
 venv was a symlink into the deleted tree. Nothing was lost only because this
 patch was already tracked in git.
 
-**Licence.** pdfminer.six is MIT. The patch is a derivative work and must stay
-readable and attributed: keep it as a patch against a named upstream commit,
-never as a pre-patched copy of the source.
+**Licence.** pdfminer.six is MIT; its text lies in `src/pdfdrill_pdfminer/LICENSE`.
+The patch against a named upstream commit stays the source. The patched copy is
+written from it and never edited (`make-pdfminer-copy.sh --check`). This file
+used to forbid such a copy; an install that needed a second, separate step read
+no formula at all, so since 2026-12-14 the copy is part of the package.
 
 **On upgrade.** Rebase the patch onto the new upstream commit, update the pin
-above, and run the gate. If the rebase deletes anything, stop and re-read the
+in both scripts, write the copy again, and run the gate. If the rebase deletes anything, stop and re-read the
 spec — the integration's safety argument does not survive a subtractive fork.
+
+**`install-pdfminer-fork.sh`** builds the same patch as a `pdfminer.six` into an
+environment. pdfdrill no longer needs it; `pdf2mmd.sh` and two tests that compare
+with stock pdfminer use such an environment.

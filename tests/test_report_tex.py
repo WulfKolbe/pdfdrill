@@ -938,8 +938,8 @@ def test_math_alphabets_render_computer_modern_not_the_main_text_font(tmp_path):
     if shutil.which("xelatex") is None:
         import pytest
         pytest.skip("xelatex not installed")
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTChar, LTTextContainer
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import LTChar, LTTextContainer
     from pdfdrill import report_tex as rt
     pre = rt.preamble().split(r"\begin{document}")[0]
     macros = ["mathrm", "mathbf", "mathit", "mathsf", "mathtt"]

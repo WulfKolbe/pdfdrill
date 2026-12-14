@@ -43,8 +43,8 @@ def _glyphs(pdf: Path):
     `laparams=None` matters: pdfminer's layout analysis reorders glyphs, and
     this reads the character stream, not a reading order.
     """
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTChar, LTContainer
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import LTChar, LTContainer
 
     def walk(o):
         if isinstance(o, LTChar):
@@ -63,7 +63,7 @@ def _glyphs(pdf: Path):
 def _require(pdf: Path):
     if not pdf.exists():
         pytest.skip(f"psred fixture not checked out: {pdf}")
-    pytest.importorskip("pdfminer.high_level")
+    pytest.importorskip("pdfdrill_pdfminer.high_level")
     # `ch.glyphname` below exists only on the patched build. Without this the
     # three readers raised `AttributeError: 'LTChar' object has no attribute
     # 'glyphname'` on the documented base install — three "failures" that were
@@ -127,14 +127,16 @@ def test_it_is_a_flag_and_not_a_gate():
 # Read from the fork, not from a helper that happens to agree with it.
 # --------------------------------------------------------------------------
 
+import os
 import subprocess                                             # noqa: E402
 
-VENV_PY = Path(__file__).resolve().parents[1] / "vendor" / ".pdfmm-venv" / "bin" / "python"
+#: the copy is imported from src/ by this interpreter; no environment has to be built for it
+ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(str(Path(__file__).resolve().parents[1] / d) for d in ("src", "src/pdfreader"))}
 
 _LTCHAR_PROBE = r'''
 import json, sys
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar, LTContainer
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.layout import LTChar, LTContainer
 def walk(o):
     if isinstance(o, LTChar):
         yield o
@@ -156,13 +158,11 @@ print(json.dumps(out))
 
 
 def _ltchar(*pdfs):
-    if not VENV_PY.exists():
-        pytest.skip(f"fork venv not built: {VENV_PY}")
     for p in pdfs:
         if not Path(p).exists():
             pytest.skip(f"psred fixture not checked out: {p}")
-    r = subprocess.run([str(VENV_PY), "-c", _LTCHAR_PROBE, *map(str, pdfs)],
-                       capture_output=True, text=True, timeout=300)
+    r = subprocess.run([sys.executable, "-c", _LTCHAR_PROBE, *map(str, pdfs)],
+                       capture_output=True, text=True, timeout=300, env=ENV)
     assert r.returncode == 0, r.stderr[-2000:]
     import json
     return json.loads(r.stdout)
@@ -203,17 +203,15 @@ def test_the_package_helper_does_not_duplicate_the_rule():
 def test_the_fallback_agrees_with_the_fork():
     """The fallback cannot quietly drift from the authority it stands in for.
     Both are exercised over the same names and must return the same verdict."""
-    if not VENV_PY.exists():
-        pytest.skip("fork venv not built")
     from pdfreader import texmap
     names = ["a44", "a97", "a111", "g12", "cid7", "CID7", "index44", "glyph3",
              "uni0028", "u1D465", "parenleft", "a", "g", "one", "x",
              "summationdisplay", "space", "", None]
-    probe = ("import json,sys;from pdfminer.layout import glyphname_reliable as f;"
+    probe = ("import json,sys;from pdfdrill_pdfminer.layout import glyphname_reliable as f;"
              "print(json.dumps([f(n or None) for n in json.loads(sys.argv[1])]))")
     import json
-    r = subprocess.run([str(VENV_PY), "-c", probe, json.dumps(names)],
-                       capture_output=True, text=True, timeout=120)
+    r = subprocess.run([sys.executable, "-c", probe, json.dumps(names)],
+                       capture_output=True, text=True, timeout=120, env=ENV)
     assert r.returncode == 0, r.stderr[-1000:]
     fork = json.loads(r.stdout)
     local = [texmap._local_reliable(n) for n in names]

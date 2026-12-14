@@ -23,7 +23,7 @@ FIX = Path(__file__).parent / "fixtures" / "psred" / "mathrows" / "r00.pdf"
 
 
 def test_the_layout_samples_are_the_separate_pass_samples():
-    from pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.high_level import extract_pages
     a = collections.Counter(D._advance_samples(str(FIX), None))
     b = collections.Counter(D._layout_samples(list(extract_pages(str(FIX)))))
     assert a == b and a

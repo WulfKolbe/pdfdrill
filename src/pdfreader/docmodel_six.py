@@ -35,12 +35,12 @@ from typing import Iterable, NamedTuple
 
 import logging
 
-from pdfminer.high_level import extract_pages
-from pdfminer.pdfdocument import PDFDocument
-from pdfminer.pdfpage import PDFPage
-from pdfminer.pdfparser import PDFParser
-from pdfminer.pdftypes import resolve1
-from pdfminer.layout import LTChar, LTCurve, LTImage, LTLine, LTRect
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.pdfdocument import PDFDocument
+from pdfdrill_pdfminer.pdfpage import PDFPage
+from pdfdrill_pdfminer.pdfparser import PDFParser
+from pdfdrill_pdfminer.pdftypes import resolve1
+from pdfdrill_pdfminer.layout import LTChar, LTCurve, LTImage, LTLine, LTRect
 
 from pdfreader import listings
 from pdfreader import texmap
@@ -52,7 +52,7 @@ from pdfreader.texmap import (TexToken, family_of, greek_latex, is_drawing, spac
 # pdfminer logs every content-stream operator at DEBUG. On a page with tens
 # of thousands of path objects that is millions of calls into the logging
 # machinery for output nobody reads -- measured at 3.1M calls on one page.
-logging.getLogger("pdfminer").setLevel(logging.ERROR)
+logging.getLogger("pdfdrill_pdfminer").setLevel(logging.ERROR)
 
 #: Brackets a display sets large: a line's size taken without them (see
 #: `Span.line_size_plain`).
@@ -4665,10 +4665,10 @@ def _line_bands(path: str, pages) -> dict[int, list[float]]:
     out: dict[int, list[float]] = {}
     try:
         from pdfreader import psstream
-        from pdfminer.pdfparser import PDFParser
-        from pdfminer.pdfdocument import PDFDocument
-        from pdfminer.pdfpage import PDFPage
-        from pdfminer.pdftypes import stream_value
+        from pdfdrill_pdfminer.pdfparser import PDFParser
+        from pdfdrill_pdfminer.pdfdocument import PDFDocument
+        from pdfdrill_pdfminer.pdfpage import PDFPage
+        from pdfdrill_pdfminer.pdftypes import stream_value
         with open(path, "rb") as fh:
             doc = PDFDocument(PDFParser(fh))
             for idx, page in enumerate(PDFPage.create_pages(doc)):
@@ -4694,11 +4694,11 @@ def _pages_with_order(path: str, pages, ink: bool = False):
     The interpreter is the same, the aggregator is pdfminer's own with the
     same default LAParams, and `render_char` is recorded exactly as there.
     """
-    from pdfminer.converter import PDFPageAggregator
-    from pdfminer.layout import LAParams
-    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
-    from pdfminer.pdfpage import PDFPage
-    from pdfminer.utils import open_filename
+    from pdfdrill_pdfminer.converter import PDFPageAggregator
+    from pdfdrill_pdfminer.layout import LAParams
+    from pdfdrill_pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+    from pdfdrill_pdfminer.pdfpage import PDFPage
+    from pdfdrill_pdfminer.utils import open_filename
 
     class _Ordered(PDFPageAggregator):
         def render_char(self, matrix, font, fontsize, scaling, rise, cid,
@@ -4806,8 +4806,8 @@ def _stream_index(path: str, pages) -> dict[int, dict[tuple, int]]:
     The key is the pen position and the character, which is unique on a page
     in practice.
     """
-    from pdfminer.converter import PDFLayoutAnalyzer
-    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+    from pdfdrill_pdfminer.converter import PDFLayoutAnalyzer
+    from pdfdrill_pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 
     out: dict[int, dict[tuple, int]] = {}
 
@@ -4861,8 +4861,8 @@ def _dest_text(dest, pmap) -> str | None:
     integral where they are (152.0 and 152 are the same position).
     """
     import json as _json
-    from pdfminer.psparser import PSLiteral
-    from pdfminer.pdftypes import PDFObjRef
+    from pdfdrill_pdfminer.psparser import PSLiteral
+    from pdfdrill_pdfminer.pdftypes import PDFObjRef
     if dest is None:
         return None
     if isinstance(dest, bytes):
@@ -7640,7 +7640,7 @@ def _cropboxes(path: str) -> dict:
     """
     out: dict = {}
     try:
-        from pdfminer.pdfpage import PDFPage
+        from pdfdrill_pdfminer.pdfpage import PDFPage
         with open(path, "rb") as fh:
             for i, pg in enumerate(PDFPage.get_pages(fh), 1):
                 box = getattr(pg, "cropbox", None)
@@ -11663,7 +11663,7 @@ def _maths_char_more(ch: str, unicodedata) -> str:
             and not 0xC0 <= ord(ch) <= 0xFF:
         return "%s{%s}" % (_COMBINING_ACCENT[ord(d[1])], d[0])
     if not _AGL_INV:
-        from pdfminer.glyphlist import glyphname2unicode
+        from pdfdrill_pdfminer.glyphlist import glyphname2unicode
         for n, u in glyphname2unicode.items():
             _AGL_INV.setdefault(u, n)
     name = _AGL_INV.get(ch)

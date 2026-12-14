@@ -25,7 +25,7 @@ def test_the_order_equals_the_separate_index():
 
 
 def test_the_layouts_equal_extract_pages():
-    from pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.high_level import extract_pages
     a = [repr(list(l)) for l in extract_pages(str(FIX))]
     b = [repr(list(l)) for l, _ in D._pages_with_order(str(FIX), None)]
     assert a == b

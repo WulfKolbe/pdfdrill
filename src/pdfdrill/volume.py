@@ -146,8 +146,8 @@ def outline_titles(pdf: Path) -> dict:
     absent rather than read off the page, because a title lifted from a page
     image is a reading and this listing is a join."""
     try:
-        from pdfminer.pdfparser import PDFParser
-        from pdfminer.pdfdocument import PDFDocument
+        from pdfdrill_pdfminer.pdfparser import PDFParser
+        from pdfdrill_pdfminer.pdfdocument import PDFDocument
     except ImportError:                     # pragma: no cover
         return {}
     titles: dict = {}

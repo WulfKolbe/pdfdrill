@@ -2528,7 +2528,7 @@ _PSEUDO_NAME = re.compile(
 _DINGBATS = re.compile(r"dingbat", re.I)
 
 try:                                                         # pragma: no cover
-    from pdfminer.layout import glyphname_reliable as _fork_reliable
+    from pdfdrill_pdfminer.layout import glyphname_reliable as _fork_reliable
 except Exception:                                            # noqa: BLE001
     _fork_reliable = None
 
@@ -2847,7 +2847,7 @@ def operator_prefix(text: str) -> str | None:
 #: hand-written table lacked it, while 145 `(cid:N)` tokens reached users'
 #: markdown.
 try:
-    from pdfminer.glyphlist import glyphname2unicode as _AGL
+    from pdfdrill_pdfminer.glyphlist import glyphname2unicode as _AGL
 except Exception:                                            # noqa: BLE001
     _AGL = {}
 

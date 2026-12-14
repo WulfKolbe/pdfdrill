@@ -237,9 +237,9 @@ class Pages:
     def _load_page_sizes(self, pdf: str) -> None:
         """Page sizes in POINTS, needed to rescale a rectangle to another dpi."""
         try:
-            from pdfminer.pdfpage import PDFPage
-            from pdfminer.pdfparser import PDFParser
-            from pdfminer.pdfdocument import PDFDocument
+            from pdfdrill_pdfminer.pdfpage import PDFPage
+            from pdfdrill_pdfminer.pdfparser import PDFParser
+            from pdfdrill_pdfminer.pdfdocument import PDFDocument
             with open(pdf, "rb") as fh:
                 doc = PDFDocument(PDFParser(fh))
                 for i, pg in enumerate(PDFPage.create_pages(doc), start=1):

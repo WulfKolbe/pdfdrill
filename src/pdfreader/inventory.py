@@ -22,8 +22,8 @@ import collections
 import re
 import sys
 
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.layout import LTChar
 
 # Font-family classification lives in `texmap`: it is part of mapping an
 # identity to an alphabet, not part of this analysis tool. Re-exported here so

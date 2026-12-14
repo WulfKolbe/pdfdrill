@@ -27,7 +27,7 @@ def cropped_page(path):
 
 
 def test_every_page_declares_its_affine_to_the_canonical_frame(tmp_path):
-    pytest.importorskip("pdfminer")
+    pytest.importorskip("pdfdrill_pdfminer")
     from pdfdrill import commands as C
     _pages, data = C._glyph_reading(cropped_page(tmp_path / "c.pdf"), "born")
     pg = data["pages"][0]

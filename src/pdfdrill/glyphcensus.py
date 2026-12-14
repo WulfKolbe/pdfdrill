@@ -118,9 +118,9 @@ def font_differences(pdf_path) -> dict:
     Walks the xref rather than the page tree: a font dictionary is reachable
     from several pages and this is read once per document.
     """
-    from pdfminer.pdfparser import PDFParser
-    from pdfminer.pdfdocument import PDFDocument
-    from pdfminer.pdftypes import resolve1
+    from pdfdrill_pdfminer.pdfparser import PDFParser
+    from pdfdrill_pdfminer.pdfdocument import PDFDocument
+    from pdfdrill_pdfminer.pdftypes import resolve1
 
     out: dict = {}
     with open(pdf_path, "rb") as fh:

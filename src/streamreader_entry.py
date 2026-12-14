@@ -77,9 +77,12 @@ different source to anything that does the same.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import json
+import multiprocessing
 import os
+import pkgutil
 import sys
 from pathlib import Path
 
@@ -114,6 +117,33 @@ def stamp(lines_json: Path, source: str = SOURCE) -> bool:
     return True
 
 
+@contextlib.contextmanager
+def own_pdfminer():
+    """`pdfminer` means pdfdrill's patched copy while the reader runs.
+
+    The reader's modules are byte-identical to pdf2mmd2 and say `from pdfminer...`; pip's pdfminer.six has no glyph
+    names. Every submodule is named, so none is loaded a second time under the other name. Its worker processes are
+    forked, for a fresh one (Python 3.14's default) would import pip's. Restored afterwards: in the same process
+    pdfplumber keeps the pdfminer.six it came with.
+    """
+    import pdfdrill_pdfminer as copy
+    held = {k: m for k, m in sys.modules.items() if k == "pdfminer" or k.startswith("pdfminer.")}
+    for k in held:
+        del sys.modules[k]
+    sys.modules["pdfminer"] = copy
+    for m in pkgutil.iter_modules(copy.__path__):
+        sys.modules["pdfminer." + m.name] = importlib.import_module(f"{copy.__name__}.{m.name}")
+    method = multiprocessing.get_start_method(allow_none=True)
+    multiprocessing.set_start_method("fork", force=True)
+    try:
+        yield
+    finally:
+        multiprocessing.set_start_method(method, force=True)
+        for k in [k for k in sys.modules if k == "pdfminer" or k.startswith("pdfminer.")]:
+            del sys.modules[k]
+        sys.modules.update(held)
+
+
 def main(argv: "list[str] | None" = None) -> int:
     """Run the reader, then stamp what it wrote.
 
@@ -124,7 +154,7 @@ def main(argv: "list[str] | None" = None) -> int:
     """
     buf = io.StringIO()
     try:
-        with contextlib.redirect_stdout(buf):
+        with contextlib.redirect_stdout(buf), own_pdfminer():
             rc = cli.main(argv)
     except SystemExit:
         sys.stdout.write(buf.getvalue())

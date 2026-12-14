@@ -63,8 +63,8 @@ def ink(im: Image.Image, thresh: int = 128) -> np.ndarray:
 
 def compare(pdf: str, page: int, lo: int = 250, hi: int = 400,
             max_glyphs: int | None = None):
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTChar
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import LTChar
 
     layout = next(iter(extract_pages(pdf, page_numbers=[page - 1])))
     chars = []

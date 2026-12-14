@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import pytest
 
 dm = pytest.importorskip("pdfreader.docmodel_six")
-from pdfminer.psparser import LIT  # noqa: E402
+from pdfdrill_pdfminer.psparser import LIT  # noqa: E402
 
 
 class _Ref:

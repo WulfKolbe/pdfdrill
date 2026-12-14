@@ -6,9 +6,10 @@ tests own the numeric agreement with TFM. What this file guards is what the
 MOVE was supposed to achieve — that the two workarounds R2 and R3 made
 unnecessary are actually gone, and that the pitfalls the CR names stay fixed.
 
-Needs the built fork and psred's fixtures; skips otherwise.
+Needs psred's fixtures; skips otherwise.
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-VENV_PY = ROOT / "vendor" / ".pdfmm-venv" / "bin" / "python"
+#: the copy is imported from src/ by this interpreter; no environment has to be built for it
+ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(str(Path(__file__).resolve().parents[1] / d) for d in ("src", "src/pdfreader"))}
 MODULE = ROOT / "src" / "pdfreader" / "inkboxes.py"
 PSRED = Path.home() / "psred"
 T1 = PSRED / "fixtures" / "t1.pdf"
@@ -35,15 +37,12 @@ print(json.dumps([{k: r[k] for k in
 
 
 def _run(pdf: Path):
-    if not VENV_PY.exists():
-        pytest.skip("fork venv not built (vendor/install-pdfminer-fork.sh)")
     if not pdf.exists():
         pytest.skip(f"psred fixture not checked out: {pdf}")
-    env = {"PYTHONPATH": str(ROOT / "src" / "pdfreader"), "PATH": "/usr/bin:/bin"}
-    r = subprocess.run([str(VENV_PY), "-c", PROBE, str(pdf)],
-                       capture_output=True, text=True, timeout=300, env=env)
+    r = subprocess.run([sys.executable, "-c", PROBE, str(pdf)],
+                       capture_output=True, text=True, timeout=300, env=ENV)
     if "fontTools" in r.stderr and "ModuleNotFound" in r.stderr:
-        pytest.skip("fontTools not installed in the fork venv")
+        pytest.skip("fontTools not installed")
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout)
 
@@ -200,17 +199,14 @@ def test_an_absent_box_says_why_it_is_absent():
             assert r.get("ink_reason") in (None, ""), r
 
 
-def test_the_build_gap_names_the_missing_field_and_the_fix():
-    """A caller on an older pdfminer must be told which capability is missing
-    and what to run — not left with an empty result."""
+def test_the_build_gap_names_the_missing_field_and_the_fix(monkeypatch):
+    """A caller on a copy without the patch must be told which capability is missing and what to run."""
+    from pdfdrill_pdfminer.pdffont import PDFFont
     from pdfreader import inkboxes
+    assert inkboxes.build_gap() is None
+    monkeypatch.delattr(PDFFont, "spec")
     gap = inkboxes.build_gap()
-    if gap is None:
-        pytest.skip("this interpreter has R3's font.spec; nothing to report")
-    assert "PDFFont.spec" in gap
-    assert "--rebuild" in gap, (
-        "the installer silently reuses an existing venv without it, which is "
-        "how a build drifts behind its patch")
+    assert "PDFFont.spec" in gap and "make-pdfminer-copy.sh" in gap
 
 
 def test_the_table_headers_name_the_comparison_not_just_the_cells():

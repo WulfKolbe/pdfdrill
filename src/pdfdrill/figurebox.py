@@ -85,8 +85,8 @@ def top_level_figures(pdf: Path, want_pages: set[int] | None = None) -> dict:
     model as it was.
     """
     try:
-        from pdfminer.high_level import extract_pages
-        from pdfminer.layout import LAParams, LTFigure
+        from pdfdrill_pdfminer.high_level import extract_pages
+        from pdfdrill_pdfminer.layout import LAParams, LTFigure
     except Exception:                                        # noqa: BLE001
         return {}
     out: dict[int, list] = {}

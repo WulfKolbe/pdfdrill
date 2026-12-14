@@ -17,11 +17,10 @@ drops, each of which cost psred a defect:
       - `scaling` is ALREADY `Tz / 100` when `render_char` receives it, so
         dividing again gives x extents 100x too narrow (featjudge F10).
 
-These run against the BUILT fork in `vendor/.pdfmm-venv`, not the interpreter
-running the suite: the live pdfminer is deliberately left alone while a corpus
-pass is using it. They skip when the venv is absent.
+They read `src/pdfdrill_pdfminer`, the bundled copy, in a process of their own.
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,19 +28,20 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VENV_PY = ROOT / "vendor" / ".pdfmm-venv" / "bin" / "python"
+#: the copy is imported from src/ by this interpreter; no environment has to be built for it
+ENV = {**os.environ, "PYTHONPATH": os.pathsep.join(str(Path(__file__).resolve().parents[1] / d) for d in ("src", "src/pdfreader"))}
 PSRED = Path.home() / "psred"
 T1 = PSRED / "fixtures" / "t1.pdf"
 PSEUDO = PSRED / "fixtures" / "lang" / "text_t1.pdf"
 
 PROBE = r'''
 import json, sys
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar, LTContainer
-from pdfminer.pdfpage import PDFPage
-from pdfminer.pdfinterp import PDFResourceManager, PDFPageInterpreter
-from pdfminer.converter import PDFPageAggregator
-from pdfminer.pdftypes import resolve1
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.layout import LTChar, LTContainer
+from pdfdrill_pdfminer.pdfpage import PDFPage
+from pdfdrill_pdfminer.pdfinterp import PDFResourceManager, PDFPageInterpreter
+from pdfdrill_pdfminer.converter import PDFPageAggregator
+from pdfdrill_pdfminer.pdftypes import resolve1
 
 pdf = sys.argv[1]
 
@@ -88,12 +88,10 @@ print(json.dumps(out))
 
 
 def _probe(pdf: Path) -> dict:
-    if not VENV_PY.exists():
-        pytest.skip(f"fork venv not built: {VENV_PY} (run vendor/install-pdfminer-fork.sh)")
     if not pdf.exists():
         pytest.skip(f"psred fixture not checked out: {pdf}")
-    r = subprocess.run([str(VENV_PY), "-c", PROBE, str(pdf)],
-                       capture_output=True, text=True, timeout=180)
+    r = subprocess.run([sys.executable, "-c", PROBE, str(pdf)],
+                       capture_output=True, text=True, timeout=180, env=ENV)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout)
 
@@ -196,14 +194,12 @@ def test_differences_are_reachable_on_the_font_that_has_them():
 def test_the_default_is_immutable_and_shared():
     """`PDFFont.spec` defaults to a MappingProxyType, so a font that never
     received a spec cannot have one written into the class by accident."""
-    if not VENV_PY.exists():
-        pytest.skip("fork venv not built")
     r = subprocess.run(
-        [str(VENV_PY), "-c",
-         "from pdfminer.pdffont import PDFFont;"
+        [sys.executable, "-c",
+         "from pdfdrill_pdfminer.pdffont import PDFFont;"
          "import types;"
          "print(type(PDFFont.spec).__name__, len(PDFFont.spec))"],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, env=ENV)
     assert r.returncode == 0, r.stderr
     kind, n = r.stdout.split()
     assert kind == "mappingproxy", kind
@@ -222,8 +218,8 @@ SURFACE_RECORDS = 942
 
 SURFACE_PROBE = r'''
 import hashlib, json, sys
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTChar, LTContainer
+from pdfdrill_pdfminer.high_level import extract_pages
+from pdfdrill_pdfminer.layout import LTChar, LTContainer
 def walk(o):
     if isinstance(o, LTChar):
         yield o
@@ -259,13 +255,11 @@ def test_the_existing_ltchar_surface_is_byte_identical():
     patch that moves any of these fails here, which is the whole point —
     'additive' is a statement about the diff, this is a statement about the
     OUTPUT."""
-    if not VENV_PY.exists():
-        pytest.skip("fork venv not built")
     missing = [f for f in FIXTURES if not f.exists()]
     if missing:
         pytest.skip(f"psred fixtures not checked out: {missing[0]}")
-    r = subprocess.run([str(VENV_PY), "-c", SURFACE_PROBE] + [str(f) for f in FIXTURES],
-                       capture_output=True, text=True, timeout=300)
+    r = subprocess.run([sys.executable, "-c", SURFACE_PROBE] + [str(f) for f in FIXTURES],
+                       capture_output=True, text=True, timeout=300, env=ENV)
     assert r.returncode == 0, r.stderr[-2000:]
     n, sha = r.stdout.split()
     assert int(n) == SURFACE_RECORDS, (

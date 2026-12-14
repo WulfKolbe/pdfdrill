@@ -78,9 +78,9 @@ class TestMathpixIsExactly250dpi:
     @pytest.mark.skipif(not os.path.exists(LINES), reason="needs lines.json")
     def test_every_page_is_250dpi(self):
         """Not a coincidence of one page: constant across the book."""
-        from pdfminer.pdfdocument import PDFDocument
-        from pdfminer.pdfpage import PDFPage
-        from pdfminer.pdfparser import PDFParser
+        from pdfdrill_pdfminer.pdfdocument import PDFDocument
+        from pdfdrill_pdfminer.pdfpage import PDFPage
+        from pdfdrill_pdfminer.pdfparser import PDFParser
 
         with open(LINES, encoding="utf-8") as fh:
             by_page = {p["page"]: p for p in json.load(fh)["pages"]}

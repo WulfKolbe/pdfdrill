@@ -98,11 +98,6 @@ def test_the_packages_load_from_the_wheel_with_the_checkout_off_the_path(wheel):
     assert {t: f for t, f in files.items() if f and not f.startswith(str(wheel))} == {}
 
 
-def test_doctor_names_a_pdfminer_that_reads_no_formulas(monkeypatch):
-    """pip installs the stock pdfminer beside the wheel: the page was read without one formula and doctor said OK."""
+def test_doctor_lists_the_bundled_pdfminer():
     from pdfdrill import commands
-    from pdfreader import build_identity
-    monkeypatch.setattr(build_identity, "missing", lambda *names: list(names))
-    assert "FORMULAS ARE NOT READ" in commands.cmd_doctor()
-    monkeypatch.setattr(build_identity, "missing", lambda *names: [])
-    assert "FORMULAS ARE NOT READ" not in commands.cmd_doctor()
+    assert "[OK ] pdfdrill_pdfminer" in commands.cmd_doctor()

@@ -47,7 +47,7 @@ def font_style(name: str) -> dict:
 # ── pdfminer extraction (lazy) ──────────────────────────────────────────────
 def available() -> bool:
     try:
-        import pdfminer  # noqa: F401
+        import pdfdrill_pdfminer  # noqa: F401
         return True
     except Exception:
         return False
@@ -90,8 +90,8 @@ def char_records(pdf_path: str, pages=None) -> list[dict]:
     (they carry spacing) but empty glyphs are skipped."""
     if not available():
         return []
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTChar, LTTextContainer, LTTextLine
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import LTChar, LTTextContainer, LTTextLine
 
     want = _page_range(pages, None)          # 0-based indices to keep, or None=all
     recs: list[dict] = []
@@ -177,8 +177,8 @@ def iter_page_records(pdf_path: str):
     if not available():
         return
     import gc
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import (LTChar, LTFigure, LTImage, LTTextContainer,
+    from pdfdrill_pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.layout import (LTChar, LTFigure, LTImage, LTTextContainer,
                                   LTTextLine)
 
     def _turn_of(matrix) -> int:
@@ -351,7 +351,7 @@ def page_dims(pdf_path: str, pages=None) -> dict:
     pdfminer.six is absent."""
     if not available():
         return {}
-    from pdfminer.high_level import extract_pages
+    from pdfdrill_pdfminer.high_level import extract_pages
     want = _page_range(pages, None)
     out: dict[int, tuple] = {}
     for idx, layout in enumerate(extract_pages(pdf_path)):
