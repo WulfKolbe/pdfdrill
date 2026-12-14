@@ -1745,6 +1745,51 @@ def _merge_small_caps(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     return out
 
 
+#: the font of the running text of the document being written, as `project_mmd.profile` measures it ("" = not known)
+_RUNNING_TEXT = [""]
+
+
+def reads(pages) -> None:
+    """`pages` are written next: a letter of their maths is compared with THEIR running text"""
+    from pdfreader.project_mmd import profile
+    _RUNNING_TEXT[0] = profile(pages).body_font
+
+
+def _in_running_text(g: GlyphNode) -> bool:
+    return bool(_RUNNING_TEXT[0]) and (g.fontname or "").split("+")[-1] == _RUNNING_TEXT[0]
+
+
+def _word_tex(name: str, g: GlyphNode) -> str:
+    r"""An upright word inside maths, in the face the page set it in (`g` is one of its letters).
+
+    IN THE PAGE'S OWN TEXT FACE. `\mathrm` and `\mathbf` set Computer Modern
+    whatever the document's text font is; a run the page set in a non-CM text
+    face (0864 p4's `\bar{f}_{spc}`, Times) is `\text`, which takes the
+    document's face. Every `\mathrm{spc}` on that page was flagged on ink,
+    every `\text{spc}` beside it was not (B12).
+
+    TYPEWRITER is `\mathtt` in Computer Modern's own (arxiv.1701.07696 p25's
+    `smd`, CMTT10) and `\texttt` in another (arxiv.2302.07348 p13's `nneg`,
+    NimbusMonL). Computer Modern's SANS is `\mathsf`: held-out
+    lib:26f20cb8f3e8 p38's `\mathrm{Fun}(\mathcal{C}, \text{Sets})` is CMSS12
+    on the page and was set in roman. A run in another sans (p1521-yahya p1's
+    Helvetica author names) keeps `\text`, the document's own face; `\mathsf`
+    there set CM Sans and was further from the page (.0310 -> .0360).
+    """
+    from pdfreader.project_mmd import _is_bold
+    from pdfreader.texmap import family_of, is_monospace
+
+    font = (g.fontname or "").rsplit("+", 1)[-1]
+    bold, own = _is_bold(g.fontname), g.family == "text" and family_of(font) == "text"
+    if is_monospace(font) and not bold:
+        return (r"\mathtt{%s}" if re.match(r"CMTT|LMMono|SFTT", font) else r"\texttt{%s}") % name
+    if not bold and is_sans_serif(g.fontname or "") and re.search(r"cmss|lmsans|sfss|sfsx", font.lower()):
+        return r"\mathsf{%s}" % name
+    if own:
+        return (r"\text{\textbf{%s}}" if bold else r"\text{%s}") % name
+    return (r"\mathbf{%s}" if bold else r"\mathrm{%s}") % name
+
+
 def _merge_function_names(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     r"""A spelled-out function name is one word in its own face.
 
@@ -1788,15 +1833,18 @@ def _merge_function_names(glyphs: list[GlyphNode]) -> list[GlyphNode]:
                          and nxt.rect[0] - glyphs[j].rect[2] < 0.4 * glyphs[i].size))):
             run = glyphs[i:j + 1]
             word = "".join(g.text for g in run)
-            cmd = "mathit" if is_italic(run[0].fontname) else "mathrm"
             g = run[0]
+            # `\text` only in the running text's own font
+            tex = rf"\mathit{{{word}}}" if is_italic(g.fontname) else _word_tex(word, g)
+            if tex.startswith(r"\text{") and not _in_running_text(g):
+                tex = rf"\mathrm{{{word}}}"
             out.append(GlyphNode(
                 id=g.id, page=g.page,
                 rect=(g.rect[0], min(x.rect[1] for x in run),
                       run[-1].rect[2], max(x.rect[3] for x in run)),
                 text=word, cid=-1, glyphname=None, fontname=g.fontname,
                 family=g.family, size=g.size,
-                tex=TexToken(rf"\{cmd}{{{word}}}", "atom", None, "corpus"),
+                tex=TexToken(tex, "atom", None, "corpus"),
                 matrix=g.matrix, upright=True,
                 stream=min((x.stream for x in run if x.stream >= 0), default=-1)))
             i = j + 1
@@ -1840,9 +1888,21 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             i += 1
             continue
         run = [g]
+        # A SUBSCRIPT UNDER A SUPERSCRIPT WORD comes between the word's letters in x order: arxiv.2507.21892 p4's
+        # `\mathbf{a}_{t}^{\text{think}}` read `^{\mathrm{t}\text{hink}}`. What begins under the last letter, on
+        # another baseline, is set aside and follows the word.
+        aside: list[GlyphNode] = []
         j = i + 1
         while j < len(glyphs):
             n = glyphs[j]
+            if (len(aside) < 3 and abs(n.baseline - g.baseline) > 0.3 * g.size
+                    and n.rect[0] < run[-1].rect[2] - 0.1 * g.size
+                    and any(upright(m) and m.fontname == g.fontname and abs(m.baseline - g.baseline) <= 0.05 * g.size
+                            and abs(m.size - g.size) <= 0.05 * g.size and m.rect[0] - run[-1].rect[2] <= 0.28 * g.size
+                            for m in glyphs[j + 1:j + 4])):
+                aside.append(n)
+                j += 1
+                continue
             if (not upright(n) or n.fontname != g.fontname
                     or abs(n.size - g.size) > 0.05 * g.size
                     or abs(n.baseline - g.baseline) > 0.05 * g.size
@@ -1851,31 +1911,16 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             run.append(n)
             j += 1
         if len(run) < 2:
+            # A LONE LETTER OF A SCRIPT, in the running text's own font: arxiv.2404.02905 p4's `\lambda_{\text{P}}`, and
+            # not lib:45f88c7592a6 p159's letters of a script face
+            if (_in_running_text(g) and g.family == "text" and len(g.text) == 1 and g.tex.latex is None and not _is_bold(g.fontname)
+                    and any(x.size * SCRIPT_SIZE_RATIO >= g.size for x in glyphs)):
+                g = replace(g, tex=TexToken(_word_tex(g.text, g), "atom", None, "corpus"))
             out.append(g)
             i += 1
             continue
         name = "".join(x.text for x in run)
-        cmd = "mathbf" if _is_bold(g.fontname) else "mathrm"
-        # IN THE PAGE'S OWN TEXT FACE. `\mathrm` and `\mathbf` set Computer
-        # Modern whatever the document's text font is; a run the page set in
-        # a non-CM text face (0864 p4's `\bar{f}_{spc}`, Times) is `\text`,
-        # which takes the document's face. Every `\mathrm{spc}` on that page
-        # was flagged on ink, every `\text{spc}` beside it was not (B12).
-        tex = rf"\{cmd}{{{name}}}"
-        if (g.family == "text"
-                and family_of((g.fontname or "").rsplit("+", 1)[-1]) == "text"):
-            tex = (rf"\text{{\textbf{{{name}}}}}" if cmd == "mathbf"
-                   else rf"\text{{{name}}}")
-        # ...AND A SANS-SERIF RUN IS `\mathsf`, as a sans letter is (f9858053):
-        # held-out lib:26f20cb8f3e8 p38's `\mathrm{Fun}(\mathcal{C},
-        # \text{Sets})` is CMSS12 on the page and was set in roman.
-        # Computer Modern's sans only: a run in another sans (p1521-yahya p1's
-        # Helvetica author names) keeps `\text`, the document's own face, as
-        # above; `\mathsf` there set CM Sans and was further from the page
-        # (.0310 -> .0360).
-        if (cmd == "mathrm" and is_sans_serif(g.fontname or "")
-                and re.search(r"cmss|lmsans|sfss|sfsx", (g.fontname or "").lower())):
-            tex = rf"\mathsf{{{name}}}"
+        tex = _word_tex(name, g)
         rect = (run[0].rect[0], min(x.rect[1] for x in run),
                 run[-1].rect[2], max(x.rect[3] for x in run))
         out.append(GlyphNode(
@@ -1884,6 +1929,7 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             size=g.size, tex=TexToken(tex, "atom", None, "corpus"),
             matrix=run[0].matrix, upright=True,
             stream=min((x.stream for x in run if x.stream >= 0), default=-1)))
+        out.extend(aside)
         i = j
     return out
 

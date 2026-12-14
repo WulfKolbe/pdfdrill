@@ -4002,6 +4002,7 @@ def classify_lines(pages: list[PageNode]) -> dict:
     from one page to the next.
     """
     fp = profile(pages)
+    structure.reads(pages)
     # Document-level types FIRST: both are decided across pages, and both would
     # otherwise be claimed by `section_header`, which asks only about size. A
     # running header is often bold, and a title is by definition the largest
@@ -4183,6 +4184,7 @@ def font_report(pages: list[PageNode]) -> str:
     that produced it rather than argued about.
     """
     fp = profile(pages)
+    structure.reads(pages)
     total = sum(fp.sizes.values())
     rows = ["| size (pt) | glyphs | share | rank | meaning |",
             "|---:|---:|---:|---:|---|"]

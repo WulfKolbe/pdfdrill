@@ -376,16 +376,38 @@ def _one_row(row: list, em: float) -> dict:
             "region": {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}}
 
 
-def _c_line(first: dict, c: dict, who: str, replaced: list) -> dict:
-    """A C maths line in place of `first`, keeping `first`'s other fields."""
+#: an upright or typewriter word of ours, and of the C reading
+_OUR_WORD = re.compile(r"\\(text|texttt|mathrm|mathtt)\{([A-Za-z -]{2,})\}")
+_C_WORD = re.compile(r"\\(mathrm|mathtt)\{([A-Za-z]{2,})\}")
+
+
+def _word_faces(text: str, ours: list) -> str:
+    r"""The C reading's words in the face our own lines have for them. It writes `\mathrm` and `\mathtt`, Computer
+    Modern's, where the page has the text font: arxiv.2507.21892 p6's `R_{\text{format}}`, 16 letters of another
+    shape. Only a word our replaced lines have in one face alone; a word outside their maths is in the text's."""
+    faces: dict = {}
+    for t in ours:
+        found = [(m.group(1), m.group(2)) for m in _OUR_WORD.finditer(t or "")]
+        if t and "\\[" not in t:
+            found.append(("text", re.sub(r"\$[^$]*\$|\\[A-Za-z]+\{[^{}]*\}", " ", t)))
+        for face, words in found:
+            for w in re.findall(r"[A-Za-z]{2,}", words):
+                faces.setdefault(w, set()).add(face)
+    return _C_WORD.sub(lambda m: "\\%s{%s}" % (next(iter(faces[m.group(2)])), m.group(2))
+                       if len(faces.get(m.group(2), ())) == 1 else m.group(0), text)
+
+
+def _c_line(first: dict, c: dict, who: str, ours: list) -> dict:
+    """A C maths line in place of `first`, keeping `first`'s other fields; `ours` are the lines it replaces."""
     x0, y0, x1, y1 = _box(c["region"])
     text = _BARE_NOT.sub(lambda m: "\\not ", _pmod(c.get("text") or ""))
+    text = _word_faces(text, [ln.get("text") for ln in ours])
     nl = dict(first)
     nl.update(text=text, text_display=text,
               type="math", region=dict(c["region"]),
               cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
               deferred_glyphs=[], complete=True,
-              drill=dict(first.get("drill") or {}, source="c-route " + who, replaced=replaced))
+              drill=dict(first.get("drill") or {}, source="c-route " + who, replaced=[ln.get("id") for ln in ours]))
     return nl
 
 
@@ -533,7 +555,7 @@ def splice(pdf: Path, data: dict) -> tuple:
                 who = identity(cfg[:2])
             taken.update(mine)
             used.add(id(c))
-            add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i].get("id") for i in mine])]
+            add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i] for i in mine])]
             done += 1
         # A ROW OF C DISPLAYS IN ONE LINE OF OURS: ours set two or more
         # displays that stand side by side as one maths line (held-out
@@ -592,7 +614,7 @@ def splice(pdf: Path, data: dict) -> tuple:
             taken.update(stale)
             used.update(id(c) for c in row)
             add[i] = [_c_line(ln, _one_row(row, max(ln.get("font_size") or 0, body)), who,
-                              [ln.get("id")] + [lines[j].get("id") for j in stale])]
+                              [ln] + [lines[j] for j in stale])]
             done += 1
         if taken:
             pg["lines"] = [x for i, ln in enumerate(lines)

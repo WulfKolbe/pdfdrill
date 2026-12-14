@@ -9628,6 +9628,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     "why": f"{type(e).__name__}: {e}"}
     from .structure import note_wrong_characters
     note_wrong_characters(g for page in out for ln in page.lines for g in ln.glyphs)
+    from pdfreader.structure import reads
+    reads(out)
     return out
 
 
@@ -10005,6 +10007,8 @@ def to_lines_json(pages: list[PageNode],
     # every container pass key off the position of a line in `p.lines`, so the
     # order has to be settled first or the two disagree.
     pages = _column_reading_order(pages)
+    from pdfreader.structure import reads
+    reads(pages)
     # THE LINE TYPE, from the one classifier. `LineNode.type` is "text" or
     # "formula" — two values, and pdfdrill's twenty docmodel modules key off
     # SIXTEEN, so a two-type stream can only ever produce paragraphs. The
