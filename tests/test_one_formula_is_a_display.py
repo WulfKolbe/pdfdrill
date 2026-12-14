@@ -206,3 +206,56 @@ def test_an_item_of_a_list_is_no_display(mark, gap, item):
 
 def test_a_bracket_at_the_end_is_no_relation():
     assert dm._is_item(line("|0|1|2|v|2>").glyphs) and not dm._is_item(line("|f(|x) =").glyphs)
+
+
+def _worded(*rows, left=100.0):
+    """The rows under a paragraph and over another one, 18 pt apart from them and 15 from each other; what was found"""
+    lines = [_text(548), _text(536), _text(524)]
+    mine = [line(t, x=x, base=506 - 15 * k) for k, (x, t) in enumerate(rows)]
+    lines += mine + [_text(mine[-1].glyphs[0].baseline - 18), _text(mine[-1].glyphs[0].baseline - 30)]
+    p = _page(*lines)
+    got = mmd._worded_displays(p, mmd._leading(p))
+    return [p.lines.index(m) in got for m in mine], [i for i in got if p.lines[i] not in mine]
+
+
+def test_rows_with_words_are_one_display():
+    """2606.17642 p5: `Verify(a) \\equiv source-traceable(a)` over `\\wedge units-ok(a)`"""
+    first, second = (140, "|V|(|a|,|b|) |= |s|r|c tr (|a|)"), (170, "|+ units ok (|a|)")
+    assert _worded(first, second) == ([True, True], [])
+
+
+def test_the_second_row_of_a_problem():
+    """1805.01788 p4: `minimize ..` over `subject to ..`, whose words are its larger part"""
+    assert _worded((140, "min |A|+|B|+|C|+|D"), (140, "subject to quality (|r|) |= |t")) == ([True, True], [])
+
+
+def test_no_display_is():
+    maths = "|a|+|b|+|c|=|d|+|e if |f"
+    assert _worded((140, maths))[0] == [True]
+    assert _worded((100, maths))[0] == [False]                                  # at the column's edge: a short paragraph
+    assert _worded((140, "we know that |a|=|b holds here"))[0] == [False]        # mostly words
+    assert _worded((140, "4 |a|+|b|+|c|=|d|+|e if |f"))[0] == [False]            # a numbered item
+    assert _worded((140, "|a|b|c|d|e if |f"))[0] == [False]                      # no relation
+    close = _page(_text(548), _text(536), _text(524), line(maths, x=140, base=512), _text(500), _text(488))
+    assert not mmd._worded_displays(close, mmd._leading(close))                  # no white around it
+
+
+def test_words_stand_in_the_formula_as_text():
+    assert dm._worded_maths(line("if |a|=|b"), "unchanged") == r"$\text{if}\;a=b$"
+
+
+def test_a_short_paragraph_of_maths_is_none():
+    """lib:4859edad9294 p1287 `Let E = [a, b], and d(x, y) = |x - y|. Then ..`, `A ist invertierbar`"""
+    assert _worded((140, "Let |E|=|a|+|b if |d|=|x|-|y|+|z"))[0] == [False]
+    assert _worded((140, "with |E|=|a|+|b|+|d|-|x"))[0] == [False]
+    assert _worded((140, "|d|=|a|+|b|-|c|=|e|+|f so |A is |b"))[0] == [False]
+    assert _worded((140, "vcf(|x|,|l) = |c|+|d|+|e if |l|=|m"))[0] == [True]
+
+
+def test_neighbouring_words_share_one_text():
+    assert dm._worded_maths(line("|a|=|b so that |c|=|d"), "unchanged").count(r"\text{") == 1
+
+
+def test_four_words_in_a_row_are_a_sentence():
+    """1701.07696 p27: `z \\geq k - 3 as required. Indeed, we can write ..`"""
+    assert _worded((140, "|a|+|b|-|c|=|d|+|e|-|f|+|g|+|h|=|k|+|l as required indeed we"))[0] == [False]

@@ -3986,6 +3986,101 @@ def _leading(p: PageNode) -> float:
     return gaps[len(gaps) // 2] if gaps else 0.0
 
 
+#: the signs a continued row of a display begins with
+_ROW_HEADS = docmodel._RELATIONS | set("+\u2212-\u2227\u2228\u00b7\u00d7\u222a\u2229\u2295\u2297")
+
+
+#: words that begin a row of a display without being a name with an argument
+_ROW_WORDS = re.compile(r"(?:min|max|minimi[sz]e|maximi[sz]e|subject|s\.t\.|inf|sup|find|over)\b", re.I)
+_VERBS = frozenset(("is", "are", "be", "has", "have", "we", "let", "ist", "sind", "hat", "sei", "wir", "est", "sont"))
+
+
+def _is_sentence(ln: LineNode) -> bool:
+    """A short paragraph that is mostly maths: it begins with a word that is no name (`Let E = [a, b], ..`, `with
+    \\Gamma = ..`), or a verb stands in it (`.. \\Rightarrow A ist invertierbar`)."""
+    spans = [sp for sp in ln.spans if any(g.text.strip() for g in sp.glyphs)]
+    words = [w for sp in spans if sp.kind != "math" for w in re.findall(r"[^\W\d_]+", docmodel._run_text(sp.glyphs))]
+    if any(w.lower() in _VERBS for w in words):
+        return True
+    # more than three words in a row: `.. as required. Indeed, we can write ..` (1701.07696 p27)
+    run = [len(re.findall(r"[^\W\d_]+", t)) for t in re.split("\0", "".join(
+        "\0" if sp.kind == "math" else docmodel._run_text(sp.glyphs) + " " for sp in spans))]
+    if max(run) > 3:
+        return True
+    if spans[0].kind == "math":
+        return False
+    first = docmodel._run_text(spans[0].glyphs).strip()
+    if not re.match(r"[^\W\d_]{2}", first) or _ROW_WORDS.match(first):
+        return False
+    after = next((sp for sp in spans[1:] if sp.kind == "math"), None)       # `vconf(x, l) = ..`: the bracket touches
+    here = [sp for sp in spans if after is None or sp.glyphs[0].rect[0] < after.glyphs[0].rect[0]]
+    return after is None or after.glyphs[0].text not in "([" or (
+        after.glyphs[0].rect[0] - max(g.rect[2] for g in here[-1].glyphs) > 0.15 * line_size(ln))
+
+
+def _worded_displays(p: PageNode, leading: float) -> set:
+    r"""The indices of the lines of a display that has words in it: `\text{minimize} \sum ..` over `\text{subject to}
+    .. \geq \theta` (1805.01788 p4), `\equiv source-traceable(..)` (2606.17642 p5), `(e_i e_j)^2 = -1 where i \neq j`
+    (2010.00989 p3). One word outside the connectives made a row text: neither a display nor a row of one, and 13 of
+    the 55 long formulas that were not exact failed there first.
+
+    Not the words decide but the place. Rows under each other that are mostly maths and stand in from their column's
+    edge are one block (a row at the edge too, when it has no word); the block has a relation and the white of a
+    display over and under it."""
+    if leading <= 0:                                        # a page of formulas (1710.04811 p37)
+        sizes = sorted(line_size(ln) for ln in p.lines if ln.glyphs)
+        leading = 1.36 * sizes[len(sizes) // 2] if sizes else 1.0
+    rows = []
+    for i, ln in enumerate(p.lines):
+        gs = [g for g in ln.glyphs if g.text.strip()]
+        if ln.rotated or len(gs) < 5:
+            continue
+        maths = [g for sp in ln.spans if sp.kind == "math" for g in sp.glyphs if g.text.strip()]
+        left, right = column_of(p, ln)
+        size = line_size(ln)
+        row = sorted(gs, key=lambda g: g.rect[0])
+        words = len(maths) < len(gs)
+        inset = ln.rect[0] - left
+        # a row that cannot stand alone: `\wedge units-ok(Traj)` (2606.17642 p5), `subject to NDCG(..) \geq \theta`
+        follows = (len(maths) < 0.5 * len(gs) and inset >= 1.2 * size
+                   and (id(row[0]) in {id(g) for g in maths} and row[0].text in _ROW_HEADS
+                        or re.match(r"subjectto|s\.t\.", "".join(g.text for g in row[:9]))))
+        if (len(maths) < 0.5 * len(gs) and not follows or docmodel._is_item(row) or row[0].text in "\u2022\u2013\u2014*"
+                or row[0].text.isdigit() and words
+                or words and inset < 0.5 * size
+                or any(docmodel.is_monospace(g.fontname) for g in row[:3])):
+            continue
+        if _is_sentence(ln):
+            continue
+        base = sorted(g.baseline for g in gs if g.size >= 0.92 * size)
+        rows.append((i, ln, base[len(base) // 2], base[0], base[-1], follows))
+    rows.sort(key=lambda r: -r[2])
+    out: set = set()
+    used: set = set()
+    for k, r in enumerate(rows):
+        if r[0] in used or r[5]:
+            continue
+        block = [r]
+        for o in rows[k + 1:]:
+            if (o[0] not in used and block[-1][2] - o[2] < 5 * leading and block[-1][1].rect[1] - o[1].rect[3] < leading
+                    and min(o[1].rect[2], block[-1][1].rect[2]) > max(o[1].rect[0], block[-1][1].rect[0])
+                    and column_of(p, o[1]) == column_of(p, r[1])):
+                block.append(o)
+        used.update(b[0] for b in block)
+        mine = {b[0] for b in block}
+        x0, x1 = min(b[1].rect[0] for b in block), max(b[1].rect[2] for b in block)
+        near = [(sign, abs(b - edge)) for j, o in enumerate(p.lines) if j not in mine and not o.rotated
+                and sum(1 for g in o.glyphs if g.text.strip()) > 3 and min(o.rect[2], x1) > max(o.rect[0], x0)
+                for b in (sorted(g.baseline for g in o.glyphs)[len(o.glyphs) // 2],)
+                for sign, edge in ((1, block[0][2]), (-1, block[-1][2])) if sign * (b - edge) > 0]
+        if any(d < 1.2 * leading for _, d in near):
+            continue
+        if any(g.tex.kind == "bigop" or g.text in docmodel._RELATIONS for b in block
+               for sp in b[1].spans if sp.kind == "math" for g in sp.glyphs):
+            out |= mine
+    return out
+
+
 def classify_lines(pages: list[PageNode]) -> dict:
     """{(page number, line index): (type, extra fields)} for the whole document.
 
@@ -4016,6 +4111,7 @@ def classify_lines(pages: list[PageNode]) -> dict:
         left, right = _left_margin(p), _right_margin(p)
         listings = _listing_rows(p)
         leading = _leading(p)
+        worded = _worded_displays(p, leading)
         for i, ln in enumerate(p.lines):
             if not ln.glyphs:
                 out[(p.page, i)] = ("text", {})
@@ -4103,6 +4199,9 @@ def classify_lines(pages: list[PageNode]) -> dict:
                     col != (left, right)
                     and is_display(ln, col[0], col[1], centred_only=True)):
                 out[(p.page, i)] = ("equation", {})
+                continue
+            if i in worded:
+                out[(p.page, i)] = ("equation", {"worded": True})
                 continue
             if sum(1 for g in ln.glyphs if g.is_math) >= 0.6 * len(ln.glyphs):
                 out[(p.page, i)] = ("math", {})

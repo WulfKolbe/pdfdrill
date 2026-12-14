@@ -10179,7 +10179,7 @@ def to_lines_json(pages: list[PageNode],
                         # listing's LANGUAGE. Carried beside the type rather
                         # than encoded into it, so a reader that ignores them
                         # still reads the type.
-                        **_line_type(p, i, ln)[1],
+                        **{n: v for n, v in _line_type(p, i, ln)[1].items() if n != "worded"},
                         # the source line index, so a container added
                         # afterwards can name its children by id
                         "_i": i,
@@ -10189,6 +10189,7 @@ def to_lines_json(pages: list[PageNode],
                     # read, and this record read it five times; once is enough.
                     for sps in (ln.spans,)
                     for rtext in (_join_faces(_join_span_texts(sps)),)
+                    for rtext in (_worded_maths(ln, rtext) if _line_type(p, i, ln)[1].get("worded") else rtext,)
                 ],
             }
             for p in pages
@@ -12594,6 +12595,44 @@ def _absorb_display_pieces(body: str, words: bool = False) -> str:
                 return body
             out.append(" " + maths + " ")
     return "$" + _re.sub(r"\s+", " ", "".join(out)).strip() + "$"
+
+
+def _worded_maths(ln: LineNode, text: str) -> str:
+    r"""A display row with words in it as ONE maths span, its number after it: `$\text{subject to }\sum_j X_{i,j} \geq
+    \theta$ (3)`. The words are `\text`, in the faces they have; between the parts stand the page's own gaps, less
+    what TeX sets by itself. `text`, unchanged, where a part of the maths has no LaTeX."""
+    out, number, last, cls, worded = "", "", None, None, False
+    size = line_font_size(ln)
+    spans = [sp for sp in ln.spans if any((g.text or "").strip() for g in sp.glyphs)]
+    for k, sp in enumerate(spans):
+        t = _join_faces(span_reading_text(sp)).strip()
+        gs = [g for g in sp.glyphs if (g.text or "").strip()]
+        if sp.kind == "math":
+            if not (t.startswith("$") and t.endswith("$") and t.count("$") == 2):
+                return text
+            t = t[1:-1].strip()
+            ends = [texmap.atom_class(g.tex.latex, g.tex.kind) if g.size >= 0.9 * size or g.tex.kind == "bigop"
+                    else "Ord" for g in (gs[0], gs[-1])]
+        elif "$" in t:
+            return text
+        elif k and k == len(spans) - 1 and _re.fullmatch(r"\((?:[A-Z]\.?)?(?:\d+[.\-])*\d+[a-z]?\)", t):
+            number = " " + t
+            continue
+        elif _re.fullmatch(r"[()\[\],.;:=+]+", t):
+            ends = [texmap.atom_class(t[0]), texmap.atom_class(t[-1])]
+        else:
+            gap = None if last is None else (min(g.rect[0] for g in gs) - last) / size
+            if gap is not None and gap < 0.6 and out.endswith("}") and worded:          # one `\text` for neighbouring words
+                out, last = out[:-1] + (" " if gap > 0.1 else "") + t + "}", max(g.rect[2] for g in gs)
+                continue
+            t, ends = r"\text{%s}" % t, ["Ord", "Ord"]
+        if last is not None:
+            gap = texmap.math_space_between((min(g.rect[0] for g in gs) - last) / size, cls, ends[0])
+            out += gap if gap != r"\!" else ""
+            if _re.search(r"\\[A-Za-z]+$", out) and t[:1].isalpha():
+                out += " "
+        out, last, cls, worded = out + t, max(g.rect[2] for g in gs), ends[1], t.startswith(r"\text{") and sp.kind != "math"
+    return "$%s$%s" % (out, number)
 
 
 def _as_display(text: str, line_type: str, ours: str | None = None) -> str:
