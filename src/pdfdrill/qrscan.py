@@ -26,7 +26,7 @@ def tools_available() -> tuple[bool, str]:
                        "extra: `pip install 'pdfdrill[qr]'` (zxing-cpp).")
     from . import pdf_reading
     if pdf_reading.gs_binary() is None:
-        return False, "QR scanning needs Ghostscript (gs) to rasterize pages."
+        return False, "QR scanning needs page images. " + pdf_reading.gs_missing_message()
     return True, ""
 
 

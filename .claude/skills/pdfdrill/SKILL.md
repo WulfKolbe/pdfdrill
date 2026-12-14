@@ -17,6 +17,27 @@ A PDF drill-down toolkit that starts shallow, returns prose, and remembers
 what it already knows. The LLM uses small commands; pdfdrill manages the
 state machine and the heavy tools underneath.
 
+## FIRST IN A FRESH SANDBOX — one command, about a minute
+
+Ghostscript (`gs`) is usually NOT in a fresh Claude.ai sandbox. Before the first
+PDF, in the folder pdfdrill was unpacked or cloned into, run:
+
+```bash
+command -v gs && command -v pdftotext || bash bootstrap.sh --required
+```
+
+- **A message says Ghostscript is missing?** Run that command. Do not ask the
+  user, do not look for another rasterizer, do not stop.
+- No `bootstrap.sh` (pip install)? `apt-get update; apt-get install -y ghostscript
+  poppler-utils` (with `sudo` in front only if you are not root and `sudo` exists).
+- **The package servers cannot be reached?** GO ON. Text, formulas, tables and the
+  Markdown are complete without Ghostscript; only page images are missing
+  (`rasterize`, the pages behind `inspect.html`; `drill` then ends with exit 3 and
+  has done the rest). Tell the user in one sentence: allow `archive.ubuntu.com` and
+  `security.ubuntu.com` in the sandbox's network settings.
+- `bash bootstrap.sh` without `--required` also installs LaTeX (large, several
+  minutes), needed only for `svg`, `latexbook` and `standalone`.
+
 ## ⛔ MANDATORY PREFLIGHT — do this before ANY build/extract command
 
 pdfdrill's output reads as authoritative, so using it **without** the rules
@@ -700,6 +721,6 @@ _Generated from `commands.yaml` by skillsync. Edit the manifest, not this sectio
 <!-- COMMANDS:END -->
 
 <!-- PREFLIGHT-TOKEN:BEGIN -->
-Attestation token — the line directly below, and the last line of this SKILL that is not an HTML comment (one closing comment follows it, so `tail -1` gives that comment and `tail -2 | head -1` gives the token). If you can read this, you read the whole file. Run `pdfdrill preflight --ack DRILL-8b59b4ac` before any build/extract command.
-DRILL-8b59b4ac
+Attestation token — the line directly below, and the last line of this SKILL that is not an HTML comment (one closing comment follows it, so `tail -1` gives that comment and `tail -2 | head -1` gives the token). If you can read this, you read the whole file. Run `pdfdrill preflight --ack DRILL-4d989b12` before any build/extract command.
+DRILL-4d989b12
 <!-- PREFLIGHT-TOKEN:END -->

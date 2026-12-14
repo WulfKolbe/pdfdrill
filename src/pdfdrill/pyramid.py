@@ -42,7 +42,7 @@ def tools_available() -> tuple[bool, str]:
             parts.append("pyvips — run:  bash tools/imageserver/install.sh   "
                          "(= pip install 'pdfdrill[imageserver]')")
         if gs_missing:
-            parts.append("Ghostscript — run:  sudo apt-get install -y ghostscript")
+            parts.append("Ghostscript — run:  " + pdf_reading.apt_install_command("ghostscript"))
         return False, "pyramid build needs " + "; ".join(parts) + "."
     return True, ""
 

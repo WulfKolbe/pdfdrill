@@ -25,7 +25,7 @@ def test_doctor_missing_latex_svg_expands_support_set(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda t: ("/usr/bin/" + t) if t in present else None)
     out = cmd_doctor()
     assert "[MISSING] latex" in out and "[MISSING] dvisvgm" in out
-    fix = [l for l in out.splitlines() if l.strip().startswith("sudo apt-get install")][0]
+    fix = [l for l in out.splitlines() if l.strip().startswith(("sudo apt-get", "apt-get"))][0]
     # The full LaTeX/SVG support set is offered, not just one package.
     for pkg in ("dvisvgm", "texlive-latex-base", "texlive-latex-extra",
                 "texlive-pictures", "texlive-fonts-recommended"):

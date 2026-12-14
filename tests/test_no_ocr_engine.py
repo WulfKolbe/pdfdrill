@@ -57,7 +57,8 @@ def test_no_module_invokes_or_probes_an_ocr_binary():
 
 def test_bootstrap_installs_no_ocr_engine():
     text = (ROOT / "bootstrap.sh").read_text(encoding="utf-8")
-    pkgs = re.findall(r"PKGS\+=\(([^)]*)\)", text)
+    pkgs = re.findall(r"(?:REQ|OPT)\+=\(([^)]*)\)", text)
+    assert len(pkgs) >= 5
     for group in pkgs:
         for engine in ENGINE_BINARIES:
             assert engine not in group, f"bootstrap.sh installs {engine}: {group}"

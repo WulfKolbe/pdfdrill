@@ -73,9 +73,15 @@ release: delete those two files and rotate the keys** (env vars still work).
   with `texlive-pictures`/`texlive-latex-extra` for TikZ/standalone) — the
   TikZ/table SVG route (`pdfdrill svg`, `latexbook`).
 
-`bash bootstrap.sh` installs all of these via `apt-get` (only what's missing),
-then prints a requirement check. Run that check anytime with **`pdfdrill
+- **ghostscript** (`gs`) — the only page rasterizer; usually NOT in a fresh
+  Claude.ai sandbox. `bash bootstrap.sh --required` installs it and poppler alone,
+  in about a minute. Without it only page images are missing; text, formulas and
+  tables are complete.
+
+`bash bootstrap.sh` installs all of these via `apt-get` (only what's missing, the
+required ones first, each alone), prints a requirement check, and ends with exit 1
+if `gs` or `pdftotext` is still not there. Run that check anytime with **`pdfdrill
 doctor`** — it lists which system tools / Python deps / API keys are present,
-which routes they enable, and the exact `sudo apt-get install …` line to fill
+which routes they enable, and the exact `apt-get install …` line to fill
 any gap (e.g. the full `dvisvgm texlive-latex-base … texlive-pictures` set for
 the SVG route).

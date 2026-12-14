@@ -3237,7 +3237,11 @@ def cmd_doctor() -> str:
             if p not in seen:
                 seen.append(p)
         lines.append("To install the missing system tools (Debian/Ubuntu):")
-        lines.append("  sudo apt-get install -y " + " ".join(seen))
+        from .pdf_reading import apt_install_command, gs_missing_message
+        lines.append("  " + apt_install_command(*seen))
+        if shutil.which("gs") is None:
+            lines.append("")
+            lines.append(gs_missing_message())
     else:
         # "— every route is available" WAS A CLAIM THIS LIST CANNOT SUPPORT.
         # `missing_pkgs` holds APT PACKAGES. The lanes turn on three other
@@ -13354,9 +13358,9 @@ def cmd_inspect(pdf: Path, pages: str | None = None, embed: bool = True,
     # request that is honoured is not a failure.
     if images and embed and n_pages and n_img == 0:
         from .cli import EXIT_LANE_NOT_RUN, Report
+        from .pdf_reading import gs_missing_message
         why = f"\n{render_reason}" if render_reason else (
-            "\nGhostscript renders every page image pdfdrill makes: install it "
-            "with `sudo apt-get install ghostscript`, or run `bash bootstrap.sh`.")
+            "\n" + gs_missing_message())
         return Report(
             f"{pdf.name}: the inspector has 0 of {n_pages} page images, so every "
             f"box sits on a blank page.{why}\nThe element tree ({n_el} elements) "

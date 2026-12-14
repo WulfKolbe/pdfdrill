@@ -167,13 +167,29 @@ def gs_binary() -> Optional[str]:
             or shutil.which("gswin32c"))
 
 
+def apt_install_command(*packages: str) -> str:
+    """The apt line that runs HERE: a sandbox is often root without `sudo`, and its package list is empty until
+    `apt-get update` (a Claude.ai chat was given `sudo apt-get install ghostscript` and gave up, 2026-12-14)."""
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    sudo = "" if root or not shutil.which("sudo") else "sudo "
+    return f"{sudo}apt-get update; {sudo}apt-get install -y {' '.join(packages)}"
+
+
+def gs_missing_message() -> str:
+    """What to do about a missing Ghostscript: the one command, and that the work goes on without it."""
+    script = Path(__file__).resolve().parents[2] / "bootstrap.sh"
+    command = f"bash {script} --required" if script.is_file() else apt_install_command("ghostscript")
+    return ("Ghostscript (gs) is not installed; pdfdrill makes every page image with it.\n"
+            f"  DO THIS NOW (about a minute):  {command}\n"
+            "  If that cannot reach the package servers, DO NOT STOP: text, formulas, tables and the Markdown are "
+            "complete without Ghostscript, only the page images are missing. Tell the user to allow "
+            "archive.ubuntu.com and security.ubuntu.com in the sandbox's network settings.")
+
+
 def _require_gs() -> str:
     gs = gs_binary()
     if not gs:
-        raise RuntimeError(
-            "Ghostscript (gs) is required for rasterization — pdfdrill renders all "
-            "page images with gs at >=400 DPI. Install it: `sudo apt-get install "
-            "ghostscript` (or run `bash bootstrap.sh`).")
+        raise RuntimeError(gs_missing_message())
     return gs
 
 
