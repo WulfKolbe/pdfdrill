@@ -769,6 +769,73 @@ def _attach_scripts(glyphs: list[GlyphNode]):
     return out
 
 
+class _Rows(list):
+    """Limits set in several rows under or over one operator: the glyphs, with `rows` top first."""
+
+    def __init__(self, glyphs, rows, size):
+        super().__init__(glyphs)
+        self.rows, self.size = rows, size
+
+
+#: how far a limit row's middle may stand off its operator's, in sizes of the row
+_LIMIT_OFF_CENTRE = 0.12
+
+
+def _centred_limits(glyphs, ops, size: float) -> dict:
+    r"""{operator: (rows over it, rows under it)}, as indices, for the limits TeX CENTRED on their operator.
+
+    TeX ships an operator with limits as one box: upper limit, operator, lower limit, each row centred. So the glyphs
+    emitted directly after the operator that stand below it are its lower limit, those directly before it and above it
+    are its upper one, and the middle of each row says whether that is true. Neither alone is enough (see the notes in
+    `_scripts_by_base`): the stream names an owner for every script, x cannot tell two limits that touch. A limit wider
+    than its operator reaches over its neighbours, 1705.09391 p5's `\sum_{k=\max(0,a_i+b_j-n)}^{\min(a_i,b_j)}`.
+    """
+    order = sorted((i for i, g in enumerate(glyphs) if getattr(g, "stream", -1) >= 0), key=lambda i: glyphs[i].stream)
+    place = {i: k for k, i in enumerate(order)}
+    found = {}
+    ops = [i for i in ops if glyphs[i].size >= SCRIPT_SIZE_RATIO * size]      # not the `\\max` inside a limit
+    for i in ops:
+        if i not in place:
+            continue
+        op = glyphs[i]
+        ink = op.ink if op.tex.kind == "bigop" and op.ink is not None else None
+        low = ink[1] if ink else op.baseline
+        high = ink[3] if ink else op.baseline + 0.4 * op.size
+        sides = []
+        for step in (-1, 1):
+            run = []
+            k = place[i] + step
+            while 0 <= k < len(order):
+                g = glyphs[order[k]]
+                if g.size >= SCRIPT_SIZE_RATIO * size or order[k] in ops:
+                    break
+                if not (g.baseline + 0.4 * g.size <= low if step > 0 else g.baseline >= high - 0.1 * size):
+                    break
+                run.append(order[k])
+                k += step
+            run = run if step > 0 else run[::-1]
+            rows: list[list] = []
+            for j in run:
+                g = glyphs[j]
+                if rows:
+                    big = max((glyphs[m] for m in rows[-1]), key=lambda h: h.size)
+                    if big.baseline - g.baseline >= 0.7 * big.size and g.rect[0] < glyphs[rows[-1][-1]].rect[2]:
+                        rows.append([j])
+                        continue
+                    rows[-1].append(j)
+                else:
+                    rows.append([j])
+            ends = [(min(glyphs[j].rect[0] for j in r), max(glyphs[j].rect[2] for j in r)) for r in rows]
+            if all(b <= op.rect[0] + 0.05 * size or a >= op.rect[2] - 0.05 * size for a, b in ends):
+                rows = []                # beside the operator: a neighbour's script, or a mark of its own
+            elif any(abs(a + b - op.rect[0] - op.rect[2]) > 2 * _LIMIT_OFF_CENTRE * size for a, b in ends):
+                break                    # something is over or under it that is not centred: not this shape
+            sides.append(rows)
+        if len(sides) == 2 and any(sides):
+            found[i] = tuple(sides)
+    return found
+
+
 def _scripts_by_base(glyphs: list[GlyphNode]):
     """Split a row into (main glyph, superscripts, subscripts) triples.
 
@@ -1052,6 +1119,12 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
     # operator emitted each limit and the baseline says which side it is on.
     # This is ownership only -- the x window and the contiguity run still
     # decide WHETHER a glyph is a limit at all.
+    # THE LIMITS TEX CENTRED ARE THEIR OPERATOR'S, wherever they reach to: no
+    # neighbour takes one, and the operator takes no other script over or under it.
+    centred = _centred_limits(glyphs, limit_ops, size)
+    placed = {j for sides in centred.values() for rows in sides for r in rows for j in r}
+    main_idx = [i for i in main_idx if i not in placed]
+
     _has_stream = all(getattr(g, "stream", -1) >= 0 for g in glyphs)
     _op_by_stream = sorted(((glyphs[i].stream, i) for i in limit_ops)) \
         if _has_stream else []
@@ -1071,10 +1144,14 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
 
     claimed: dict[int, list] = {}
     for i in limit_ops:
+        if i in centred:
+            continue
         ox0, ox1 = glyphs[i].rect[0], glyphs[i].rect[2]
         for j in range(i - 1, -1, -1):
             if j in main_idx:
                 break
+            if j in placed:
+                continue
             g = glyphs[j]
             if g.size >= SCRIPT_SIZE_RATIO * size:
                 break
@@ -1134,7 +1211,7 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                    for j in range(i + 1, len(glyphs))):
             del claimed[i]
 
-    stolen = {j for js in claimed.values() for j in js}
+    stolen = {j for js in claimed.values() for j in js} | placed
     out = []
     for pos, i in enumerate(main_idx):
         nxt = main_idx[pos + 1] if pos + 1 < len(main_idx) else len(glyphs)
@@ -1295,6 +1372,14 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                     cut = lv[kmax]
                     sup = [g for g in sub if round(g.baseline, 1) > cut]
                     sub = [g for g in sub if round(g.baseline, 1) <= cut]
+        over, under = centred.get(i, ((), ()))
+        for rows, side in ((over, sup), (under, sub)):
+            if rows:                     # a mark beside the operator stays behind them
+                side[:0] = [glyphs[j] for r in rows for j in r]
+        if len(over) > 1 and len(sup) == sum(map(len, over)):
+            sup = _Rows(sup, [[glyphs[j] for j in r] for r in over], size)
+        if len(under) > 1 and len(sub) == sum(map(len, under)):
+            sub = _Rows(sub, [[glyphs[j] for j in r] for r in under], size)
         out.append((glyphs[i], sup, sub))
 
     # 735 — A LEADING SCRIPT IS NOT A REASON TO DROP THE ROW.
@@ -1371,6 +1456,13 @@ _SCRIPT_DEPTH = [0]
 
 def _script_tex(glyphs, rules, depth):
     """to_tex for a sub- or superscript: in script style"""
+    if isinstance(glyphs, _Rows):
+        # `\\atop` sets its rows a size smaller than the limit, `\\substack` does not
+        parts = [_script_tex(r, rules, depth) for r in glyphs.rows]
+        if any(p is None for p in parts):
+            return None
+        small = len(parts) == 2 and _SCRIPT_DEPTH[0] == 0 and max(g.size for g in glyphs) <= 0.6 * glyphs.size
+        return rf"{parts[0]}\atop {parts[1]}" if small else r"\substack{%s}" % r" \\ ".join(parts)
     _SCRIPT_DEPTH[0] += 1
     try:
         return to_tex(glyphs, rules, depth)
@@ -2563,6 +2655,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     out: list[str] = []
     bases: list = []
     reach: list = []
+    wide: list = []       # its limits were found centred and reach past the operator
     start: list = []      # where each part BEGINS: its base, or the limits that overhang it
     classes: list = []
     fracs: list = []
@@ -2629,6 +2722,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         # `\coprod` and got the overhang a second time, as `\hspace{0.62em}`.
         start.append(min(g.rect[0] for g in [bases[-1]]
                          + (list(sup) + list(sub) if part.endswith(r"\limits") else [])))
+        wide.append(part.endswith(r"\limits") and start[-1] < bases[-1].rect[0])
         # TeX's atom class of the part: its base's command decides (scripts do not change it)
         classes.append(texmap.atom_class(lit, base.tex.kind if base is not None and base.tex else None))
         fracs.append(bool(lit) and lit.lstrip().startswith(_FRACTION_HEADS))
@@ -2651,7 +2745,11 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             # and less the italic correction TeX adds after an italic letter that carries no script
             raw = g_em = (cur.rect[0] - reach[i - 1]) / size
             if start[i] < cur.rect[0] and g_em > 0:
-                raw = g_em = max(0.0, (start[i] - reach[i - 1]) / size)
+                raw = g_em = (start[i] - reach[i - 1]) / size
+                # a limit that reaches over what stands before its operator (1705.09391 p5: two limits
+                # wider than their `\\sum` beside each other) is drawn back over it
+                if not (wide[i] and g_em < -0.1):
+                    raw = g_em = max(0.0, g_em)
             # TeX's \\nulldelimiterspace (1.2 pt) stands either side of a fraction, outside its bar;
             # like the italic correction below it explains a gap and never makes one negative
             if g_em > 0:
