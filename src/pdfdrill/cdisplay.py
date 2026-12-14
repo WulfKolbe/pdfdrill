@@ -322,6 +322,26 @@ def _same_row_overlap(a, b) -> bool:
     return ix > 0 and h > 0 and iy >= 0.5 * h
 
 
+#: the C reading took the script of one sign for another's: a script on an opening bracket (2507.21892 p6's
+#: `\mathbb{P}}(^{q})_{1\text{ld}}`, 1709.07941 p3)
+_BROKEN_C = re.compile(r"(?<!\\)[(\[]\s*[_^]\{")
+#: a root with its radicand, and a root's sign without one
+_ROOT = re.compile(r"\\sqrt(?![a-zA-Z])(?!\s*\{\s*\})")
+_BARE_ROOT = re.compile(r"\\surd(?![a-zA-Z])|\\sqrt\s*\{\s*\}")
+#: ..the second at the end of a text line
+_LONE_SURD = re.compile(r"\s*\$\\surd\$\s*$")
+
+
+def _beside(a, b) -> bool:
+    """Do the maths lines a and b stand side by side on one row, less than an em apart, each with a formula?"""
+    if not all(_is_maths(x) and not _no_formula(re.sub(r"\\[\[\]]|\$", "", x.get("text") or "")) for x in (a, b)):
+        return False
+    p, q = sorted((_box(a["region"]), _box(b["region"])))
+    iy = min(p[3], q[3]) - max(p[1], q[1])
+    return (0 <= q[0] - p[2] < max(a.get("font_size") or 0, b.get("font_size") or 0)
+            and iy >= 0.5 * max(p[3] - p[1], q[3] - q[1]) > 0)
+
+
 def _inside_frac(a, b) -> float:
     """The share of box a that lies inside box b."""
     ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
@@ -529,8 +549,30 @@ def splice(pdf: Path, data: dict) -> tuple:
             # matrices beside it as `$\xi$ 0 0 1`).
             pieces = any(_is_maths(lines[i]) and (lines[i].get("text") or "").count("$") >= 4
                          for i in mine)
+            # ...OR A DISPLAY IN PIECES THAT LIE OVER EACH OTHER on one row: the rows of a matrix and the line with its
+            # empty brackets (the same page's `T0[s] = \biggl\{\biggl( \biggr) \mid ..`, lib:daabfbd3281b p33's
+            # `D([| ; e_{1} ; |])`), a pair of tall brackets and what they hold (2507.21892 p6). The line covers its
+            # pieces, so `_rows` counts one; and "flat" took it only as long as ours read none of its scripts.
+            # Not for a C line left as plain text, nor for one that is broken itself (`_BROKEN_C`).
+            set_c = (c.get("text") or "").lstrip().startswith("\\[") and not _BROKEN_C.search(c.get("text"))
+            beside = set_c and any(
+                i < j and _is_maths(lines[i]) and _is_maths(lines[j])
+                and _same_row_overlap(_box(lines[i]["region"]), _box(lines[j]["region"])) for i in mine for j in mine)
+            # ...OR A ROOT OURS LOST: heldout2 lib:f0f0b38843de p2, ours `\frac{\overline{\pi}}{2}`, the C route
+            # `\frac{\sqrt{\pi}}{2}`. `more_fracs` took it as long as ours had read no fraction of it. Only where the page
+            # has the sign: ours left a `\surd` without its radicand in a line that reaches into the box, here at the
+            # end of the text above, for the sign hangs from its top edge.
+            surds = [i for i, ln in enumerate(lines)
+                     if i not in taken and isinstance(ln.get("region"), dict) and not ln.get("children_ids")
+                     and _BARE_ROOT.search(ln.get("text") or "") and _inside_frac(_box(ln["region"]), cb) > 0]
+            more_roots = set_c and bool(surds) and (len(_ROOT.findall(c.get("text") or ""))
+                                          > sum(len(_ROOT.findall(lines[i].get("text") or "")) for i in mine))
+            # ...OR ONE DISPLAY IN PIECES SIDE BY SIDE: two formulas of ours less than an em apart on one row, and the C
+            # reading has one. Displays that are set beside each other stand further apart, as does a number.
+            apart = set_c and any(_beside(lines[i], lines[j]) for i in mine for j in mine if i < j)
             if (not split and not rows_split and not flat and not unsized and not more_fracs
-                    and not more_limits and not unsettable and not pieces):
+                    and not more_limits and not unsettable and not pieces and not beside
+                    and not more_roots and not apart):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`
@@ -556,6 +598,12 @@ def splice(pdf: Path, data: dict) -> tuple:
             taken.update(mine)
             used.add(id(c))
             add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i] for i in mine])]
+            if more_roots:
+                # the display holds the sign now
+                for i in surds:
+                    if i not in mine:
+                        for key in ("text", "text_display"):
+                            lines[i][key] = _LONE_SURD.sub("", lines[i].get(key) or "")
             done += 1
         # A ROW OF C DISPLAYS IN ONE LINE OF OURS: ours set two or more
         # displays that stand side by side as one maths line (held-out

@@ -10964,6 +10964,11 @@ def _box_framed_displays(out: dict, pages: list["PageNode"], k: float) -> None:
             if not all(rc.get("type") == "math"
                        and (rc.get("text") or "").startswith("\\[") for rc in recs):
                 continue
+            # A FRAME HOLDS ITS DISPLAYS WHOLE. The shafts of four arrows make a rectangle too, with the nodes of the
+            # diagram standing on its corners (held-out lib:45f88c7592a6 p159)
+            if any(rc["region"]["top_left_x"] < left or rc["region"]["top_left_x"] + rc["region"]["width"] > right
+                   for rc in recs):
+                continue
             rows, tags = [], []
             for rc in recs:
                 body = rc["text"].strip()[2:-2].strip()

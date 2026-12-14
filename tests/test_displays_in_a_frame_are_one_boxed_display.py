@@ -17,7 +17,7 @@ import pytest
 D = pytest.importorskip("pdfreader.docmodel_six")
 
 
-def _rec(text, y, typ="math", x=200, w=300):
+def _rec(text, y, typ="math", x=150, w=200):
     return {"type": typ, "text": text, "text_display": text, "complete": True, "rules": [],
             "region": {"top_left_x": x, "top_left_y": y, "width": w, "height": 40}}
 
@@ -51,3 +51,12 @@ def test_a_frame_with_prose_inside_is_left_alone():
 
 def test_alignment_skips_braces():
     assert D._align_at_relation(r"f_{a=b} = c") == r"f_{a=b} &= c"
+
+
+def test_the_shafts_of_four_arrows_are_no_frame():
+    """Held-out lib:45f88c7592a6 p159: the nodes of a diagram stand on the corners of the rectangle its arrows make, and
+    stick out of it. It came out as one `\\boxed`."""
+    lines = [_rec("\\[\nA\\quad B\n\\]", 80, x=60, w=380), _rec("\\[\nC\\quad D\n\\]", 340, x=60, w=380)]
+    out, pn = _page(lines)
+    D._box_framed_displays(out, [pn], K)
+    assert [r["text"] for r in out["pages"][0]["lines"]] == ["\\[\nA\\quad B\n\\]", "\\[\nC\\quad D\n\\]"]

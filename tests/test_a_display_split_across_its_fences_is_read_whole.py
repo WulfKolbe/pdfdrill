@@ -428,3 +428,70 @@ def test_a_display_ours_left_in_pieces_takes_the_c_reading(monkeypatch, ours, ta
 def test_a_bracketed_mod_is_pmod(c, want):
     """held-out lib:5fd87021b5be p166: `(\\mod8)` sets 18mu inside the bracket."""
     assert C._pmod(c) == want
+
+
+@pytest.mark.parametrize("c_text, taken", [
+    (r"\[ \mathbf{T}_{0}[s]=\biggl\{\left.\begin{pmatrix}\xi&0\\0&\xi^{q}\end{pmatrix}\right|\xi^{q^{2}}=\xi\biggr\} \]", True),
+    # a C line left as plain text, and one that hung a script on a bracket: ours stands
+    ("T0[s] = { 0 0 q | 2 = }", False),
+    (r"\[ \mathbf{T}_{0}[s]=\biggl\{(^{\xi}) 0 0 \xi^{q}\xi^{q^{2}}=\xi\biggr\} \]", False)])
+def test_rows_of_a_matrix_beside_its_line_take_the_c_reading(monkeypatch, c_text, taken):
+    """Held-out lib:8ca48a6a4709 p130: ours reads the scripts of the display, so it is not flat, and its one line covers the
+    rows of the matrix, so they count as one row."""
+    ours = [_ln(1, r"\[ T0[s] = \biggl\{\biggl( \biggr) \mid \xi^{q^{2}} = \xi \biggr\} \]", 469, 1637, 539, 84),
+            _ln(2, r"\[ \xi 0 \]", 620, 1642, 127, 47), _ln(3, r"\[ 0 \xi^{q} \]", 620, 1686, 85, 31)]
+    whole = {"type": "math", "text": c_text, "region": {"top_left_x": 469, "top_left_y": 1637, "width": 539, "height": 84}}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [whole])
+    out, n, _ = C.splice("x.pdf", {"pages": [{"page": 1, "lines": ours}]})
+    assert (n == 1) is taken and ([l["text"] for l in out["pages"][0]["lines"]] == [c_text]) is taken
+
+
+def _spliced(monkeypatch, ours, c_text, box):
+    whole = {"type": "math", "text": c_text, "region": dict(zip(("top_left_x", "top_left_y", "width", "height"), box))}
+    monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
+    monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
+    monkeypatch.setattr(C, "_c_page", lambda cfg, pdf, page: [whole])
+    out, n, _ = C.splice("x.pdf", {"pages": [{"page": 1, "lines": [dict(x, font_size=38) for x in ours]}]})
+    return n, [l["text"] for l in out["pages"][0]["lines"]]
+
+
+def test_the_bars_of_a_matrix_of_columns_take_the_c_reading(monkeypatch):
+    """The page after lib:daabfbd3281b p32: the rows `| | |` reach over the edge of the display's line, and hold no letter."""
+    c = r"\[ =\sum_{\sigma\in S_{n}}D(\begin{bmatrix}|\quad |\\e_{\sigma(1)}e_{\sigma(n)}\\|\quad |\end{bmatrix}) \]"
+    ours = [_ln(1, r"\[ = \sum\limits_{\sigma\in S_{n}} D\quad e_{\sigma(1)}\;e_{\sigma(n)} \]", 780, 1642, 819, 80),
+            _ln(2, r"\[ \left(\quad\mid\qquad\mid\quad\right] \]", 1268, 1604, 391, 63), _ln(3, r"\[ \mid\qquad\mid \]", 1355, 1699, 217, 29)]
+    assert _spliced(monkeypatch, ours, c, (780, 1604, 879, 125)) == (1, [c])
+
+
+ROOT_C = r"\[ \frac{\sqrt{\pi}}{2}\frac{\Gamma(n)}{\Gamma(m)}=\int_{0}^{1}x \]"
+ROOT_OURS = r"\[ \frac{\overline{\pi}}{2} \frac{\Gamma( n )}{\Gamma( m )} = \int_{0}^{1} x \]"
+
+
+@pytest.mark.parametrize("above, n, text", [
+    (r"um zu zeigen, dass $\surd$", 1, "um zu zeigen, dass"),
+    # the page has no root sign that ours left over: a root only the C reading has is not believed
+    ("um zu zeigen, dass", 0, "um zu zeigen, dass")])
+def test_a_lost_root_takes_the_c_reading_where_the_page_has_its_sign(monkeypatch, above, n, text):
+    """heldout2 lib:f0f0b38843de p2: the sign hangs from its top edge and went to the end of the text line above."""
+    ours = [_ln(1, above, 345, 659, 1380, 132, typ="text"), _ln(2, ROOT_OURS, 848, 747, 487, 100)]
+    assert _spliced(monkeypatch, ours, ROOT_C, (831, 747, 504, 100)) == (n, [text, ROOT_C if n else ROOT_OURS])
+
+
+@pytest.mark.parametrize("second, x, taken", [
+    (r"\[ = \int_{0}^{1} y \]", 1053, 1),          # 15 px after the first piece, the em is 38
+    (r"\[ y = \int_{0}^{1} y \]", 1120, 0),        # two displays beside each other
+    (r"\[ (3.12) \]", 1053, 0)])                     # the equation's number
+def test_a_display_in_pieces_on_one_row_takes_the_c_reading(monkeypatch, second, x, taken):
+    ours = [_ln(1, r"\[ \frac{\Gamma( n )}{\Gamma( m )} \]", 848, 747, 190, 100), _ln(2, second, x, 747, 282, 96)]
+    c = r"\[ \frac{\Gamma(n)}{\Gamma(m)}" + (r"=\int_{0}^{1}y \]" if "int" in second else r"(3.12) \]")
+    n, texts = _spliced(monkeypatch, ours, c, (831, 747, 1402 - 831, 100))
+    assert n == taken and len(texts) == 2 - taken
+
+
+def test_a_pair_of_tall_brackets_over_its_display_takes_the_c_reading(monkeypatch):
+    """1808.09800 p2: the root stands alone in a line of ours that covers the display; the same with tall brackets."""
+    c = r"\[ \Omega(x)=\sqrt{1+\Bigl(\frac{l}{x}\Bigr)^{2}}, \]"
+    ours = [_ln(1, r"\[ \Omega(x) =\quad 1 + \Bigl( \frac{l}{x} \Bigr)^{2}, \]", 500, 700, 400, 90), _ln(2, r"\[ \sqrt{} \]", 640, 690, 250, 100)]
+    assert _spliced(monkeypatch, ours, c, (500, 690, 400, 100)) == (1, [c])
