@@ -724,6 +724,41 @@ def collect_elements(model: dict, sidx: dict, *, with_blobs: bool = False):
 # Image sourcing
 # ---------------------------------------------------------------------------
 
+def _page_jpeg(png: str, embed_dpi: int, src_dpi: int) -> tuple[bytes, int, int]:
+    """(JPEG, width, height) of a rendered page at `embed_dpi`, kept beside the render and used again while that has not
+    changed. Slides of 27 x 15 inches are 64 million pixels a page at 400 dpi: shrinking nine of them took 50 of the 60
+    seconds of every `inspect`, the second one included (2026-12-14)."""
+    from PIL import Image
+    kept = f"{os.path.splitext(png)[0]}.{embed_dpi}of{src_dpi}.jpg"
+    try:
+        # the render's own time is given to the JPEG, so any new render, an older file put back included, is seen
+        if os.stat(kept).st_mtime_ns == os.stat(png).st_mtime_ns:
+            with Image.open(kept) as im:
+                size = im.size
+            with open(kept, "rb") as f:
+                return f.read(), size[0], size[1]
+    except OSError:
+        pass
+    with Image.open(png) as im:
+        w0, h0 = im.size
+        scale = embed_dpi / float(src_dpi)
+        w, h = max(1, int(w0 * scale)), max(1, int(h0 * scale))
+        im = im.convert("RGB").resize((w, h), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=72, optimize=True)
+    data = buf.getvalue()
+    try:
+        st = os.stat(png)
+        part = f"{kept}.{os.getpid()}.part"
+        with open(part, "wb") as f:
+            f.write(data)
+        os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(part, kept)
+    except OSError:
+        pass                                    # a folder that cannot be written costs time, not the page
+    return data, w, h
+
+
 def prepare_pages(
     pages_meta: list[dict],
     *,
@@ -759,15 +794,8 @@ def prepare_pages(
                 w = h = None
             out[n] = {"src": f"pages/p{n}.png", "img_w": w, "img_h": h}
         else:  # embed
-            from PIL import Image
-            with Image.open(png) as im:
-                w0, h0 = im.size
-                scale = embed_dpi / float(src_dpi)
-                w, h = max(1, int(w0 * scale)), max(1, int(h0 * scale))
-                im = im.convert("RGB").resize((w, h), Image.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, format="JPEG", quality=72, optimize=True)
-            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            data, w, h = _page_jpeg(png, embed_dpi, src_dpi)
+            b64 = base64.b64encode(data).decode("ascii")
             out[n] = {"src": f"data:image/jpeg;base64,{b64}", "img_w": w, "img_h": h}
     return out
 
