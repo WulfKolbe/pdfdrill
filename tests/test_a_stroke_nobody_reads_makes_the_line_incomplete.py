@@ -175,3 +175,11 @@ def test_the_shaft_of_an_arrow_is_no_underscore():
         ln = _line(N_K + [_g("f", 357, 362, 509.1, 10)], [r])
         dm._note_loose_strokes([ln], [r])
         assert ln.loose == want
+
+
+def test_a_root_sign_at_the_height_of_the_numerator_is_no_line_of_text():
+    r"""`\frac{(1+e)p}{2} + 6\sqrt{e}` (2211.06540 p11 (21)): the sign hangs from its top, 0.1 em over the numerator"""
+    glyphs = _run("(1+e)p", 100, 514.7, 10.9, 6.3) + [_g("2", 116, 121.5, 499.8, 10.9), _g("√", 158, 167, 515.7, 10.9)]
+    assert dm._rule_role(_rule(100, 137.8, 510.0), glyphs, 10.9) == "fraction"
+    text = glyphs[:-1] + [_g("x", 158, 167, 514.7, 10.9)]
+    assert dm._rule_role(_rule(100, 137.8, 510.0), text, 10.9) != "fraction"

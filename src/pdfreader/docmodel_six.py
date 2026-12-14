@@ -3694,6 +3694,10 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                             or (g.tex is not None
                                 and g.tex.kind == "delimiter")):
                         continue
+                    # ...nor a root sign, which hangs from its top: in 2211.06540 p11's `\frac{(1+e)p}{2} + 6\sqrt{e}`
+                    # it stood at the numerator's height, and two of the three bars had no role
+                    if (g.text or "").strip() == "\u221a" or g.tex is not None and g.tex.latex in ("\\surd", "\\sqrt"):
+                        continue
                     # ...NOR A MATRIX ENTRY. Uebung12 p2 sets
                     # `A^{-1} = \frac{1}{\det A}\biggl(\begin{matrix}d & -b
                     # \\ -c & a\end{matrix}\biggr)`: the matrix's top row
