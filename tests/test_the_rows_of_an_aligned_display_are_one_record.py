@@ -263,3 +263,47 @@ def test_a_number_at_the_left_is_a_record_of_its_own():
     assert [(r["type"], r["region"]["top_left_x"]) for r in out] == [("math", 240), ("equation_number", 100)]
     assert out[1]["text"] == "(9)" and out[1]["region"]["width"] < 60
     assert out[0]["text"].count("\\Longleftrightarrow") == 2 and "(9)" not in out[0]["text"]
+
+
+def test_rows_that_begin_at_one_x_are_one_block():
+    """2602.14075 p7: `L(..) \\approx ..` over `d(L, L) \\leq ..`, their signs apart, their widths too"""
+    out = _page(_d(1, "L(a) \\approx b", 300, 100, 500, 450.0), _d(2, "d(L, M) \\leq c", 301, 145, 300, 520.0))
+    assert [r["text"] for r in out] == ["\\[\n\\begin{aligned}&L(a) \\approx b \\\\ &d(L, M) \\leq c\\end{aligned}\n\\]"]
+
+
+def test_a_chance_relation_gives_way_to_the_left_edge():
+    """DKT05 p4: rows 1 and 2 have their `=` under each other, rows 3 to 5 do not; 2404.02905 p9 in pairs"""
+    out = _page(_d(1, "a = b", 300, 100, 300, 400.0), _d(2, "c = d", 300, 140, 400, 400.0),
+                _d(3, "ef = g", 300, 180, 500, 430.0), _d(4, "hi = j", 301, 220, 350, 431.0))
+    assert [r["text"] for r in out] == ["\\[\n\\begin{aligned}&a = b \\\\ &c = d \\\\ &ef = g \\\\ &hi = j\\end{aligned}\n\\]"]
+
+
+def test_displays_of_their_own_at_one_x_stay_apart():
+    a = _d(1, "a = b", 300, 100, 300, 400.0)
+    assert len(_page(a, _d(2, "ef = g", 300, 175, 500, 430.0))) == 2                # the white of two displays
+    assert len(_page(_d(1, "\\mathrm{a})\\ x = y", 300, 100, 200, 350.0), _d(2, "\\mathrm{b})\\ yy = x", 300, 140, 280, 390.0))) == 2
+
+
+def test_the_points_of_a_list_and_unread_rows_stay_apart():
+    """lib:fe3928259845 p4's `\\bullet p_1 + .. = 1`; a row that is not complete stays alone"""
+    assert len(_page(_d(1, "\\bullet\;a = b", 300, 100, 200, 350.0), _d(2, "\\bullet\;ef = g", 300, 140, 280, 390.0))) == 2
+    a, b = _d(1, "a = b", 300, 100, 200, 350.0), _d(2, "ef = g", 300, 140, 280, 390.0)
+    b["complete"] = False
+    assert len(_page(a, b)) == 2
+
+
+def test_fragments_at_one_x_stay_apart():
+    """1408.0838 p9: `\\theta` over `y`, the limits of an operator"""
+    assert len(_page(_d(1, "\\theta", 300, 100, 20), _d(2, "y", 300, 135, 20))) == 2
+
+
+def test_an_open_row_with_a_number_goes_on_below_it():
+    """2103.01507 p33: `.. \\simeq (2.2.11)` over `\\operatorname{Map} ..`; not `y = (5)` at half height of its two cases
+    (2606.17642 p4), whose second row begins beside it"""
+    assert len(_page(_d(1, "ab \\simeq\\tag{5}", 440, 1692, 557, 970.0), _d(2, "M (S)", 965, 1746, 600))) == 1
+    assert len(_page(_d(1, "y =\\tag{5}", 273, 1791, 80, 320.0), _d(2, "R (x)", 360, 1818, 500))) == 2
+
+
+def test_rows_with_an_arrow_are_rows():
+    """2103.01507 p127: `g_1 \\mapsto ..` over `g_2 \\mapsto ..`"""
+    assert len(_page(_d(1, "a \\mapsto b", 300, 100, 200, None), _d(2, "c \\mapsto d", 300, 140, 200, None))) == 1

@@ -10504,6 +10504,9 @@ def join_aligned_rows(data: dict) -> dict:
     rel = "|".join(_re.escape(t) + ("(?![a-zA-Z])" if t[0] == "\\" else "") for t in _ROW_REL_SRC)
     ops = r"\\(?:wedge|vee|land|lor|times|cdot|oplus|otimes|cup|cap|pm)(?![a-zA-Z])"
     item = _re.compile(r"\(?(?:\\[a-z]+\{)?(?:[a-z]|\d+|[ivx]+)\}?\)")        # `a) ..` over `b) ..`: a list (ws2526ueb00 p2)
+    says = _re.compile(rel + r"|:|\\[a-zA-Z]*(?:mapsto|arrow)")       # a row of its own has a relation or an arrow, ...
+    goes_on = _re.compile(r"[+-]|\\text\{")                          # ... or goes on, or names what it is (`minimize`)
+    bullet = _re.compile(r"\\bullet|\\diamond|\\circ|\\star(?![a-zA-Z^_])|[\u2022\u25e6\u25aa]")
     open_end = _re.compile(r"(?:" + rel + "|" + ops + r"|[+-])\Z")
     open_start = _re.compile(r"(?:" + rel + "|" + ops + r"|\+)")
 
@@ -10650,6 +10653,9 @@ def join_aligned_rows(data: dict) -> dict:
                 whole = block(recs[group[-1]]) is None and block(recs[b]) is None
                 if centred:
                     under = []
+                # under the open row, not beside it: `y =` stands at half height of its two cases (2606.17642 p4)
+                if gap < 0 and open_end.search(body_of(recs[group[-1]])):
+                    break
                 if not right and not centred and not free and not lone(recs[b]) and (under if rb else shared and bx0 >= shared[0][0] - tol):
                     pass
                 elif ((size or lone(recs[b])) and whole and not right and not centred and not after
@@ -10667,10 +10673,23 @@ def join_aligned_rows(data: dict) -> dict:
                     group.append(b)
                     b += 1
                     continue
-                elif (size and whole and not right and (centred or len(group) == 1) and gap <= 0.75 * size
+                elif (size and not (right or shifts or after) and gap <= 0.9 * size
+                      and all(block(recs[n]) is None and abs(box(recs[n])[0] - bx0) <= 0.08 * size
+                              and recs[n].get("complete", True) and not bullet.match(body_of(recs[n]))
+                              and (says.search(body_of(recs[n])) or goes_on.match(body_of(recs[n])))
+                              and not item.match(body_of(recs[n])) and not columns_re.search(recs[n]["text"])
+                              for n in (*group, b))):
+                    # rows that begin at one x: `&` before each (2602.14075 p7). Two that share a relation by chance
+                    # go over to it with the first that does not (DKT05 p4's list, 2404.02905 p9)
+                    free, centred, shared = True, False, []
+                    group.append(b)
+                    b += 1
+                    continue
+                elif (size and whole and not free and not right and (centred or len(group) == 1) and gap <= 0.75 * size
                       and abs(ax0 + ax1 - bx0 - bx1) <= 0.3 * size
                       and max(em(recs[group[-1]], k), em(recs[b], k)) <= 1.05 * size
                       and all(recs[n].get("complete", True) and "\\quad" not in recs[n]["text"]
+                              and (says.search(body_of(recs[n])) or goes_on.match(body_of(recs[n])))
                               and not columns_re.search(recs[n]["text"]) and not item.match(body_of(recs[n]))
                               for n in (group[-1], b))):
                     middle = True       # `gather`: 2405.15071 p8
