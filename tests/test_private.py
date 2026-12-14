@@ -85,6 +85,8 @@ class TheLocalList(unittest.TestCase):
                 self.assertEqual(private.list_file(here).resolve(), f.resolve())
             ids, patterns = private.read_list(f)
             self.assertEqual(ids, {"0123456789ab", "ba9876543210"})
+            f.write_text("lib:0123456789ab\n")                # as a report writes it: the same entry
+            self.assertEqual(private.read_list(f)[0], {"0123456789ab"})
             f.write_text("0123456789ab\nnot an id\n")
             with self.assertRaises(ValueError):
                 private.read_list(f)

@@ -47,8 +47,8 @@ def read_list(f: pathlib.Path) -> tuple[frozenset, tuple]:
         line = line.strip()
         if line.startswith("~"):
             patterns.append(re.compile(line[1:]))
-        elif re.fullmatch(r"[0-9a-f]{12}", line):
-            ids.add(line)
+        elif re.fullmatch(r"(?:lib:)?[0-9a-f]{12}", line):        # `lib:` as reports and inkdrill's list write it
+            ids.add(line[-12:])
         elif line:
             raise ValueError(f"{f}: line {n} is neither a 12-digit id nor a pattern")
     return frozenset(ids), tuple(patterns)
