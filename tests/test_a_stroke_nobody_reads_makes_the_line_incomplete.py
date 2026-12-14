@@ -45,8 +45,8 @@ def test_a_stroke_in_the_maths_that_no_line_took_is_noted():
     assert ln.loose == [r]
 
 
-def test_a_stroke_that_was_taken_or_lies_outside_is_not():
-    r, far = _rule(337.65, 340.24, 513.0), _rule(337.65, 340.24, 560.0)
+def test_a_stroke_that_was_read_or_lies_outside_is_not():
+    r, far = _rule(337.65, 340.24, 513.0, "underline"), _rule(337.65, 340.24, 560.0)
     ln = _line(N_K, [r])
     dm._note_loose_strokes([ln], [r, far])
     assert ln.loose == []
@@ -96,3 +96,82 @@ def test_a_numerator_off_centre_is_one():
     r"""Chats-5 p6, set in Word: `\\frac{1}{q^{k-1}}` with the 1 off the bar's centre"""
     glyphs = _run("qk-1", 100, 500.5, 10.0, 6.25) + [_g("1", 107, 112, 514, 10)]
     assert not dm._overlines_maths(_rule(100, 125, 510.0), glyphs, 10.0)
+
+
+def test_a_stroke_the_line_took_and_nobody_read_is_noted():
+    r"""the shaft of `\xrightarrow{A}` (2109.03377 p19): taken by its line, role unknown"""
+    r = _rule(331.0, 339.0, 512.0)
+    ln = _line(N_K, [r])
+    dm._note_loose_strokes([ln], [r])
+    assert ln.loose == [r]
+
+
+def test_a_bar_with_the_role_of_an_underscore_under_a_letter_is_noted():
+    r"""`\|\underline{t}\|` (2507.05835 p22) was read `\|\_t\|`; an underscore has no ink in its own width"""
+    under, char = _rule(331.0, 336.0, 507.0, "underscore"), _rule(346.0, 350.0, 507.0, "underscore")
+    ln = _line(N_K, [under, char])
+    dm._note_loose_strokes([ln], [under, char])
+    assert ln.loose == [under]
+
+
+def _rows(*baselines):
+    return [dm.LineNode(id=f"p0l{i}", page=0, rect=(100, b - 2, 140, b + 7), type="formula",
+                        glyphs=_run("a+bcdefg", 100, b), rules=[]) for i, b in enumerate(baselines)]
+
+
+def test_the_rows_a_display_fell_into_at_its_bars_are_incomplete():
+    r"""`< \frac{(1+e)np}{2} + \ldots` (2211.06540 p11): the row of the numerators counted as complete"""
+    up, down, far = rows = _rows(514.0, 500.0, 480.0)
+    r = _rule(100, 140, 509.5)
+    dm._note_loose_strokes(rows, [r])
+    assert (up.loose, down.loose, far.loose) == ([r], [r], [])
+
+
+def test_the_line_above_an_unread_overline_is_not_its_numerator():
+    r"""`\overline{D}` (2304.03150 p8) under a line of text with maths, 1.02 em above the bar"""
+    up, down = rows = _rows(519.7, 500.0)
+    dm._note_loose_strokes(rows, [_rule(100, 140, 509.5)])
+    assert up.loose == down.loose == []
+
+
+def test_the_rules_of_a_table_a_footnote_and_a_link_are_no_part_of_a_formula():
+    cells = [dm.LineNode(id=f"p0l{i}", page=0, rect=(100, b - 2, 300, b + 7), type="formula",
+                         glyphs=_run("a", 100, b) + _run("b", 200, b) + _run("c", 295, b), rules=[])
+             for i, b in enumerate((514.0, 500.0))]
+    dm._note_loose_strokes(cells, [_rule(98, 302, 509.5, "separator")])
+    foot = _rows(514.0) + [dm.LineNode(id="p0l9", page=0, rect=(100, 498, 400, 507), type="formula",
+                                       glyphs=_run("x" * 60, 100, 500.0), rules=[])]
+    dm._note_loose_strokes(foot, [_rule(100, 140, 509.5, "separator")])
+    link = _rule(331.0, 345.0, 507.0, "separator")
+    ln = _line([_g("<", 331, 335, 509, 10)] + _run("hal", 335, 509, w=3.3, math=False), [link])
+    dm._note_loose_strokes([ln], [link])
+    assert [x.loose for x in cells + foot + [ln]] == [[]] * 5
+
+
+def test_a_numerator_alone_is_enough_when_a_formula_took_the_bar():
+    r"""2211.06540 p11: the denominators `2 2` of two bars are a line of text"""
+    r = _rule(100, 140, 509.5)
+    up = _rows(514.0)[0]
+    up.glyphs += _run("c+defghi", 190, 514.0)
+    up.rect = (100, 512, 230, 521)
+    main = dm.LineNode(id="p0l5", page=0, rect=(90, 505, 240, 514), type="formula", rules=[r],
+                       glyphs=_run("<", 90, 507) + _run("+xy", 150, 507))
+    dm._note_loose_strokes([up, main], [r])
+    assert (up.loose, main.loose) == ([r], [r])
+
+
+def test_the_edge_of_a_frame_is_no_stroke_of_the_formula():
+    """`F = E + BI` in a box (1411.5002 p52) is read right"""
+    edge, side = _rule(329.0, 347.0, 505.0, "separator"), dm.RuleNode(id="s", page=0, rect=(329, 505, 329, 520), role="unknown")
+    ln = _line(N_K, [edge])
+    dm._note_loose_strokes([ln], [edge, side])
+    assert ln.loose == []
+
+
+def test_the_shaft_of_an_arrow_is_no_underscore():
+    r"""`] \xrightarrow{\simeq} f` (2503.11719 p17) was read `]\_f`: the stroke stands 0.25 em over the baseline"""
+    shaft, char = _rule(346.0, 356.0, 511.6, "underscore"), _rule(346.0, 350.0, 508.6, "underscore")
+    for r, want in ((shaft, [shaft]), (char, [])):
+        ln = _line(N_K + [_g("f", 357, 362, 509.1, 10)], [r])
+        dm._note_loose_strokes([ln], [r])
+        assert ln.loose == want

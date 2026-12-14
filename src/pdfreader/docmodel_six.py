@@ -2738,20 +2738,79 @@ def _underlined_by(rule: "RuleNode", rows: "list[list[GlyphNode]]") -> "int | No
     return min(near)[1] if near else None
 
 
+#: the roles a pass of the reading uses; a stroke with another one is on the page and in no formula
+_READ_ROLES = ("fraction", "radical", "overline", "underline", "table")
+
+
 def _note_loose_strokes(lines: "list[LineNode]", rules: "list[RuleNode]") -> None:
-    """A short stroke inside a line's maths that no line took is noted there, so the line does not count as complete"""
-    taken = {id(r) for ln in lines for r in ln.rules}
+    r"""A stroke in the maths that nobody read is noted at its line, so the line does not count as complete
+
+    A line may have taken the stroke without any pass reading it: the shaft of `\xrightarrow{A}` (2109.03377 p19), the
+    bar of `\underline{t}` with the role of a `_` (2507.05835 p22). And a display may have come apart at its bars
+    (2211.06540 p11): the row of the numerators then holds no stroke at all, and counted as complete. A rule between
+    the rows of a table, over a footnote or under a link is no part of a formula.
+    """
+    def at(r, ln):
+        return [g for g in ln.glyphs if r.rect[0] - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= r.rect[2] + 1]
+
+    def part(r, ln):
+        """(above?, width) of the ink of `ln` that stands at the stroke like a numerator or denominator, or None"""
+        x0, mid, x1 = r.rect[0], 0.5 * (r.rect[1] + r.rect[3]), r.rect[2]
+        # a numerator stands close over its bar; the line above `\overline{D}` (2304.03150 p8) is 1.02 em off
+        near = sorted((g for g in at(r, ln) if (g.text or "").strip()
+                       and -1.2 * max(g.size, 1.0) < g.baseline - mid < 0.95 * max(g.size, 1.0)), key=lambda g: g.rect[0])
+        if not any(g.is_math for g in near):
+            return None
+        size, end = max(g.size for g in near), near[0].rect[2]
+        for g in near[1:]:
+            if g.rect[0] - end > size:              # the cells of a table's row
+                return None
+            end = max(end, g.rect[2])
+        if any(not x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1 and (g.text or "").strip()
+               and abs(g.baseline - near[0].baseline) < 0.5 * size
+               and g.rect[2] > x0 - 0.4 * size and g.rect[0] < x1 + 0.4 * size for g in ln.glyphs):
+            return None                             # a line that runs on past the stroke
+        return near[0].baseline > mid, end - near[0].rect[0]
+
+    def low(r, ln):
+        """a `_` is drawn at its line's baseline or under it, the shaft of an arrow over it (2503.11719 p17)"""
+        g = min(ln.glyphs, key=lambda g: max(g.rect[0] - r.rect[2], r.rect[0] - g.rect[2]), default=None)
+        return g is None or r.rect[1] < g.baseline + 0.1 * max(g.size, 1.0)
+
+    maths = [ln for ln in lines if ln.type == "formula"]
+    owner = {id(r): ln for ln in lines for r in ln.rules}
+    upright = [r for r in rules if r.rect[3] - r.rect[1] > max(4.0, r.rect[2] - r.rect[0])]
     for r in rules:
         x0, y0, x1, y1 = r.rect
-        if id(r) in taken or x1 - x0 <= y1 - y0:
-            continue
+        own = owner.get(id(r))
+        if x1 - x0 <= y1 - y0 or any(min(abs(u.rect[0] - x0), abs(u.rect[2] - x1)) < 1.0 and u.rect[1] < y1 + 1.0
+                                     and u.rect[3] > y0 - 1.0 for u in upright):
+            continue                                # the edge of a frame, as round `F = E + BI` (1411.5002 p52)
         mid = 0.5 * (y0 + y1)
-        for ln in lines:
-            if not (ln.type == "formula" and ln.rect[0] <= x0 and x1 <= ln.rect[2] and ln.rect[1] <= mid <= ln.rect[3]):
+        if own is not None:
+            # the ink at the stroke is maths, not a link with a `<` in it; with none there, the line has maths
+            ink = [g for g in at(r, own) if (g.text or "").strip()]
+            if own.type != "formula" or r.role in _READ_ROLES or r.role == "underscore" and not ink and low(r, own) or (
+                    2 * sum(g.is_math for g in ink) < len(ink) if ink else not any(g.is_math for g in own.glyphs)):
                 continue
-            if any(g.is_math and x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1 for g in ln.glyphs):
+            hit = own
+        elif r.role == "table":
+            continue
+        else:
+            hit = next((ln for ln in maths if ln.rect[0] <= x0 and x1 <= ln.rect[2] and ln.rect[1] <= mid <= ln.rect[3]
+                        and any(g.is_math for g in at(r, ln))), None)
+        if hit is not None:
+            hit.loose.append(r)
+        # the rows a display fell into: both sides of a fraction, one as wide as the bar. A bar that a formula took needs
+        # one side only (the `2 2` under two bars is a line of text), and an arrow has a label that it is wider than
+        sides = [(ln, *q) for ln in maths if ln is not hit for q in [part(r, ln)] if q]
+        if {up for _, up, _ in sides} == {True, False} and max(w for *_, w in sides) > 0.75 * (x1 - x0):
+            for ln, *_ in sides:
                 ln.loose.append(r)
-                break
+        elif hit is not None:
+            for ln, _, w in sides:
+                if w > 0.75 * (x1 - x0) or x0 - 1 <= ln.rect[0] and ln.rect[2] <= x1 + 1:
+                    ln.loose.append(r)
 
 
 def _covers_as_overline(rule: "RuleNode", mid: float,
