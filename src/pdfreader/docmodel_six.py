@@ -10033,48 +10033,49 @@ def _align_at_relation(body: str) -> str:
 
 
 #: relation signs a display's rows are aligned at, as glyph text or as TeX
-_ROW_REL_TEXT = frozenset("=<>≤≥≡≈≃∼⊆⊂≠≅∝→⩽⩾≔")
+_ROW_REL_TEXT = frozenset("=<>≤≥≡≈≃∼⊆⊂≠≅∝→⩽⩾≔⇒⇔")
 _ROW_REL_TEX = frozenset((r"\leq", r"\geq", r"\le", r"\ge", r"\equiv", r"\approx", r"\simeq",
                           r"\sim", r"\subseteq", r"\subset", r"\neq", r"\cong", r"\propto",
-                          r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq"))
+                          r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq", r"\Rightarrow",
+                          r"\Leftrightarrow", r"\Longrightarrow", r"\Longleftrightarrow"))
 _ROW_REL_SRC = ("=", "<", ">", ":=", r"\leq", r"\geq", r"\le", r"\ge", r"\equiv", r"\approx",
                 r"\simeq", r"\sim", r"\subseteq", r"\subset", r"\neq", r"\cong", r"\propto",
-                r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq")
+                r"\rightarrow", r"\to", r"\leqslant", r"\geqslant", r"\coloneqq", r"\Rightarrow",
+                r"\Leftrightarrow", r"\Longrightarrow", r"\Longleftrightarrow")
 
 
-def _row_relx(ln) -> tuple | None:
-    """The left and right edge of a display row's first relation sign on the row's middle, in points.
+def _row_rels(ln) -> list:
+    """[left edge, right edge] of each relation sign of a display row, left to right, in points.
 
     Not one in a limit or an index: the sign's middle is within a quarter of
-    the row's height of the row's middle (glyphdrill4 r9d's `sd_relx`).
+    the row's height of the row's middle (glyphdrill4 r9d's `sd_relx`), and
+    it has the size of the row's other relations. Not one inside brackets, unless the row has no other (`_mark_row` has no place for it).
     """
     h = ln.rect[3] - ln.rect[1]
     mid = 0.5 * (ln.rect[1] + ln.rect[3])
-    x = None
-    for g in ln.glyphs:
+    row = sorted((g for g in ln.glyphs if abs(0.5 * (g.rect[1] + g.rect[3]) - mid) <= 0.25 * h), key=lambda g: g.rect[0])
+    free, held, depth = [], [], 0
+    for g in row:
         t = (g.text or "").strip()
         tex = g.tex.latex if getattr(g, "tex", None) else ""
-        if t not in _ROW_REL_TEXT and tex not in _ROW_REL_TEX:
-            continue
-        if abs(0.5 * (g.rect[1] + g.rect[3]) - mid) > 0.25 * h:
-            continue
-        if x is None or g.rect[0] < x[0]:
-            x = (g.rect[0], g.rect[2])
-    return x
+        if t in _ROW_REL_TEXT or tex in _ROW_REL_TEX:
+            (held if depth else free).append((g.size, [g.rect[0], g.rect[2]]))
+        elif t in ("(", "[", "{"):
+            depth += 1
+        elif t in (")", "]", "}"):
+            depth = max(0, depth - 1)
+    signs = free or held
+    main = max((z for z, _x in signs), default=0.0)         # the `=` of a limit `k=0` is smaller: 1903.04829 p13
+    return [x for z, x in signs if z >= 0.9 * main]
 
 
-def _mark_row(body: str, first: bool, after: bool = False) -> str:
-    """`body` with `&` before its first relation outside braces, brackets and parentheses
-    (`after`: behind it, where a continuation row stands under what follows the sign).
-
-    A row with none takes it at its start; the first row of a display then
-    takes none.
-    """
-    depth = 0
-    i, n = 0, len(body)
+def _relation_marks(body: str) -> list:
+    """[start, end] of each relation of `body` outside braces, brackets and parentheses"""
+    out, depth, i, n = [], 0, 0, len(body)
     while i < n:
         ch = body[i]
         if ch == "\\" and i + 1 < n and not body[i + 1].isalpha():
+            depth = max(0, depth + {"{": 1, "}": -1}.get(body[i + 1], 0))       # a set's braces
             i += 2
             continue
         if ch in "{([":
@@ -10082,15 +10083,28 @@ def _mark_row(body: str, first: bool, after: bool = False) -> str:
         elif ch in "})]":
             depth = max(0, depth - 1)
         elif depth == 0:
-            for r in _ROW_REL_SRC:
-                if body.startswith(r, i) and not (r[0] == "\\" and i + len(r) < n
-                                                  and body[i + len(r)].isalpha()):
-                    if after:
-                        j = i + len(r)
-                        return body[:j] + " &" + body[j:]
-                    return body[:i] + "&" + body[i:]
+            r = next((r for r in _ROW_REL_SRC if body.startswith(r, i) and not (
+                r[0] == "\\" and i + len(r) < n and body[i + len(r)].isalpha())), None)
+            if r is not None:
+                out.append([i, i + len(r)])
+                i += len(r)
+                continue
         i += 1
-    return body if first else "&" + body
+    return out
+
+
+def _mark_row(body: str, first: bool, after: bool = False, nth: int = 0) -> str:
+    """`body` with `&` before its relation number `nth` outside braces, brackets and parentheses
+    (`after`: behind it, where a continuation row stands under what follows the sign).
+
+    A row with none takes it at its start; the first row of a display then
+    takes none.
+    """
+    marks = _relation_marks(body)
+    if not marks:
+        return body if first else "&" + body
+    i, j = marks[min(nth, len(marks) - 1)]
+    return body[:j] + " &" + body[j:] if after else body[:i] + "&" + body[i:]
 
 
 #: big operators whose limits TeX sets above and below them
@@ -10137,15 +10151,14 @@ def _row_metrics(ln) -> list | None:
 
 
 def _mark_row_relations(out: dict, pages: list["PageNode"], k: float) -> None:
-    """Note on each display record the left edge of its first relation sign, in region pixels,
+    """Note on each display record the edges of its relation signs, in region pixels,
     and its baseline, size and ink extent (`_row_metrics`)."""
     for po, pn in zip(out.get("pages", []), pages):
         for rc in po.get("lines") or []:
             if rc.get("type") != "math" or rc.get("_i") is None:
                 continue
             ln = pn.lines[rc["_i"]]
-            x = _row_relx(ln)
-            rc["_relx"] = None if x is None else [(x[0] - pn.rect[0]) * k, (x[1] - pn.rect[0]) * k]
+            rc["_rels"] = [[(a - pn.rect[0]) * k, (b - pn.rect[0]) * k] for a, b in _row_rels(ln)]
             rc["_row"] = _row_metrics(ln)
 
 
@@ -10242,15 +10255,20 @@ def join_aligned_rows(data: dict) -> dict:
     display record per row, so neither row matched the author's display. Two
     display records under each other are rows of one display when the white
     between them is at most the smaller row height, their x-ranges overlap,
-    and the second row's first relation sign stands under the first row's,
+    and a relation sign of the second row stands under one of the first row's,
     within 0.06 of the row height -- or the second row has none and begins at
-    or right of it (a continuation `+ ...`). Two centred displays under each
+    or right of it (a continuation `+ ...`). It is one relation that all rows
+    share, not the first of each: 2306.13098 p12 aligns `A_i = ..` and
+    `\psi(A_i) = B_i = ..` at the sign before the last part, and 1511.00652 p31
+    continues `l(-D) = \dim H = ..` with a `=` under the second one. Rows
+    that end at one x and share no relation are an `aligned` without `&`
+    (2107.14795 p23). Two centred displays under each
     other have their signs apart. How far apart the page sets the rows does not
     matter: the judge sets a plain `aligned` at the page's own row pitch
     (inkdrill 88d0722, `page_geometry`). A display with a `\substack` it sets at
     TeX's pitch, so there the rows must stand as `aligned` would set them
     (`_row_space`). The record becomes
-    `\begin{aligned} .. & .. \\ & .. \end{aligned}`, `&` at each row's first
+    `\begin{aligned} .. & .. \\ & .. \end{aligned}`, `&` at each row's shared
     relation; glyphdrill4 r9d writes scan displays the same way. Where a
     continuation row stands under what follows the first row's sign, not under
     the sign, `&` goes behind each row's sign (`A = & -..`, `& +..`):
@@ -10275,10 +10293,11 @@ def join_aligned_rows(data: dict) -> dict:
     route's afterwards (`cdisplay.splice`, matched by region); joined before
     it, the rows kept our first reading (eqlists T1 held-out:
     arxiv.2605.30882v1 p8 joined as `\nabla\eta ql`, residual 0.57). So
-    `to_lines_json` notes each display row's relation sign (`_relx`, region
+    `to_lines_json` notes each display row's relation signs (`_rels`, region
     pixels), the writers join after the splice, and the note is removed here.
     """
     tag_re = _re.compile(r"\\tag\{[^{}]*\}")
+    columns_re = _re.compile(r"\\hspace\{(?:[2-9]|\d\d+)\.\d*em\}|\\qquad")
 
     def display(rc):
         t = rc.get("text") or ""
@@ -10296,25 +10315,33 @@ def join_aligned_rows(data: dict) -> dict:
                 and (rc.get("type") == "equation_number"
                      or (rc.get("type") == "text" and _NUMBER_ONLY.match((rc.get("text") or "").strip()))))
 
+    def column(q, recs):
+        """the column record that holds this box's middle (the narrowest), or None"""
+        cols = [box(r) for r in recs if r.get("type") == "column" and "top_left_x" in (r.get("region") or {})]
+        cx, cy = 0.5 * (q[0] + q[2]), 0.5 * (q[1] + q[3])
+        return min((c for c in cols if c[0] <= cx <= c[2] and c[1] <= cy <= c[3]), key=lambda c: c[2] - c[0], default=None)
+
     def beside(n, recs):
-        """another maths record on the same line as recs[n], left or right of it"""
+        """another maths record of the same column on the same line as recs[n], left or right of it"""
         x0, y0, x1, y1 = box(recs[n])
+        mine = column(box(recs[n]), recs)
         for m, rc in enumerate(recs):
             if m == n or rc.get("type") != "math" or "top_left_x" not in (rc.get("region") or {}):
                 continue
             u0, v0, u1, v1 = box(rc)
             share = min(y1, v1) - max(y0, v0)
-            if share > 0.5 * min(y1 - y0, v1 - v0) and (u0 >= x1 or u1 <= x0):
+            if share > 0.5 * min(y1 - y0, v1 - v0) and (u0 >= x1 or u1 <= x0) and column(box(rc), recs) == mine:
                 return True
         return False
 
-    def marked(r) -> bool:
-        """Can `_mark_row` set `&` at a relation of this row? One inside its
-        brackets is measured by `_row_relx` and has no place for it: held-out
-        lib:75d36b26d9b3 p11's `v_{2}(2 = row#(D_1^1))` rows joined with the
-        first unmarked and the second behind `&`, in two columns."""
-        body = tag_re.sub("", r["text"].strip()[2:-2]).strip()
-        return _mark_row(body, True) != body
+    def relations(r) -> list:
+        """The relations of this row `&` can stand at. One inside its brackets is measured by `_row_rels` and
+        has no place for it: held-out lib:75d36b26d9b3 p11's `v_{2}(2 = row#(D_1^1))` rows joined with the
+        first unmarked and the second behind `&`, in two columns. Where the print and the text count
+        differently, only the first is known to be the same."""
+        rels = r.get("_rels") or []
+        marks = _relation_marks(tag_re.sub("", r["text"].strip()[2:-2]).strip())
+        return rels if len(rels) == len(marks) else rels[:1] if marks else []
 
     for po in data.get("pages", []):
         recs = po.get("lines") or []
@@ -10325,7 +10352,8 @@ def join_aligned_rows(data: dict) -> dict:
                 a += 1
                 continue
             group = [a]
-            after = False
+            after = right = False
+            shared = relations(recs[a])         # the relations every row of the group has one under
             b = a + 1
             while b < len(recs):
                 if number(recs[b]):
@@ -10339,19 +10367,27 @@ def join_aligned_rows(data: dict) -> dict:
                 gap = by0 - ay1
                 if gap > lim or gap < -0.3 * lim or bx0 >= ax1 or bx1 <= ax0:
                     break
-                ra = recs[a].get("_relx") if marked(recs[a]) else None
-                if ra is None:
-                    break
-                xa, xr = ra
-                rb = recs[b].get("_relx") if marked(recs[b]) else None
                 tol = 0.06 * lim
-                if (abs(rb[0] - xa) > tol) if rb is not None else (bx0 < xa - tol):
+                rb = relations(recs[b])
+                under = [x for x in shared if any(abs(y[0] - x[0]) <= tol for y in rb)]
+                edge = False
+                if not right and (under if rb else shared and bx0 >= shared[0][0] - tol):
+                    pass
+                elif ((right or len(group) == 1) and abs(ax1 - bx1) <= tol and abs(ax0 - bx0) > lim
+                      # two numbers end alike, and so do the rows of a table (lib:4fe66a01e509 p335)
+                      and not any("\\tag" in recs[n]["text"] or columns_re.search(recs[n]["text"]) for n in (group[-1], b))):
+                    edge = True         # rows without `&` end at one x
+                else:
                     break
                 if any("\\substack" in recs[n]["text"] for n in (*group, b)):
                     sp = _row_space(recs[group[-1]].get("_row"), recs[b].get("_row"))
                     if sp >= 1.0 or sp <= -1.5:
                         break       # the judge sets this one at TeX's pitch, and the page does not
-                if rb is None and bx0 >= xr - tol:
+                if edge:
+                    right = True
+                elif rb:
+                    shared = under
+                elif bx0 >= shared[0][1] - tol:
                     after = True    # `+ ...` under what follows the sign: `A = & -..`, `& +..`
                 group.append(b)
                 b += 1
@@ -10365,7 +10401,12 @@ def join_aligned_rows(data: dict) -> dict:
                     body = recs[gi]["text"].strip()[2:-2].strip()
                     t = tag_re.findall(body)
                     tags.append(t[0] if t else "")
-                    rows.append(_mark_row(tag_re.sub("", body).strip(), n == 0, after))
+                    body = tag_re.sub("", body).strip()
+                    if not right:
+                        rels = relations(recs[gi])
+                        body = _mark_row(body, n == 0, after, min(range(len(rels)), key=lambda q: abs(
+                            rels[q][0] - shared[0][0])) if rels else 0)
+                    rows.append(body)
                 if any(tags):
                     rows = [r + (" " + t if t else " \\notag") for r, t in zip(rows, tags)]
                 body = " \\\\ ".join(rows)
@@ -10395,7 +10436,7 @@ def join_aligned_rows(data: dict) -> dict:
                     r["children_ids"] = [c for c in r["children_ids"] if c not in gone]
         _type_lone_numbers(recs)
         for r in recs:
-            r.pop("_relx", None)
+            r.pop("_rels", None)
             r.pop("_row", None)
     return data
 

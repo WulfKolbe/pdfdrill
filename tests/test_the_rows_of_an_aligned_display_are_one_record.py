@@ -22,7 +22,7 @@ def _rec(i, text, x, y, w, h, relx=None, typ="math", row=None):
     """a display row; its relation sign 30 px wide from `relx`; `row` its baseline, size, ink top and bottom (pt)"""
     return {"id": "p1l%d" % i, "type": typ, "text": text, "text_display": text,
             "region": {"top_left_x": x, "top_left_y": y, "width": w, "height": h},
-            "_relx": None if relx is None else [relx, relx + 30.0], "_row": row}
+            "_rels": [] if relx is None else [[x, x + 30.0] for x in (relx if isinstance(relx, tuple) else (relx,))], "_row": row}
 
 
 def _join(*recs):
@@ -37,7 +37,7 @@ def test_rows_aligned_at_their_relation_are_one_aligned_display():
     assert len(out) == 1
     assert out[0]["text"] == "\\[\n\\begin{aligned}L(h) &= a \\\\ &= b \\\\ &= c + d\\end{aligned}\n\\]"
     assert out[0]["region"] == {"top_left_x": 300, "top_left_y": 100, "width": 421, "height": 200}
-    assert "_relx" not in out[0]
+    assert "_rels" not in out[0]
 
 
 def test_a_continuation_row_starts_at_the_relation():
@@ -136,4 +136,70 @@ def test_rows_whose_relation_stands_in_brackets_are_not_aligned():
     """lib:75d36b26d9b3 p11: `v_{2}(2 = row#(..))` over `v_{3}(3 = ..)`: no place for `&` at that `=`."""
     out = _join(_rec(1, "\\[\nv_{2}(2 = r)\n\\]", 300, 100, 400, 60, 420.0),
                 _rec(2, "\\[\nv_{3}(3 = s)\n\\]", 300, 170, 400, 60, 420.0))
+    assert len(out) == 2
+
+
+def test_rows_share_a_relation_that_is_not_the_first_of_each():
+    """2306.13098 p12 aligns at the sign before the last part; 1511.00652 p31's second row stands under the second `=`"""
+    out = _join(_rec(1, "\\[\nA = a\n\\]", 800, 100, 400, 60, 853.0),
+                _rec(2, "\\[\nf(A = 1) = B = b\n\\]", 600, 170, 600, 60, (739.0, 853.0)),
+                _rec(3, "\\[\n= c = d\n\\]", 853, 240, 600, 60, (853.0, 1000.0)))
+    assert [r["text"] for r in out] == [
+        "\\[\n\\begin{aligned}A &= a \\\\ f(A = 1) = B &= b \\\\ &= c = d\\end{aligned}\n\\]"]
+
+
+def test_one_relation_is_shared_by_all_rows_or_they_are_not_one():
+    """the second row stands under the first `=` of row one, the third under the second"""
+    out = _join(_rec(1, "\\[\na = b = c\n\\]", 400, 100, 400, 60, (450.0, 600.0)),
+                _rec(2, "\\[\n= d\n\\]", 450, 170, 200, 60, 450.0),
+                _rec(3, "\\[\nx + y = d\n\\]", 500, 240, 200, 60, 600.0))
+    assert len(out) == 2 and "&= b = c" in out[0]["text"] and "aligned" not in out[1]["text"]
+
+
+def test_a_row_whose_signs_are_counted_otherwise_gives_its_first_only():
+    out = _join(_rec(1, "\\[\na = b\n\\]", 400, 100, 400, 60, (450.0, 600.0)),
+                _rec(2, "\\[\nx + y = d\n\\]", 500, 170, 200, 60, 600.0))
+    assert len(out) == 2
+
+
+def test_an_arrow_aligns_too():
+    r"""2001.04170 p4: ten rules `Typical(s, p) \Rightarrow Plausible(s, p)`"""
+    out = _join(_rec(1, "\\[\nP(s) \\Rightarrow Q\n\\]", 468, 100, 424, 30, 664.0),
+                _rec(2, "\\[\nT \\Rightarrow Q\n\\]", 489, 148, 382, 30, 664.0))
+    assert [r["text"] for r in out] == ["\\[\n\\begin{aligned}P(s) &\\Rightarrow Q \\\\ T &\\Rightarrow Q\\end{aligned}\n\\]"]
+
+
+def test_rows_that_end_at_one_x_are_aligned_without_a_mark():
+    """2107.14795 p23; two rows whose numbers end at the margin do not"""
+    rows = [("a = b; c = d", 724, 677, (761.0, 978.0)), ("x = y", 985, 416, 1072.0), ("F(x) = z", 794, 607, 1037.0)]
+    out = _join(*(_rec(i, "\\[\n%s\n\\]" % t, x, 100 + 55 * i, w, 40, r) for i, (t, x, w, r) in enumerate(rows)))
+    assert [r["text"] for r in out] == [
+        "\\[\n\\begin{aligned}a = b; c = d \\\\ x = y \\\\ F(x) = z\\end{aligned}\n\\]"]
+    out = _join(*(_rec(i, "\\[\n%s\\tag{%d}\n\\]" % (t, i), x, 100 + 55 * i, w, 40, r) for i, (t, x, w, r) in enumerate(rows)))
+    assert len(out) == 3
+
+
+@pytest.mark.parametrize("columns, left", [(True, 1), (False, 2)])
+def test_a_display_in_the_other_column_is_not_beside(columns, left):
+    """2001.04170 p4: three rules on the left stand at the height of three rows on the right"""
+    recs = [_rec(1, "\\[\na = b\n\\]", 400, 100, 300, 30, 500.0), _rec(2, "\\[\nx = d\n\\]", 400, 148, 300, 30, 500.0),
+            _rec(3, "\\[\nc > q\n\\]", 1300, 100, 300, 30, 1400.0)]
+    if columns:
+        recs += [_rec(4, "", 200, 50, 750, 900, None, "column"), _rec(5, "", 1000, 50, 750, 900, None, "column")]
+    out = _join(*recs)
+    assert len([r for r in out if r["type"] == "math" and r["region"]["top_left_x"] == 400]) == left
+
+
+def test_the_relations_of_a_row_are_not_those_of_its_limits():
+    """1903.04829 p13: `.. = \\frac{\\sum_{k=0}^{n-1} ..}{..}`; the `=` of a limit beside the row's middle is smaller"""
+    from types import SimpleNamespace as N
+    row = [("a", 0, 10), ("=", 10, 10), ("k", 20, 7), ("=", 26, 7), ("(", 40, 10), ("=", 50, 10), (")", 60, 10), ("=", 70, 10)]
+    ln = N(rect=(0, 0, 80, 10), glyphs=[N(text=t, size=z, rect=(x, 2, x + 5, 8), tex=N(latex=t)) for t, x, z in row])
+    assert dm._row_rels(ln) == [[10, 15], [70, 75]]
+
+
+def test_the_rows_of_a_table_end_at_one_x_and_are_none():
+    """lib:4fe66a01e509 p335: `K \\times S^1      Z \\times Z_2` over `(S^2, (2, 1))    Z \\times Z_2`"""
+    out = _join(_rec(1, "\\[\nK\\hspace{6.76em}Z \\times Z\n\\]", 500, 100, 900, 40),
+                _rec(2, "\\[\n(S, (2, 1))\\quad Z \\times Z\n\\]", 300, 150, 1100, 40))
     assert len(out) == 2
