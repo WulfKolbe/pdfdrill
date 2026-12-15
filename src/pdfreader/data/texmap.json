@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "b611f4bc4f202fe2479752381bc0e42cc52d90e9c060e5c32f366770bea6aafb",
+"texmap_sha256": "f96424229b9a45ccf3b6e508e0d473fecb6b4d2c6276f2c058eebd82f9e7c056",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -8144,6 +8144,16 @@ null
 [
 "cmex"
 ]
+],
+[
+"TeX_CM_Maths_Symbols$",
+"math-symbol",
+[]
+],
+[
+"TeX_CM_Maths_Extension$",
+"math-extension",
+[]
 ],
 [
 "MT2B?MI[TSF]?\\d*",

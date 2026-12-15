@@ -2644,6 +2644,17 @@ def _edges_as_rules(r: Rect) -> list[Rect]:
     return [(x0, y1 - 0.4, x1, y1), (x0, y0, x1, y0 + 0.4)]
 
 
+def _joined_bars(pieces: list) -> list:
+    """The bars that abutting pieces on one height draw (`texmap.word_cm_bar`): one rule each."""
+    out: list = []
+    for x0, y0, x1, y1 in sorted(pieces, key=lambda r: (round(r[1], 2), r[0])):
+        if out and abs(out[-1][1] - y0) < 0.05 and x0 <= out[-1][2] + 0.5:
+            out[-1] = (out[-1][0], out[-1][1], max(out[-1][2], x1), out[-1][3])
+        else:
+            out.append((x0, y0, x1, y1))
+    return out
+
+
 def _walk(obj, out: list) -> None:
     # LTImage is included because a TeX rule does not always arrive as a path.
     # Measured on a dvips-derived PDF: every `\hrule` -- the bar of a
@@ -8184,6 +8195,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         _page_rules: list[Rect] = []
         fills: list[FillNode] = []
         invisible = 0
+        _bar_pieces: list = []
         _seen_box = _visible_box(_crop.get(pno), layout.bbox)
         for n, o in enumerate(items):
             if isinstance(o, LTChar) and _seen_box is not None and _wholly_outside(
@@ -8194,6 +8206,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # never shown by anything that renders the page. WHOLLY
                 # outside: a letter the page edge cuts in half is printed
                 # (lib:7eb727c88efe p17's `Claud`, box centre 0.35 pt out).
+                continue
+            if isinstance(o, LTChar) and texmap.word_cm_bar(o.fontname, o.cid):
+                # A PIECE OF A ROOT'S BAR IS INK, NOT A CHARACTER: `texmap.word_cm_bar`. As glyphs the 17 pieces of
+                # `\sqrt{b^{2} - 4ac}` were written `\sqrt̅2̅b̅a̅..`; as the rule they draw, the root is built as
+                # over a TeX vinculum.
+                _bar_pieces.append((o.bbox[0], o.matrix[5], o.bbox[2], o.matrix[5] + 0.04 * o.size))
                 continue
             if isinstance(o, LTChar):
                 fam = family_of(o.fontname)
@@ -8274,6 +8292,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     gname = bytes(gname).decode("latin-1", "replace")
                 _rect, _estimated = _sane_rect_marked(
                     o.bbox, o.matrix[5], o.size)
+                if (_wcm := texmap.word_cm_width(o.fontname, o.cid)) is not None:
+                    _rect = (_rect[0], _rect[1], _rect[0] + _wcm * o.size, _rect[3])
                 glyphs.append(
                     GlyphNode(
                         id=f"p{pno}g{_rn if (_rn := getattr(o, 'record_n', None)) is not None else n}",
@@ -8351,6 +8371,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 if _is_plain_rule(o.bbox):
                     rules.append(RuleNode(id=f"p{pno}r{n}", page=pno, rect=o.bbox))
 
+        for k, r in enumerate(_joined_bars(_bar_pieces)):
+            strokes.append(r)
+            _page_rules.extend(_edges_as_rules(r))
+            rules.append(RuleNode(id=f"p{pno}rb{k}", page=pno, rect=r))
         # not in the invisible text of a scan: it has no ink, and it is known by its count (BH2 p201)
         if invisible != len(glyphs):
             glyphs = _one_of_each_print(glyphs)

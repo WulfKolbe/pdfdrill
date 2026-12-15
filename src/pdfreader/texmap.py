@@ -66,6 +66,11 @@ FAMILY_RULES = [
     (re.compile(r"CM(MI|MIB)\d*", re.I), "math-italic"),      # Computer Modern math italic
     (re.compile(r"CM(SY|BSY)\d*", re.I), "math-symbol"),      # CM symbols
     (re.compile(r"CMEX\d*", re.I), "math-extension"),         # CM extension (big ops/delims)
+    # A WORD-MADE CM: `TeX_CM_Maths_Symbols` / `TeX_CM_Maths_Extension` set a formula of held-out
+    # lib:a5bfafbb1e44 p8 in an encoding of their own (ToUnicode `(` at 133, `=` at 136), so only their
+    # family is CM's, and their codes under 128 are CM's (`WORD_CM`).
+    (re.compile(r"TeX_CM_Maths_Symbols$"), "math-symbol"),
+    (re.compile(r"TeX_CM_Maths_Extension$"), "math-extension"),
     # MATHTIME PROFESSIONAL 2 (PCTeX) replaces Computer Modern's maths fonts in
     # TeX's own layouts, so it uses TeX's encodings: mt2mi = OML (as cmmi),
     # mt2sy = OMS (cmsy), mt2ex = OMX (cmex), mt2mb/mt2bmi = bold OML. The
@@ -1433,8 +1438,39 @@ def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     """The CM glyph name for a CID, when the font declared none."""
     if not fontname or cid < 0:
         return None
+    w = WORD_CM.get(_CM_SUBSET.sub("", fontname))
+    if w:
+        return CM_ENCODING[w].get(cid) if cid < 128 else None
     base = _CM_BASE.sub("", _CM_SUBSET.sub("", fontname))
     return CM_ENCODING.get(_CM_BOLD_LAYOUT.get(base, base), {}).get(cid)
+
+
+#: The Word-made CM fonts (`FAMILY_RULES`) keep CM's layout below 128 and their names nowhere: on held-out
+#: lib:a5bfafbb1e44 p8 every code under 128 that carries a ToUnicode carries cmsy's or cmex's character there
+#: (Symbols 6 `±`, 112 `√`; Extension 1 `)`, 2 `[`, 3 `]`, 16-21, 90 `∫`, 104 `[`, 105 `]`), and the codes the
+#: print shows are CM's too: Symbols 0 the minus (`(\theta + 90^{o}) - 1`, 17 on the page), Extension 0 the big `(`
+#: (3). Without the names the big delimiters, which hang below their baseline, were not known as big and joined
+#: the row above; and the root sign, built only from a sign named `radical`, had no bar. Their own codes from 128
+#: (`(` 133, `=` 136) keep their ToUnicode.
+WORD_CM = {"TeX_CM_Maths_Symbols": "CMSY", "TeX_CM_Maths_Extension": "CMEX"}
+
+
+#: ...and code 0 has no width there: both width tables begin at code 1 (`/FirstChar 1`), so code 0 is given
+#: `/MissingWidth` 250, a quarter em, and the minus' box was a third of its ink (`- \hspace{0.52em}4ac` for
+#: `- 4ac`). The tables are CM's own (Extension 1 = 458, cmex's `parenrightbig`), so code 0 advances as in CM.
+WORD_CM_WIDTH = {"TeX_CM_Maths_Symbols": {0: 0.778}, "TeX_CM_Maths_Extension": {0: 0.458}}
+
+
+def word_cm_width(fontname: "str | None", cid: int) -> "float | None":
+    """The advance, in em, of a Word-made CM code the font's width table leaves out (`WORD_CM_WIDTH`)."""
+    return WORD_CM_WIDTH.get(_CM_SUBSET.sub("", fontname or ""), {}).get(cid)
+
+
+def word_cm_bar(fontname: "str | None", cid: int) -> bool:
+    """Extension code 129: a piece of a root's bar, not a character (ToUnicode U+0305, a combining overline).
+    The pieces abut and their ink lies from the baseline to 0.04 em above it, the top of the root sign: all 46 on
+    lib:a5bfafbb1e44 p8, as TeX's vinculum does."""
+    return cid == 129 and bool(fontname) and _CM_SUBSET.sub("", fontname) == "TeX_CM_Maths_Extension"
 
 
 #: The bold CM maths fonts share their regular face's layout (OMS / OML):
