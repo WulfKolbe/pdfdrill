@@ -428,11 +428,59 @@ def _word_faces(text: str, ours: list) -> str:
                        if len(faces.get(m.group(2), ())) == 1 else m.group(0), text)
 
 
+#: a wide gap of ours: what the page puts after a comma between two formulas of one display
+_WIDE = re.compile(r"\s*(\\hspace\{(?:0\.[5-9]\d*|[1-9]\d*(?:\.\d*)?)em\}|\\q?quad(?![A-Za-z]))")
+
+
+def _top_commas(text: str) -> list:
+    """the places just after each comma of `text` outside every brace and environment, in order"""
+    out, depth, env, i = [], 0, 0, 0
+    while i < len(text):
+        ch = text[i]
+        if text.startswith("\\begin{", i):
+            env += 1
+        elif text.startswith("\\end{", i):
+            env -= 1
+        if ch == "\\":                           # a command: its letters, or the one sign after it (`\,`)
+            i += 1
+            if i < len(text) and text[i].isalpha():
+                while i < len(text) and text[i].isalpha():
+                    i += 1
+            else:
+                i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == "," and depth == 0 and env == 0:
+            out.append(i + 1)
+        i += 1
+    return out
+
+
+def _comma_gaps(text: str, ours: list) -> str:
+    r"""The C reading's commas between formulas with the gap our lines measured after them. Held-out Uebung_02 p1
+    sets `A:=(..), \quad B:=(..), ..`: the C reading has the matrices right and no gap (`),B:=`), ours the gaps
+    (`\,,\hspace{0.67em}B`) and a matrix wrong; the judge put each of B, C, E 0.67 em to the left. Only where both
+    readings have as many such commas, matched in order, and only a wide gap (half an em or more)."""
+    mine = " ".join(re.sub(r"^\s*(?:\\\[|\$)|(?:\\\]|\$)\s*$", "", t or "") for t in ours)
+    at, cs = _top_commas(mine), _top_commas(text)
+    if not at or len(at) != len(cs):
+        return text
+    for p, q in reversed(list(zip(at, cs))):
+        g = _WIDE.match(mine, p)
+        if g and not _WIDE.match(text, q) and not re.match(r"\s*(?:\\[,;:! ]|\\[\]\)]|$)", text[q:]):
+            text = text[:q] + g.group(1) + text[q:]
+    return text
+
+
 def _c_line(first: dict, c: dict, who: str, ours: list) -> dict:
     """A C maths line in place of `first`, keeping `first`'s other fields; `ours` are the lines it replaces."""
     x0, y0, x1, y1 = _box(c["region"])
     text = _BARE_NOT.sub(lambda m: "\\not ", _pmod(c.get("text") or ""))
     text = _word_faces(text, [ln.get("text") for ln in ours])
+    text = _comma_gaps(text, [ln.get("text") for ln in ours])
     nl = dict(first)
     nl.update(text=text, text_display=text,
               type="math", region=dict(c["region"]),

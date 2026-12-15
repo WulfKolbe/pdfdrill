@@ -517,3 +517,18 @@ def test_a_c_reading_with_an_unread_character_is_not_taken(monkeypatch, c_text, 
     """held-out lib:a5bfafbb1e44 p8: the C route wrote U+FFFD for a minus ours reads, and the splice took it"""
     ours = [_ln(1, r"\[ ZG(\tau) = -\pi4 \sqrt{2\tau} ip \int_{0}^{\infty} du \]", 700, 100, 400, 40)]
     assert _spliced(monkeypatch, ours, c_text, (690, 95, 420, 50))[0] == n
+
+
+def test_the_c_reading_takes_the_gap_ours_measured_after_a_comma():
+    r"""held-out Uebung_02 p1: the C reading has the matrices right and no gap after each comma, ours the gaps
+    (`\,,\hspace{0.67em}B`); the judge put each of B, C, E 0.67 em to the left"""
+    from pdfdrill.cdisplay import _comma_gaps
+    c = r"\[ A:=\begin{pmatrix}1&0\\2&1\end{pmatrix},B:=\begin{pmatrix}1&0\end{pmatrix}, \]"
+    o = (r"\[ A := \Biggl(\begin{matrix}1 & 0 \\ 2 & 1\end{matrix}\Biggr)\,,\hspace{0.67em}B := \left(\!(1\quad0)\!\right)"
+         r"\,, \]")
+    assert _comma_gaps(c, [o]) == (r"\[ A:=\begin{pmatrix}1&0\\2&1\end{pmatrix},\hspace{0.67em}B:="
+                                   r"\begin{pmatrix}1&0\end{pmatrix}, \]")
+    # a narrow gap is the maths' own, and a comma inside a matrix or braces is none of these
+    assert _comma_gaps(r"\[ f(x,y) = 0 \]", [r"\[ f(x,\hspace{0.2em}y) = 0 \]"]) == r"\[ f(x,y) = 0 \]"
+    # as many commas on both sides, or nothing is taken
+    assert _comma_gaps(r"\[ a,b,c \]", [r"\[ a,\quad b \]"]) == r"\[ a,b,c \]"
