@@ -6836,6 +6836,43 @@ def _label_relations_with_words(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     return [g for g in glyphs if id(g) not in gone] + made
 
 
+def _scripts_into_their_formula(page, first: int = 0) -> None:
+    """A line of script-size glyphs inside a formula's box is that formula's scripts (held-out lib:4333fb33b38b
+    p51). Word sets `V_{OC} \\cong V_{OCSTC} + ..` and draws every subscript after the whole formula; the bands
+    left `OC OCSTC STCPV` a text line of its own, under a formula that read `V \\quad \\cong V \\qquad + ..`.
+    Each glyph goes in behind the formula glyph it hangs on: the last one to its left, beside it (at most half
+    the formula's size away, or under an italic's overhang by 0.3 of it), overlapping it in height and off its
+    baseline (a script is raised or lowered: arxiv.1102.1889 p37's diagram label `be classified`, on the baseline
+    of the `can` beside it, is no script of it). A line any glyph of which finds none stays a line."""
+    lines = page.lines[first:]
+    for ln in [x for x in lines if x.type == "text" and x.glyphs]:
+        size = max(g.size for g in ln.glyphs)
+        x0, y0, x1, y1 = ln.rect
+        for f in lines:
+            if f is ln or f.type != "formula" or not f.glyphs:
+                continue
+            fs = max(g.size for g in f.glyphs)
+            if not (size <= 0.8 * fs and f.rect[1] - 0.5 <= y0 and y1 <= f.rect[3] + 0.5
+                    and f.rect[0] - 0.5 <= x0 and x1 <= f.rect[2] + 0.5):
+                continue
+            new = list(f.glyphs)
+            mine = {id(g) for g in ln.glyphs}          # a script's next letter follows the letter before it
+            for g in sorted(ln.glyphs, key=lambda g: g.rect[0]):
+                at = [k for k, h in enumerate(new)
+                      if h.rect[0] < g.rect[0] and -0.3 * fs <= g.rect[0] - h.rect[2] <= 0.5 * fs
+                      and min(h.rect[3], g.rect[3]) > max(h.rect[1], g.rect[1])
+                      and (id(h) in mine or abs(g.baseline - h.baseline) >= 0.1 * fs)]
+                if not at:
+                    break
+                new.insert(max(at) + 1, g)
+            else:
+                f.glyphs = new
+                f.rect = (f.rect[0], f.rect[1], f.rect[2], f.rect[3])
+                ln.glyphs = []
+                break
+    page.lines[first:] = [x for x in lines if x.glyphs]
+
+
 def _merge_stream_lines(rows: list[list["GlyphNode"]],
                        bands: list[float]) -> list[list["GlyphNode"]]:
     """Merge rows the PRODUCER says are one line.
@@ -9877,6 +9914,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     type="text", glyphs=group, rules=[], rotated=True,
                 )
             )
+        _scripts_into_their_formula(page, _first_line)
         # T-0154 — A LINE IS NOT MADE FROM TWO FIGURES.
         #
         # The band above admits a figure's edge text, and the row grouper
