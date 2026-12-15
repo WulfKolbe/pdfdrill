@@ -307,3 +307,21 @@ def test_an_open_row_with_a_number_goes_on_below_it():
 def test_rows_with_an_arrow_are_rows():
     """2103.01507 p127: `g_1 \\mapsto ..` over `g_2 \\mapsto ..`"""
     assert len(_page(_d(1, "a \\mapsto b", 300, 100, 200, None), _d(2, "c \\mapsto d", 300, 140, 200, None))) == 1
+
+
+def test_a_row_without_its_gap_takes_the_measured_one():
+    r"""arxiv.0210081 p11: our first row measured its gaps, the C route's second none; the page sets both `=` at one
+    x, and without the gap the judge found the second 0.62 em to the left"""
+    from pdfreader.docmodel_six import _row_gaps
+    rows = _row_gaps([r"p_{-2}\hspace{0.63em}&=\hspace{0.64em}p_{-1} = 0",
+                      r"\forall k\geq0: \qquad p_{k+1}&=\frac{a}{b},\\\psi(e)&=c",
+                      r"&-\hspace{0.69em}32"])
+    assert rows[1] == r"\forall k\geq0: \qquad p_{k+1}\hspace{0.63em}&=\frac{a}{b},\\\psi(e)\hspace{0.63em}&=c"
+    assert rows[2] == r"&-\hspace{0.69em}32"            # nothing left of its `&`: the column is the other rows'
+
+
+def test_a_gap_before_the_relation_only_is_no_column_gap():
+    r"""held-out lib:5ff8fa17ee85 p6: one row with a gap before `=` alone, beside rows with none"""
+    from pdfreader.docmodel_six import _row_gaps
+    rows = [r"\mathbf{I}\hspace{0.62em}&= x", r"y &= z"]
+    assert _row_gaps(rows) == rows

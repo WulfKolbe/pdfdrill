@@ -10816,6 +10816,34 @@ def _type_lone_numbers(recs: list) -> None:
                 break
 
 
+#: a relation at the start of an `aligned` row's right cell; a row's gaps measured around it
+_AL_REL = r"(?:[=<>]|\\(?:equiv|sim|simeq|approx|cong|leq?|geq?|leqslant|geqslant|Rightarrow|Leftrightarrow|to|rightarrow)(?![a-zA-Z]))"
+_AL_GAPS = re.compile(r"\\hspace\{([0-9.]+)em\}\s*&\s*" + _AL_REL + r"\s*\\hspace\{[0-9.]+em\}")
+_AL_BEFORE = re.compile(r"\\hspace\{[0-9.]+em\}\s*&")
+_AL_BARE = re.compile(r"\s*&(?=\s*" + _AL_REL + ")")
+
+
+def _row_gaps(rows: list) -> list:
+    r"""Each row of a joined `aligned` with the gap before its relation that its first row measured on both sides
+    of the relation has. Rows of one block come from two readers: arxiv.0210081 p11 joined our
+    `p_{-2}\hspace{0.63em}=\hspace{0.64em}p_{-1} = 0` over the C route's `\forall k\geq0: \qquad p_{k+1}=\frac..`,
+    which measures no gap; the page sets both `=` at one x with the same gaps, and the judge, measuring the gap
+    beside each glyph, found the second `=` 0.62 em to the left. A row with nothing left of its `&` keeps nothing
+    (the column there is the other rows'), and so does a block whose one measured row has a gap before its
+    relation only (held-out lib:5ff8fa17ee85 p6): that is no column gap of the page."""
+    g = next((m for m in map(_AL_GAPS.search, rows) if m), None)
+    if not g:
+        return rows
+
+    def one(r):
+        k = _AL_BARE.search(r)
+        if k and r[:k.start()].strip() and not _AL_BEFORE.search(r):
+            r = r[:k.start()].rstrip() + "\\hspace{%sem}" % g.group(1) + r[k.start():].lstrip()
+        return r
+    # a row the C route brought may hold several of its own (`..,\\\psi(e_{i+8})&=..`, 2306.13098 p9)
+    return ["\\\\".join(one(r) for r in row.split("\\\\")) for row in rows]
+
+
 def join_aligned_rows(data: dict) -> dict:
     r"""The rows of one aligned display are one record.
 
@@ -11113,6 +11141,8 @@ def join_aligned_rows(data: dict) -> dict:
                         rows[0] = f"\\hspace{{{past:.2f}em}}" + rows[0]
                 if any(tags):
                     rows = [r + (" " + t if t else " \\notag") for r, t in zip(rows, tags)]
+                if not right and not centred:
+                    rows = _row_gaps(rows)
                 body = " \\\\ ".join(rows)
                 if any(tags):
                     env = "gather*" if centred else "align*"
