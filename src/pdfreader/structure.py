@@ -1907,7 +1907,7 @@ def _word_tex(name: str, g: GlyphNode) -> str:
     `smd`, CMTT10) and `\texttt` in another (arxiv.2302.07348 p13's `nneg`,
     NimbusMonL). Computer Modern's SANS is `\mathsf`: held-out
     lib:26f20cb8f3e8 p38's `\mathrm{Fun}(\mathcal{C}, \text{Sets})` is CMSS12
-    on the page and was set in roman. A run in another sans (p1521-yahya p1's
+    on the page and was set in roman. A run in another sans (a conference paper, p1's
     Helvetica author names) keeps `\text`, the document's own face; `\mathsf`
     there set CM Sans and was further from the page (.0310 -> .0360).
     """

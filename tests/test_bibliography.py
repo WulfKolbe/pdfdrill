@@ -90,7 +90,7 @@ def test_format_bibliography_state_lines():
 
 def _doc_numbered_section_heading_refs():
     # the real VLDB/IEEE failure (p1713-suchanek "5. REFERENCES",
-    # p1521-yahya "7. REFERENCES"): an all-caps heading carrying its section
+    # a conference paper's "7. REFERENCES"): an all-caps heading carrying its section
     # number — the old strict ^references$ rejected the "5. " prefix → 0 refs.
     # Entries are numbered ("N. ...") and span two OCR lines each.
     doc = Document(); doc.meta["bibkey"] = "DOC"
