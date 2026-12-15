@@ -198,7 +198,7 @@ def test_equation_number_is_split_in_the_export_not_the_model():
         dm.to_lines_json)
     # and it re-identifies the glyphs rather than re-measuring them
     assert "equation_number(ln" in src
-    assert "column_of(p, ln)" in src
+    assert "number_column(p, ln)" in src
 
 
 def test_a_line_that_is_only_a_number_is_not_split():

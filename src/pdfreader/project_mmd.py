@@ -455,6 +455,7 @@ _EQ_TAG = re.compile(r"^\(\s*(?:[A-Z]\.?|[IVXL]+\.)?[0-9]+(?:\.[0-9]+)*\s*[a-zA-
 #: Every non-space character `_EQ_TAG` can match; its `\s` is exactly
 #: `str.isspace()` (checked over all of Unicode). A glyph text holding any
 #: other character can never be part of an equation tag.
+_EQ_TAGS = re.compile(r"^(?:\(\s*(?:[A-Z]\.?|[IVXL]+\.)?[0-9]+(?:\.[0-9]+)*\s*[a-zA-Z]?\s*\)\s*)+$")
 _TAG_CHARS = frozenset("()0123456789.abcdefghijklmnopqrstuvwxyz"
                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
@@ -529,7 +530,9 @@ def equation_number(line, right: float, left: float | None = None) -> list:
             if (_EQ_TAG.match("".join(g.text for g in head).strip())
                     and (gap >= 3.0 * size
                          or (gap >= 0.4 * size and rgap >= 0.4 * size
-                             and abs(gap - rgap) <= 0.3 * max(gap, rgap))
+                             and abs(gap - rgap) <= 0.3 * max(gap, rgap)
+                             # 2502.19297 p5: `(3) Does .. of objects?` fills its line by chance
+                             and 3 * sum(g.is_math for g in gs[i + 1:]) >= len(gs) - i - 1)
                          or (gap >= 0.4 * size and _dotted_before_maths(
                              head, gs[i + 1:])))):
                 return head
@@ -552,6 +555,10 @@ def equation_number(line, right: float, left: float | None = None) -> list:
             continue
         if run[-1].rect[2] < right - 2.0 * size:
             return []                        # not at the margin
+        # A ROW OF NUMBERS AND NOTHING ELSE names relations, it is no display: sigma26-082 p23 sets `(6.2)`, `(6.5)`
+        # over the `=` signs of a drawn proof, each the relation used in that step.
+        if _EQ_TAGS.match("".join(g.text for g in gs[:i]).strip()):
+            return []
         gap = run[0].rect[0] - gs[i - 1].rect[2]
         # 739 — a number set FLUSH to the margin needs less of a gap.
         #
@@ -828,6 +835,63 @@ def column_of(page: PageNode, ln: LineNode) -> tuple:
     best = min(cols, key=lambda c: 0.0 if c[0] <= cx <= c[1]
                else min(abs(cx - c[0]), abs(cx - c[1])))
     return best
+
+
+def number_column(page: PageNode, ln: LineNode) -> tuple:
+    """The (left, right) bounds an equation's number is held against: the column the line sits in.
+
+    `columns` measures the page by itself, and loses the left column of 2508.06988 p3: its numbers, 65-79 pt after their
+    displays and flush with the column's text, ended 263 pt before the only margin it knew. The layout has found the
+    gutter long before (`page.column_edge`), so where that is known it decides. Only for the number: `is_display` was
+    measured worse with a column's own margin (see `columns`).
+    """
+    left_, right_ = _column_by_gutter(page, ln) or column_of(page, ln)
+    # A LIST OR A QUOTATION HAS A MARGIN OF ITS OWN: 1205.5935 p71 sets five numbers 25 pt before the page's, all five
+    # ending at one place. Three numbers that stand alone at the end of their rows and end together are a margin.
+    if ln.rect[2] < right_ - 1 and sum(abs(e - ln.rect[2]) <= 0.5 for e in _number_ends(page)) >= 3:
+        right_ = ln.rect[2]
+    return left_, right_
+
+
+def _number_ends(page: PageNode) -> list:
+    """Where the rows of the page end that end in a number in brackets, three ems or more after the rest."""
+    out = []
+    for r in page.lines:
+        gs = sorted((g for g in r.glyphs if g.text.strip()), key=lambda g: g.rect[0])
+        if r.rotated or len(gs) < 4 or gs[-1].text != ")":
+            continue
+        i = next((k for k in range(len(gs) - 2, 0, -1) if gs[k].text == "("), 0)
+        if (i and _EQ_TAG.match("".join(g.text for g in gs[i:]))
+                and gs[i].rect[0] - gs[i - 1].rect[2] >= 3.0 * gs[i].size):
+            out.append(gs[-1].rect[2])
+    return out
+
+
+def _column_by_gutter(page: PageNode, ln: LineNode) -> "tuple | None":
+    """The bounds of the line's column from the gutter the layout found, or None where it found none."""
+    edge = getattr(page, "column_edge", None)
+    if edge is None:
+        return None
+    rows = [r for r in page.lines if r.glyphs and not r.rotated]
+    left = [r for r in rows if r.rect[2] <= edge + 1]
+    right = [r for r in rows if r.rect[0] >= edge - 1]
+    if len(left) < 5 or len(right) < 5:
+        return None
+
+    def bounds(side: list) -> tuple:
+        starts = collections.Counter(round(r.rect[0]) for r in side)
+        ends = collections.Counter(round(r.rect[2]) for r in side)
+        end, n = ends.most_common(1)[0]
+        hi = max(r.rect[2] for r in side)
+        # justified text ends at the margin; one formula that runs over it is not the margin
+        if n >= 3:
+            hi = max(r.rect[2] for r in side if round(r.rect[2]) == end)
+        return float(starts.most_common(1)[0][0]), hi
+    if ln.rect[2] <= edge + 1:
+        return bounds(left)
+    if ln.rect[0] >= edge - 1:
+        return bounds(right)
+    return bounds(left)[0], bounds(right)[1]
 
 
 def _display_size_fraction(ln: LineNode, size: float) -> bool:
@@ -1472,7 +1536,7 @@ def absorb_equation_numbers(page: PageNode) -> int:
         body = [g for g in tagln.glyphs if g.text.strip()]
         if not body:
             continue
-        tag = equation_number(tagln, *column_of(page, tagln)[::-1])
+        tag = equation_number(tagln, *number_column(page, tagln)[::-1])
         if len(tag) != len(body):
             continue                       # not a number on its own
         mid = 0.5 * (tagln.rect[1] + tagln.rect[3])
@@ -1587,7 +1651,7 @@ def to_markdown(pages: list[PageNode], doc_id: str = "pdfdrill",
             live = []
             for ln in group:
                 body = [g for g in ln.glyphs if g.text.strip()]
-                tag = equation_number(ln, *column_of(_pg, ln)[::-1])
+                tag = equation_number(ln, *number_column(_pg, ln)[::-1])
                 if body and len(tag) == len(body):
                     continue                  # the whole line is the number
                 live.append(ln)
@@ -1730,7 +1794,7 @@ def to_markdown(pages: list[PageNode], doc_id: str = "pdfdrill",
                 # turned its (1) and (2) into a single two-row block, and
                 # again its (5) and (6). A multi-row display carries ONE
                 # number for the whole thing, so a number ends the run.
-                if any(equation_number(ln, *column_of(p, ln)[::-1])
+                if any(equation_number(ln, *number_column(p, ln)[::-1])
                        for ln in group):
                     open_run = False
                 continue
@@ -1918,7 +1982,7 @@ def to_markdown(pages: list[PageNode], doc_id: str = "pdfdrill",
                 # into `X^{-1} X a1...`.
                 pieces = []
                 tagged = {id(g) for ln in group
-                          for g in equation_number(ln, *column_of(p, ln)[::-1])}
+                          for g in equation_number(ln, *number_column(p, ln)[::-1])}
                 for ln in group:
                     # 738 — A ROW WHOSE SPANS OVERLAP IN x CANNOT BE EMITTED
                     # SPAN BY SPAN, in any order.
@@ -2005,7 +2069,7 @@ def to_markdown(pages: list[PageNode], doc_id: str = "pdfdrill",
                 # actually ends with.
                 _tag = ""
                 for ln in group:
-                    tag = "".join(g.text for g in equation_number(ln, *column_of(p, ln)[::-1])).strip()
+                    tag = "".join(g.text for g in equation_number(ln, *number_column(p, ln)[::-1])).strip()
                     if tag and inner.rstrip().endswith(tag):
                         inner = inner.rstrip()[:-len(tag)].rstrip()
                     _tag = _tag or tag
@@ -2452,7 +2516,7 @@ def to_latex(pages: list[PageNode], doc_id: str = "pdfdrill",
             # The MARKDOWN does the opposite and shows it, because markdown
             # has no numbering of its own -- see `_tag_of` at the emitter.
             _tagged = {id(g) for g in
-                       equation_number(ln, *column_of(p, ln)[::-1])}
+                       equation_number(ln, *number_column(p, ln)[::-1])}
             for sp in ln.spans:
                 if sp.glyphs and all(id(g) in _tagged for g in sp.glyphs
                                      if g.text.strip()):

@@ -11361,7 +11361,7 @@ def _split_equation_numbers(out: dict, pages: list["PageNode"], k: float) -> Non
             if rec is None or ln.rotated or not ln.glyphs:
                 continue
             try:
-                tag = _mmd.equation_number(ln, *_mmd.column_of(p, ln)[::-1])
+                tag = _mmd.equation_number(ln, *_mmd.number_column(p, ln)[::-1])
             except Exception:                                # noqa: BLE001
                 continue
             if not tag:
