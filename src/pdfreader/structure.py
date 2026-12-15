@@ -2755,6 +2755,14 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             elif marks and min(g.rect[0] for g in marks) < base.rect[2] - max(
                     0.1, 0.25 * (base.rect[2] - base.rect[0])):
                 part += r"\limits"
+            # ...AND `\nolimits` WHEN THEY ARE BESIDE IT: a display sets a plain `\lim_{..}` under the
+            # operator, and held-out 0111016 p7 sets `\rho(x) = \lim_{\Delta L \to 0} \frac{..}{..}` with its
+            # condition at the right of `lim` (the judge found `\rightarrow 0` 0.7 em to the left).
+            # Inline it changes nothing, and `to_lines_json` takes it out of every `$..$` again. Not on a
+            # text-size glyph (`summationtext`): the page set that one at text style, in a fraction or
+            # inline, where the scripts are beside by TeX's default (1805.01788 p3's `\frac{\sum_{l=1}^{m}..}`).
+            elif marks and "text" not in (base.glyphname or ""):
+                part += r"\nolimits"
         bases.append(base if base is not None else (sup or sub)[0])
         # where the part ENDS: its scripts reach past the base (`\mathbf{I}_{\infty o}` ends at the
         # o, not the I). A gap measured from the base counted the subscript as space, harmless

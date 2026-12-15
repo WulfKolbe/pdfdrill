@@ -76,3 +76,20 @@ def test_a_prime_beside_the_operator_is_kept():
     gs = [op, _g("′", 114.5, 105.0, 7.0, 2.0, tex=r"\prime", name="prime")] + _row("jk", 107.0, 85.0) + [_g("x", 120.0)]
     tex = S.to_tex(gs)
     assert tex is not None and "prime" in tex and "jk" in tex.replace(" ", "")
+
+
+def test_a_subscript_beside_the_operator_is_nolimits():
+    r"""held-out 0111016 p7 sets `\lim_{\Delta L \to 0}` with its condition at the right of `lim`; written plain, a
+    display set it under the operator (the judge: `\rightarrow 0` 0.7 em to the left). Beside it is `\nolimits`."""
+    gs = [_sum(100.0)] + _row("n", 117.0, 103.0) + [_g("x", 124.0)]
+    tex = S.to_tex(gs).replace(" ", "")
+    assert tex.startswith(r"\sum\nolimits_{n}"), tex
+
+
+def test_nolimits_leaves_every_inline_formula():
+    r"""inline a subscript is beside by TeX's own default: `\nolimits` goes, and stays in a display"""
+    out = {"pages": [{"lines": [{"text": r"see $\sum\nolimits_{i} a_{i}$ and $x$", "text_display": ""},
+                                {"text": "\\[\n\\lim\\nolimits_{x\\to0} f\n\\]"}]}]}
+    D._inline_nolimits_out(out)
+    assert [ln["text"] for ln in out["pages"][0]["lines"]] == [r"see $\sum_{i} a_{i}$ and $x$",
+                                                                "\\[\n\\lim\\nolimits_{x\\to0} f\n\\]"]

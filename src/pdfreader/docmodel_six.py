@@ -10587,7 +10587,28 @@ def to_lines_json(pages: list[PageNode],
     _mark_row_relations(out, pages, k)
     _split_qed_symbols(out, pages, k)
     _mark_generated_text(out)
+    _inline_nolimits_out(out)
     return out
+
+
+#: `\nolimits` before an operator's scripts, and one inline formula of a line
+_NOLIMITS = re.compile(r"\\nolimits\s*(?=[_^])")
+_INLINE = re.compile(r"(?<![\\$])\$(?!\$)((?:[^$\\]|\\.)+)\$")
+
+
+def _inline_nolimits_out(out: dict) -> None:
+    r"""`\nolimits` (`structure.to_tex`: scripts BESIDE a `\lim` or `\sum`) only where a display sets the formula:
+    inline it is TeX's own default, and the reading the author's source is compared with keeps `\sum_{i}`."""
+    for p in out["pages"]:
+        for ln in p["lines"]:
+            t = ln.get("text") or ""
+            if "\\nolimits" not in t:
+                continue
+            u = _INLINE.sub(lambda m: "$" + _NOLIMITS.sub("", m.group(1)) + "$", t)
+            if u != t:
+                ln["text"] = u
+                if "text_display" in ln:
+                    ln["text_display"] = u
 
 
 #: The glyph a proof ends with, by GLYPH NAME rather than by rendered
