@@ -2775,6 +2775,7 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             return None
         out.append(part)
 
+    _three_dots(out, bases, reach, start, wide, classes, fracs)
     # Join by the MEASURED gap, not with a blank. A LaTeX space emits no
     # glyph -- every one is a pure advance of the current point -- and the
     # advances are quantised in em, so the command is recoverable. Joining
@@ -2833,6 +2834,31 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
             pieces.append(gap)
         pieces.append(part)
     return "".join(pieces)
+
+
+def _three_dots(out: list, bases: list, reach: list, *rest: list) -> None:
+    r"""Three dots a thin space apart are one sign, `\cdots` or `\ldots`; the lists of the row's parts are changed in place.
+
+    TeX sets them as one Inner atom of three points. Written as `\cdot\,\cdot\,\cdot` each is a binary operator with
+    an operator's space around it, wider than the print: 1205.5935 p59's `a^{i_1} \wedge \cdots \wedge a^{i_r}`.
+    Not four or more: leaders, or a sentence's end.
+    """
+    start, _, classes, _ = rest
+    i = 0
+    while i < len(out):
+        j = i
+        while j < len(out) and out[j] == out[i] and out[i] in (r"\cdot", "."):
+            j += 1
+        if j - i == 3:
+            gaps = [(bases[k + 1].rect[0] - bases[k].rect[2]) / max(bases[k].size, 1.0) for k in (i, i + 1)]
+            if all(0.1 <= g <= 0.24 for g in gaps) and abs(gaps[0] - gaps[1]) <= 0.04:
+                out[i] = r"\cdots" if out[i] == r"\cdot" else r"\ldots"
+                classes[i], reach[i] = "Inner", reach[i + 2]
+                bases[i] = replace(bases[i], rect=bases[i].rect[:2] + bases[i + 2].rect[2:])
+                for part in (out, bases, reach, *rest):
+                    del part[i + 1:i + 3]
+                j = i + 1
+        i = max(j, i + 1)
 
 
 _COMMAND_TAIL = re.compile(r"\\[a-zA-Z]+$")
