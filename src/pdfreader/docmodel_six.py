@@ -2407,6 +2407,70 @@ class PageNode:
 
 
 # ------------------------------------------------------------------ U2 / U3
+def _is_its_own_host(row: list, bar, span: float, others: list = ()) -> bool:
+    """Does the line that holds this fraction go on beside its bar, in full size at the height of a line whose axis the
+    bar is: past both ends, or at one end within an em? Not at one end while another row (`others`) still has a part of
+    the fraction, close over or under the bar: 1903.04829 p13's `\\frac{\\sum_{k=0}^{n-1} m(k,n)}{..}` had only its
+    limits in this one."""
+    mid = 0.5 * (bar.rect[1] + bar.rect[3])
+    gs = [g for g in row if g.text.strip() and g.size >= 0.9 * span and 0 < mid - g.baseline <= 0.8 * span]
+    left, right = [bar.rect[0] - g.rect[2] for g in gs], [g.rect[0] - bar.rect[2] for g in gs]
+    if any(d > 1 for d in left) and any(d > 1 for d in right):
+        return True
+    return (any(0 <= d <= span for d in left + right)
+            and not any(g.text.strip() and g.size >= 0.9 * span and bar.rect[0] <= 0.5 * (g.rect[0] + g.rect[2]) <= bar.rect[2]
+                        and -1.2 * span < g.baseline - mid < 0.8 * span for g in others))
+
+
+def _is_an_underline(rule, above: list, below: list) -> str:
+    """Is the rule drawn under a word of running text, "words": the letters on it go on beside it on their own baseline in
+    their own size (1705.02522 p3's `feeling very sad and`)? Under a sign, "sign": it ends inside a word of the row below
+    at both ends (2507.05835 p22's underlined index `t`, over `self-similar`)? Or over one, "overline"? The parts of a
+    fraction stand alone over and under its bar: ""."""
+    x0, x1, y = rule.rect[0], rule.rect[2], rule.rect[1]
+
+    def prose(g) -> bool:
+        return g.text.isalpha() and not g.is_math
+
+    def meets(a, b, gap: float) -> bool:
+        return abs(a.baseline - b.baseline) < 0.1 and abs(a.size - b.size) < 0.1 and b.rect[0] - a.rect[2] < gap * a.size
+
+    def inside_a_word(x: float) -> bool:
+        gs = sorted((g for g in below if g.text.strip()), key=lambda g: g.rect[0])
+        return any(a.rect[0] < x - 0.5 and b.rect[2] > x + 0.5 and prose(a) and prose(b) and meets(a, b, 0.12)
+                   and y - a.baseline < 1.5 * a.size
+                   for a, b in zip(gs, gs[1:]))
+    # One part of a fraction may be grouped with the row on the other side of its bar: 2103.01507 p172's denominator in
+    # `\frac{\bar{X} | Z}{N}`, 2605.12061 p24's numerator in `\frac{B_l^{gate}}{A_l^{gate}}`
+    if any(g.text.strip() and x0 - 0.5 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 0.5 and lo * g.size < side * (g.baseline - y) < 1.3 * g.size
+           for row, side, lo in ((above, -1, 0.5), (below, 1, 0.1)) for g in row):
+        return ""
+    gs = sorted((g for g in above if g.text.strip()), key=lambda g: g.rect[0])
+    on = [k for k, g in enumerate(gs) if g.rect[0] < x1 - 0.1 and g.rect[2] > x0 + 0.1]
+    if (sum(prose(gs[k]) for k in on) >= 2 and gs[on[0]].baseline - y <= 0.45 * gs[on[0]].size
+            and all((prose(gs[k]) or gs[k].text in ".,;:!?") and meets(gs[on[0]], gs[k], 999) for k in on)
+            and (on[0] > 0 and prose(gs[on[0] - 1]) and meets(gs[on[0] - 1], gs[on[0]], 0.6)
+                 or on[-1] + 1 < len(gs) and prose(gs[on[-1] + 1]) and meets(gs[on[-1]], gs[on[-1] + 1], 0.6))):
+        return "words"
+    if inside_a_word(x0) and inside_a_word(x1):
+        return "sign"
+    # An index underlined in a line of text (2103.01507 p228's `M_{R_\\alpha}`): it hangs on its letter, and the sign
+    # under the rule is a full size larger. The two parts of a fraction are set in one size.
+    up, dn = ([g for g in row if g.text.strip() and x0 - 0.5 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 0.5] for row in (above, below))
+    if (up and dn and max(g.size for g in up) < 0.8 * max(g.size for g in dn)
+            and any(g.size > 1.25 * up[0].size and -1 <= min(u.rect[0] for u in up) - g.rect[2] <= 0.5 * g.size for g in gs)
+            and sum(prose(g) for g in below) > 5):
+        return "sign"
+    # And an overline: no denominator comes so near to its bar, 0.83 of its size at the least
+    # (2306.13098 p3's `\\overline{q}`, in a line of words). Measured from the line itself, not from a script on it:
+    # 1706.10192 p4's `\frac{\exp(rel(q, d^{+}))}{\exp(rel(q, d^{+})) + ..}`, whose names are set in text letters.
+    # And by its letters: a sum, a root or a tall bracket hangs from its top edge (1805.01788 p3, 2104.03466 p5).
+    full = [g for g in dn if g.size > 0.9 * max(h.size for h in dn) and g.text.isalpha()]
+    if full and y - max(g.baseline for g in full) < 0.72 * full[0].size and sum(prose(g) for g in below) > 5:
+        return "overline"
+    return ""
+
+
 def _is_footnote_rule(r, above, below) -> bool:
     """TeX's `\\footnoterule`, not a bar: flush (2 pt) with the left edge of
     the row above, shorter than 0.7 of that row, and that row RUNS ON past
@@ -2439,6 +2503,11 @@ def _is_grid_rule(r, rules) -> bool:
     line builder."""
     x0, y0, x1, y1 = r.rect
     if (y1 - y0) > 3 * max(x1 - x0, 0.1):
+        return True
+    # A row of cells each with its own rule: one ends where the next begins (s42256-022-00556-7 p2). Two fraction bars
+    # never meet.
+    if x1 - x0 > 20 and any(q is not r and q.rect[2] - q.rect[0] > 20 and abs(q.rect[1] - y0) < 0.5
+                            and min(abs(q.rect[0] - x1), abs(q.rect[2] - x0)) < 0.5 for q in rules):
         return True
     verts = [v.rect for v in rules
              if (v.rect[3] - v.rect[1]) > 3 * max(v.rect[2] - v.rect[0], 0.1)
@@ -2865,7 +2934,7 @@ def _covers_as_overline(rule: "RuleNode", mid: float,
 def _word_glyphs(grp: list, span_pt: float) -> set:
     """ids of the glyphs of a row's words: runs of three or more text letters
     set tight together (gap < 0.15 of their size) at 0.8 of the body size or
-    more, grown by what sits tight against them on their baseline at their
+    more, or four such words at any size, grown by what sits tight against them on their baseline at their
     size (`ts):` after `offse`)."""
     gl = sorted(grp, key=lambda g: g.rect[0])
 
@@ -2876,18 +2945,24 @@ def _word_glyphs(grp: list, span_pt: float) -> set:
 
     def letter(g):
         t = (g.text or "").strip()
-        return (len(t) == 1 and t.isalpha() and (g.family or "").startswith("text")
-                and g.size >= 0.8 * span_pt)
+        return len(t) == 1 and t.isalpha() and (g.family or "").startswith("text")
 
     out: set = set()
+    runs: list = []
     run: list = []
     for g in gl + [None]:
         if g is not None and letter(g) and (not run or tight(run[-1], g)):
             run.append(g)
             continue
         if len(run) >= 3:
-            out.update(id(x) for x in run)
+            runs.append(run)
         run = [g] if g is not None and letter(g) else []
+    # A SENTENCE IN SMALL TYPE is a line of its own at any size: lib:7966efca2130
+    # p2's footer, 7.9 pt on a 10 pt page, lost its first word to the page number
+    # printed before it, `2^{\text{Änderu}}`.
+    for run in runs:
+        if run[0].size >= 0.8 * span_pt or len(runs) >= 4:
+            out.update(id(x) for x in run)
     grown = True
     while grown:
         grown = False
@@ -6232,9 +6307,13 @@ def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -
         # (T-0154, seen on the board's own `glyphlines` route). `supp` was
         # refused and `ppsup` was not, by the identical argument.
         prv = ordered[i - 1] if i else None
+        # ...AND A TEXT HYPHEN IN FRONT, as the one behind it below: a conference paper
+        # address `mpi-inf.mpg.de` was read `mpi-\inf`, and the row of
+        # affiliations centred over it became the operator's limit.
         if (prv is not None
                 and prv.family in ("text", "text-cm")
-                and len(prv.text) == 1 and prv.text.isalpha()
+                and (len(prv.text) == 1 and prv.text.isalpha()
+                     or prv.text in ("-", "\u2010") or prv.glyphname == "hyphen")
                 and abs(prv.size - ordered[i].size) <= 0.1
                 and abs(prv.baseline - ordered[i].baseline) <= 0.1
                 and ordered[i].rect[0] - prv.rect[2]
@@ -6445,9 +6524,10 @@ def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
     """
     size, base = run[0].size, run[0].baseline
     x0, x1 = run[0].rect[0], run[-1].rect[2]
+    # The whole row, however far it runs: cut off at some distance from the name, a piece of a text line is centred by
+    # chance (lib:a9db7ec66ffd p2's author line over the affiliations, 2310.08579 p4's `Preprint, Under Review`).
     row = sorted((g for g in glyphs if g.text.strip()
-                  and 0.25 * size <= base - g.baseline <= 1.1 * size
-                  and x0 - 4 * size <= g.rect[0] and g.rect[2] <= x1 + 4 * size),
+                  and 0.25 * size <= base - g.baseline <= 1.1 * size),
                  key=lambda g: g.rect[0])
     groups: list[list] = []
     end = None
@@ -6460,6 +6540,9 @@ def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
     under = [gr for gr in groups
              if min(g.rect[0] for g in gr) < x1 and max(g.rect[2] for g in gr) > x0]
     if len(under) != 1 or any(g.size > 0.8 * size for g in under[0]):
+        return False
+    # a title block centres lines of text under each other
+    if len(under[0]) > 12 and not any(g.is_math for g in under[0]):
         return False
     lo = min(g.rect[0] for g in under[0])
     hi = max(g.rect[2] for g in under[0])
@@ -7481,6 +7564,15 @@ def _between_table_rows(bar, up: list, dn: list, rules: list, others: list) -> b
     p28's three halves are as far apart as cells.
     """
     y = 0.5 * (bar.rect[1] + bar.rect[3])
+    # Two rules with the same two ends and one row between them rule a table whose cells are centred (2001.08893 p6's
+    # confusion matrix). A fraction inside a fraction has the shorter bar, by TeX's `\nulldelimiterspace` at each end.
+    em = max((g.size for g in up + dn), default=10.0)
+    # The partition lines of a block matrix (1511.08771 p102) lie between two tall parentheses and stay with them.
+    tall = [g.rect for g in up + dn + others if any("\u239b" <= c <= "\u23b3" or "\uf8e6" <= c <= "\uf8fe" for c in (g.text or ""))]
+    in_a_matrix = (any(-0.5 <= bar.rect[0] - t[2] <= 2 * em for t in tall) and any(-0.5 <= t[0] - bar.rect[2] <= 2 * em for t in tall))
+    if not in_a_matrix and any(q is not bar and abs(q.rect[0] - bar.rect[0]) <= 0.5 and abs(q.rect[2] - bar.rect[2]) <= 0.5
+           and 0.8 * em < abs(q.rect[1] - bar.rect[1]) < 1.6 * em for q in rules) and bar.rect[2] - bar.rect[0] > 5 * em:
+        return True
     if any(0.02 * g.size < y - g.baseline < 0.5 * g.size for g in up + dn + others if (g.text or "").strip()):
         return False
     bars = [q.rect for q in rules if q.role == "fraction" and abs(q.rect[1] - bar.rect[1]) < 2.0]
@@ -8511,6 +8603,14 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             #: page's 188 glyph findings).
             if _is_footnote_rule(r, groups[up], groups[dn]):
                 continue
+            if kind := _is_an_underline(r, groups[up], groups[dn]):
+                if kind == "words":
+                    # or a later step takes the word off its line as a numerator: 1705.02522 p3's `If` went to the line
+                    # above
+                    r.role = "separator"
+                elif kind == "overline":
+                    r.role = kind
+                continue
             if _between_table_rows(r, groups[up], _row_under_its_scripts(groups, dn), rules, _beside_a_bar(r, groups, span_pt)):
                 r.role = "separator"
                 continue
@@ -8554,10 +8654,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             # The test is on FULL-SIZE glyphs just BELOW the bar (it sits on
             # the axis, above its line's baseline): a numerator row's scripts
             # reach past the bar too and are not a host (lib:1a36bfe66b9c p154).
-            _row = [g for g in groups[up] if g.size >= 0.9 * span_pt
-                    and 0 < mid - g.baseline <= 0.8 * span_pt]
-            if (any(g.rect[2] < r.rect[0] - 1 for g in _row)
-                    and any(g.rect[0] > r.rect[2] + 1 for g in _row)):
+            # And at the start or the end of a line there is one side only:
+            # 2507.05835 p22's `\frac{2\log L}{..} + N - 1. Hence`, first on
+            # its line, took the prose line above it.
+            if _is_its_own_host(groups[up], r, span_pt, [g for k, grp in enumerate(groups) if k != up for g in grp]):
                 continue
             for i, grp in enumerate(groups):
                 if not grp or i == up:
