@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "46212fac82d06222a97eacd1e8b2c37b1dc1465634e4560bdbc022809fd057f5",
+"texmap_sha256": "27493f6ce8724e5e93705ce0294ff1392949ead958065021c681228aa9b72f4f",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -8253,6 +8253,13 @@ null
 [
 "urwchanceryl",
 "zapfchancery"
+]
+],
+[
+"Harman-?Script",
+"script",
+[
+"harman-script"
 ]
 ],
 [
@@ -19222,7 +19229,7 @@ null
 "hardingtext-semibold": "text",
 "hardingtext-semibold2 cid": "text",
 "hardingtext-semibolditalic": "text",
-"harman-script": "text",
+"harman-script": "script",
 "harmonyos_sans_sc_medium cid": "text",
 "hbcpmvtscpgrtfqyyqddlkpwhphjrqmsbm": "ams-symbol",
 "hbfmrlmsbm": "ams-symbol",

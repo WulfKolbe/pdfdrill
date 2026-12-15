@@ -99,6 +99,9 @@ FAMILY_RULES = [
     # `\chi(\mathcal{H})` read a plain text `H` (MathPix: \mathcal{H}, 106
     # times on the page)
     (re.compile(r"ZapfChancery|URWChanceryL", re.I), "script"),
+    # ...and Harman Script, a book's script capitals: held-out lib:45f88c7592a6 p159's `\mathscr{D}`, `\mathscr{O}`
+    # read a plain `D` (MathPix: \mathscr; inkdrill-33, 2026-12-15)
+    (re.compile(r"Harman-?Script", re.I), "script"),
     # LATIN MODERN: Computer Modern's successor, and what every
     # lualatex/xelatex document ships. Its maths fonts were falling through
     # to "text", so none of their glyph names were projected -- measured, 81
@@ -1876,7 +1879,7 @@ def _project_name(family: str, glyphname: str | None,
             # 1001850 p219's EUSM `X` were written `\mathcal`, a right letter
             # in a wrong face (glyphtpg-e9's count). Zapf Chancery stays
             # mathptmx's `\mathcal`.
-            if family == "script" and re.search(r"rsfs|eus[mb]|stixmathscript", (fontname or "").lower()):
+            if family == "script" and re.search(r"rsfs|eus[mb]|stixmathscript|harman-?script", (fontname or "").lower()):
                 wrap, pkg = r"\mathscr", "mathrsfs"
             return TexToken(rf"{wrap}{{{glyphname}}}", "atom", pkg, "corpus")
         if glyphname in _MATH_SYMBOL:

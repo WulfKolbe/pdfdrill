@@ -47,3 +47,12 @@ def test_a_point_after_the_word_is_not_pmod():
     """1511.08771 p110 prints `(mod. 4)`"""
     ln = _row(".4")
     assert dm._with_pmod(ln) is ln
+
+
+def test_a_made_glyph_is_found_in_its_cell():
+    """a table cell cuts its line's spans by glyph identity; the made `(mod 8)` stands for six glyphs of the line"""
+    row = _row("8")
+    made = [g for g in dm._with_pmod(row).glyphs if getattr(g, "_from", ())]
+    assert len(made) == 1
+    cell = {id(g) for g in row.glyphs}
+    assert dm._in_cell(made[0], cell) and not dm._in_cell(made[0], {id(row.glyphs[0])})

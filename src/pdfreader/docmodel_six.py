@@ -817,6 +817,18 @@ def _whole_fractions(spans: list[Span], rules) -> list[Span]:
     return spans
 
 
+def _standing_for(new, sources):
+    """`new`, a glyph a line's pre-pass made in place of `sources`, remembering them: a table cell cuts its line's
+    spans to its own glyphs by identity (`_in_cell`), and a made glyph is none of them (lib:cf848287cc59 p282)."""
+    new._from = tuple(i for x in sources for i in (getattr(x, "_from", ()) or (id(x),)))
+    return new
+
+
+def _in_cell(g, mine) -> bool:
+    """`g` is one of the cell's glyphs `mine` (ids), or a glyph made in place of some of them"""
+    return id(g) in mine or any(i in mine for i in getattr(g, "_from", ()))
+
+
 def _with_pmod(line: "LineNode") -> "LineNode":
     r"""`(mod 8)` after a relation is one maths glyph, `(\operatorname{mod}\mkern6mu 8)`.
 
@@ -846,9 +858,10 @@ def _with_pmod(line: "LineNode") -> "LineNode":
                     and not any((a.text or "").strip() in ".,;:" for a in arg)):
                 body = "".join((a.tex.latex if a.tex.latex is not None else a.text) for a in arg)
                 part = gs[i:close + 1]
-                out.append(replace(g, rect=_rect_of(part), text="".join(x.text for x in part),
-                                   family="math-symbol", glyphname=None,
-                                   tex=texmap.TexToken(r"(\operatorname{mod}\mkern6mu %s)" % body, "atom", None, "corpus")))
+                out.append(_standing_for(replace(g, rect=_rect_of(part), text="".join(x.text for x in part),
+                                                 family="math-symbol", glyphname=None,
+                                                 tex=texmap.TexToken(r"(\operatorname{mod}\mkern6mu %s)" % body,
+                                                                     "atom", None, "corpus")), part))
                 i, hit = close + 1, True
                 continue
         out.append(g)
@@ -856,8 +869,29 @@ def _with_pmod(line: "LineNode") -> "LineNode":
     return replace(line, glyphs=out) if hit else line
 
 
+def _script_face_on_its_baseline(line: "LineNode") -> "LineNode":
+    r"""A capital of a SCRIPT FACE on the line's own baseline is no script, however small its type.
+
+    held-out lib:45f88c7592a6 p159 sets its `\mathscr{O}`, `\mathscr{D}` in Harman-Script at 7.97 pt beside a
+    9.96 pt body, on the body's baseline. Read as maths at its own size it was a superscript of nothing,
+    `{}^{\mathscr{O}}`. On the body's baseline it takes the body's size; a raised or lowered one keeps its own.
+    """
+    gs = line.glyphs
+    if not any(g.family == "script" for g in gs):
+        return line
+    body = _dominant_size(gs)
+    base = sorted(g.baseline for g in gs if abs(g.size - body) <= 0.05 * body)
+    if not base:
+        return line
+    base = base[len(base) // 2]
+    out = [_standing_for(replace(g, size=body), (g,)) if (g.family == "script" and g.size < body
+                                                          and abs(g.baseline - base) <= 0.05 * body) else g for g in gs]
+    return replace(line, glyphs=out)
+
+
 def _spans(line: "LineNode") -> list[Span]:
     """`_spans_of`, each span carrying its line's OCR flag."""
+    line = _script_face_on_its_baseline(line)
     line = _with_pmod(line)
     out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
     if getattr(line, "ocr", False):
@@ -11804,7 +11838,7 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
         for i in order:
             cut = []
             for sp in p.lines[i].spans:
-                sub = [g for g in sp.glyphs if id(g) in mine]
+                sub = [g for g in sp.glyphs if _in_cell(g, mine)]
                 if sub and sp.kind == "math":
                     # its maths is read again on the cell's own glyphs: a
                     # maths span the line drew across two cells built its
@@ -11859,7 +11893,7 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
                  max(g.rect[2] for g in gl), max(g.rect[3] for g in gl))
             cut = []
             for sp in src.spans:
-                sub = [g for g in sp.glyphs if id(g) in keep]
+                sub = [g for g in sp.glyphs if _in_cell(g, keep)]
                 if sub:
                     cut.append(_dc.replace(sp, glyphs=sub, rect=(
                         min(g.rect[0] for g in sub), min(g.rect[1] for g in sub),

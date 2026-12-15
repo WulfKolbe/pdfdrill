@@ -144,3 +144,8 @@ def test_a_bold_number_is_one_mathbf(tex, want):
 def test_every_latexsym_sign_is_read(name, want):
     """latexsym.sty's `\\DeclareMathSymbol`s at lasy's codes; held-out lib:14fad4621f70 p178's `\\Box` read U+FFFD"""
     assert T.project("text", name, 2, "DEODCE+LASY10").latex == want
+
+
+def test_a_harman_script_capital_is_mathscr():
+    """held-out lib:45f88c7592a6 p159 sets `\\mathscr{D}` in Harman-Script (MathPix: \\mathscr{D}); ours read `D`"""
+    assert _p("ABCDEF+Harman-Script", "D").latex == r"\mathscr{D}"
