@@ -2332,9 +2332,15 @@ _SCRIPT_CORRECTION = {
 }
 
 
+_ACCENTED = re.compile(r"\\(?:(?:wide)?(?:hat|tilde)|bar|overline|vec|d?dot|check|breve|acute|grave|mathring)\{"
+                       r"(\\?[A-Za-z]+|\\[a-z]+\{.+\})\}")
+
+
 def italic_correction(latex: "str | None") -> float:
     """the italic correction, in em, TeX adds after this maths-italic letter (cmmi10's), 0 if none"""
     name = (latex or "").strip()
+    while m := _ACCENTED.fullmatch(name):          # the accent's box holds its letter's correction: `\hat{Y} = 1` (1907.01439 p6)
+        name = m.group(1)
     if name.startswith(r"\boldsymbol{") and name.endswith("}"):        # cmmib10's and cmbsy10's are within 0.015
         name = name[len(r"\boldsymbol{"):-1]
     if name.startswith(r"\mathcal{") and len(name) == 11:

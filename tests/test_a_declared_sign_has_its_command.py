@@ -107,3 +107,11 @@ def test_what_is_no_wrong_character():
     for char, name, cid in (("k", "bardbl", 107), ("θ", "theta", 18), ("ü", "u", 117), ("∆", "Delta", 1), ("∥", "bardbl", 107)):
         S, g = _entered(char, name, cid=cid)
         assert S.wrong_character(g) is None, (char, name)
+
+
+def test_the_gap_after_an_accented_letter_is_its_letters_own():
+    r"""1907.01439 p6's `P(\hat{Y} = 1 ..)` was written `\hat{Y}\,= 1`"""
+    assert T.italic_correction(r"\hat{Y}") == T.italic_correction("Y") == 0.222
+    assert T.italic_correction(r"\bar{\tau}") == T.italic_correction(r"\tau")
+    assert T.italic_correction(r"\widehat{\mathcal{T}}") == T.italic_correction(r"\hat{\tilde{\mathcal{T}}}") == 0.254
+    assert T.italic_correction(r"\hat{xy}") == T.italic_correction(r"\mathbf{V}") == 0.0
