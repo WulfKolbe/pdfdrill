@@ -933,10 +933,47 @@ def _brackets_at_their_row_size(line: "LineNode") -> "LineNode":
     return replace(line, glyphs=out)
 
 
+def _word_operators_of(line: "LineNode") -> "LineNode":
+    r"""A word with its limits centred under or over it is ONE maths glyph, `\operatorname*{word}`, before the line
+    is cut into spans (`structure._word_operators`): left a text word, lib:2fc194213cbc p3's `minimize` was a text
+    span and its limit `\Sigma : \partial\Sigma = \Gamma` followed it inline."""
+    if line.type != "formula":
+        return line
+    from pdfreader import structure
+    out = structure._word_operators(line.glyphs)
+    if len(out) == len(line.glyphs):
+        return line
+    body = _dominant_size(line.glyphs)
+    ops = [g for g in out if (g.tex.latex or "").startswith("\\operatorname*{") and g.cid == -1]
+    # NOT IN PROSE: a line of words with a script under one of them (arxiv.1705.02519 p6's `by integrating out`,
+    # 1102.1889 p37's diagram labels) is a sentence; besides the operator the row holds at most one other word
+    # (2fc1's `Area`). And not a word that is itself a script (1205.3463's `H_{cont}`): it is at the body's size.
+    chars, prev = [], None
+    for g in sorted(out, key=lambda g: g.rect[0]):
+        t = (g.text or "").strip()
+        ok = (g not in ops and g.family in ("text", "text-cm") and len(t) == 1 and t.isalpha()
+              and abs(g.size - body) <= 0.1 * body)
+        if not ok or (prev is not None and g.rect[0] - prev.rect[2] > 0.12 * g.size):
+            chars.append(" ")
+        chars.append(t if ok else " ")
+        prev = g
+    words = re.findall(r"[A-Za-z]{3,}", "".join(chars))
+    if len(words) > 1 or any(g.size < 0.95 * body for g in ops):
+        return line
+    # ...and only where the limits are really hung on it: merged without any (1102.1889 p37's diagram label
+    # `a duration`), a word is still a word
+    if not any(getattr(g, "limits", None) for g in structure._limits_on_operators(out, line.rules or [])
+               if g.cid == -1 and (g.tex.latex or "").startswith("\\operatorname*{")):
+        return line
+    out = [replace(g, family="math-symbol") if g in ops else g for g in out]
+    return replace(line, glyphs=out)
+
+
 def _spans(line: "LineNode") -> list[Span]:
     """`_spans_of`, each span carrying its line's OCR flag."""
     line = _script_face_on_its_baseline(line)
     line = _brackets_at_their_row_size(line)
+    line = _word_operators_of(line)
     line = _with_pmod(line)
     out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
     if getattr(line, "ocr", False):

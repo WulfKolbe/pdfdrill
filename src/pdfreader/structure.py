@@ -847,6 +847,60 @@ def _is_a_letter(g: GlyphNode) -> bool:
     return g.is_math and len(t) == 1 and t.isalpha() and ord(t) < 0x400
 
 
+def _word_operators(glyphs: list[GlyphNode]) -> list[GlyphNode]:
+    r"""A WORD WITH A ROW CENTRED UNDER OR OVER IT IS AN OPERATOR, `\operatorname*{word}`: lib:2fc194213cbc p3 sets
+    `\underset{\Sigma:\partial\Sigma=\Gamma}{\text{minimize}} \text{Area}(\Sigma)`, and read letter by letter the
+    row under `minimize` followed it inline. Four or more tight upright letters of one text face on one baseline,
+    and smaller glyphs below or above whose middle is the word's (within a quarter of its width), each inside the
+    word's reach; `_limits_on_operators` then hangs them on it as it does on `\max`."""
+    from pdfreader.texmap import is_italic
+    gs = sorted(glyphs, key=lambda g: g.rect[0])
+
+    def letter(g):
+        return (g.family in ("text", "text-cm") and len(g.text or "") == 1 and g.text.isascii()
+                and g.text.isalpha() and not is_italic(g.fontname))
+
+    runs, run = [], []
+    # the letters alone: the limit's glyphs lie between them in x
+    for g in [x for x in gs if letter(x)]:
+        if (letter(g) and run and g.fontname == run[-1].fontname and abs(g.baseline - run[-1].baseline) <= 0.05 * g.size
+                and abs(g.size - run[-1].size) <= 0.05 * g.size and g.rect[0] - run[-1].rect[2] < 0.12 * g.size):
+            run.append(g)
+            continue
+        if len(run) >= 4:
+            runs.append(run)
+        run = [g] if letter(g) else []
+    if len(run) >= 4:
+        runs.append(run)
+    if not runs:
+        return glyphs
+    merged, gone = {}, set()
+    for run in runs:
+        x0, x1, size, base = run[0].rect[0], run[-1].rect[2], run[0].size, run[0].baseline
+        ids = {id(g) for g in run}
+        for side in (-1, 1):
+            # 0.9: a limit under a text word is set at the word's script size, lib:2fc1's 7.3 pt under 9 pt
+            lim = [g for g in glyphs if id(g) not in ids and g.size < 0.9 * size
+                   and side * (g.baseline - base) >= 0.4 * size and side * (g.baseline - base) <= 2.0 * size
+                   and x0 - 0.5 * size <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 0.5 * size]
+            if len(lim) < 1:
+                continue
+            a, b = min(g.rect[0] for g in lim), max(g.rect[2] for g in lim)
+            if abs(0.5 * (a + b) - 0.5 * (x0 + x1)) <= 0.25 * (x1 - x0):
+                word = "".join(g.text for g in run)
+                g = run[0]
+                merged[id(g)] = GlyphNode(
+                    id=g.id, page=g.page, rect=(x0, min(x.rect[1] for x in run), x1, max(x.rect[3] for x in run)),
+                    text=word, cid=-1, glyphname=None, fontname=g.fontname, family=g.family, size=g.size,
+                    tex=TexToken(r"\operatorname*{%s}" % word, "atom", None, "corpus"), matrix=g.matrix, upright=True,
+                    stream=min((x.stream for x in run if x.stream >= 0), default=-1))
+                gone.update(ids - {id(g)})
+                break
+    if not merged:
+        return glyphs
+    return [merged.get(id(g), g) for g in glyphs if id(g) not in gone]
+
+
 def _limits_on_operators(glyphs: list[GlyphNode], rules) -> list[GlyphNode]:
     r"""The row without the limits centred on its operators; each operator is a copy that carries its own.
 
