@@ -58,4 +58,5 @@ def test_the_primed_row_reads_its_overline():
                      glyphs=_glyphs(d["glyphs"]),
                      rules=[dm.RuleNode(**{k: _tup(v) for k, v in r.items()}) for r in d["rules"]])
     text = " ".join(dm.span_reading_text(sp) for sp in ln.spans)
-    assert text.startswith(r"$\overline{\mathbf{1}\mathbf{3}\mathbf{8}\mathbf{6}\mathbf{0}\mathbf{0}^{\prime}}"), text
+    # one bold number, one `\mathbf` (`docmodel_six._bold_number`)
+    assert text.startswith(r"$\overline{\mathbf{138600}^{\prime}}"), text

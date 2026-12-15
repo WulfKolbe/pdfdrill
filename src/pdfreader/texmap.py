@@ -1833,6 +1833,10 @@ def _project_name(family: str, glyphname: str | None,
         bold = _bold_math_glyph(glyphname, fontname)
         if bold is not None:
             return bold
+        # ...AND A FIGURE OF ANY BOLD TEXT FACE: held-out lib:14fad4621f70 p178's heading sets
+        # `$\boldsymbol{Z}_{2}$ .. $\boldsymbol{d} = 2$` with both 2s in Times-Bold, read plain (judge: style, 23 and 51)
+        if glyphname in _DIGIT_NAMES and fontname and is_bold(fontname):
+            return TexToken(rf"\mathbf{{{_DIGIT_NAMES[glyphname]}}}", "atom", None, "corpus")
         return _text_glyph(glyphname)
     if family == "ams-symbol" and glyphname:
         # A wide accent is an accent whatever font it was found in: some

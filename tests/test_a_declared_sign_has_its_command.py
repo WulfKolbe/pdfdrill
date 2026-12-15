@@ -115,3 +115,24 @@ def test_the_gap_after_an_accented_letter_is_its_letters_own():
     assert T.italic_correction(r"\bar{\tau}") == T.italic_correction(r"\tau")
     assert T.italic_correction(r"\widehat{\mathcal{T}}") == T.italic_correction(r"\hat{\tilde{\mathcal{T}}}") == 0.254
     assert T.italic_correction(r"\hat{xy}") == T.italic_correction(r"\mathbf{V}") == 0.0
+
+
+@pytest.mark.parametrize("font, name, want", [
+    ("DENKNL+Times-Bold", "two", r"\mathbf{2}"),          # held-out lib:14fad4621f70 p178's heading
+    ("ABCDEF+NimbusRomNo9L-Medi", "seven", r"\mathbf{7}"),
+    ("DENKNL+Times-Roman", "two", "2"),                   # a regular figure stays plain
+    ("DENKNL+Times-Bold", "parenleft", "("),              # and a bold bracket is not a figure
+])
+def test_a_figure_of_a_bold_text_face_is_bold(font, name, want):
+    assert _p(font, name).latex == want
+
+
+@pytest.mark.parametrize("tex, want", [
+    (r"\mathbf{0}.\mathbf{5}\mathbf{5}\mathbf{3}\mathbf{3}^{\ast}", r"\mathbf{0.5533}^{\ast}"),   # lib:4035298a0439 p6
+    (r"{}^{\mathbf{6}\mathbf{0}}", r"{}^{\mathbf{60}}"),
+    (r"\mathbf{1}\to\mathbf{2}", r"\mathbf{1}\to\mathbf{2}"),      # two numbers stay two
+    (r"\mathbf{x}\mathbf{1}", r"\mathbf{x}\mathbf{1}"),            # a letter is no figure
+])
+def test_a_bold_number_is_one_mathbf(tex, want):
+    dm = pytest.importorskip("pdfreader.docmodel_six")
+    assert dm._bold_number(tex) == want

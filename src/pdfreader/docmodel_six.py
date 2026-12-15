@@ -12694,14 +12694,31 @@ def span_latex(sp: Span) -> str | None:
 
     tex = span_to_tex(sp)
     if tex:
-        return tex
+        return _bold_number(tex)
     if sp.flat:
         out = " ".join(x for x in (glyph_latex(g) for g in sp.glyphs) if x)
-        return out or None
+        return _bold_number(out) or None
     # An EMPTY string is not a projection. Returning "" produced `$` + `` +
     # `$` = a bare `$$`, which pairs with a real display delimiter and makes
     # the renderer swallow the prose between them as mathematics.
     return None
+
+
+#: two bold figures side by side, or with one point or comma between them
+_BOLD_FIGURES = re.compile(r"\\mathbf\{([0-9][0-9.,]*)\}([.,]?)\\mathbf\{([0-9][0-9.,]*)\}")
+
+
+def _bold_number(tex: str) -> str:
+    r"""A bold number is one `\mathbf{..}`. Figures arrive one glyph at a time, and a bold text face's figure
+    is `\mathbf` (`texmap.project`): held-out lib:4035298a0439 p6's bold table entries came out
+    `\mathbf{0}.\mathbf{5}\mathbf{5}\mathbf{3}\mathbf{3}`, the point between them in the upright face."""
+    if "\\mathbf{" not in tex:
+        return tex
+    while True:
+        new = _BOLD_FIGURES.sub(lambda m: r"\mathbf{%s%s%s}" % m.groups(), tex)
+        if new == tex:
+            return tex
+        tex = new
 
 
 import re as _re_mod
