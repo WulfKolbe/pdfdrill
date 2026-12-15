@@ -591,6 +591,11 @@ def splice(pdf: Path, data: dict) -> tuple:
             # box as `-`: the splice took it and the whole formula was lost.
             if _symbols(c.get("text")) < _SYMBOLS_KEPT * sum(_symbols(lines[i].get("text")) for i in mine):
                 continue
+            # ...AND NOT A READING THAT LEFT A CHARACTER UNREAD where ours read them all: held-out lib:a5bfafbb1e44 p8
+            # sets its minus in a Word-made cmsy whose code 0 has no ToUnicode; ours knows it, the C route wrote U+FFFD
+            # (`(1 \ufffd (1 \ufffd \rho)`) and the splice took it, 6 unread characters in the drill.
+            if "\ufffd" in (c.get("text") or "") and not any("\ufffd" in (lines[i].get("text") or "") for i in mine):
+                continue
             # ...AND IT TAKES WITH IT A STALE LINE OF OURS LYING INSIDE ITS BOX
             # whose glyphs it now holds, of any type but a container (heldout2
             # lib:7d0e122ab412 p391: the limits ours split off `\sum` stayed

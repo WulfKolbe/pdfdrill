@@ -507,3 +507,13 @@ def test_an_operator_over_its_limit_read_as_a_binomial_is_no_fraction(monkeypatc
     ours = [_ln(1, r"\[ A^{\mathrm{total}} = \sum\limits_{R_{i}\in\mathrm{Left}} A(R_{i}) = A\,\Biggl(\bigoplus\limits_{i} R_{i}\Biggr)\,. \]",
                 729, 1155, 616, 117)]
     assert _spliced(monkeypatch, ours, c_text, (729, 1155, 616, 117))[0] == n
+
+
+@pytest.mark.parametrize("c_text, n", [
+    (r"\[ ZG(\tau)=-\frac{4}{\pi}\sqrt{\frac{2ip}{\tau}}\int_{0}^{\infty}du \]", 1),
+    # a C reading with a character it could not read is no better reading than ours, which read them all
+    ("\\[ ZG(\\tau)=�\\frac{4}{\\pi}\\sqrt{\\frac{2ip}{\\tau}}\\int_{0}^{\\infty}du \\]", 0)])
+def test_a_c_reading_with_an_unread_character_is_not_taken(monkeypatch, c_text, n):
+    """held-out lib:a5bfafbb1e44 p8: the C route wrote U+FFFD for a minus ours reads, and the splice took it"""
+    ours = [_ln(1, r"\[ ZG(\tau) = -\pi4 \sqrt{2\tau} ip \int_{0}^{\infty} du \]", 700, 100, 400, 40)]
+    assert _spliced(monkeypatch, ours, c_text, (690, 95, 420, 50))[0] == n
