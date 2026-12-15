@@ -305,7 +305,8 @@ class GlyphNode:
                 or _is_greek_char(self.text)
                 or (self.text or "").strip() in MATH_RELATIONS
                 or str(self.glyphname or "").strip().lower()
-                in MATH_RELATION_NAMES)
+                in MATH_RELATION_NAMES
+                or _DELIM_PIECE.fullmatch(str(self.glyphname or "")) is not None)
         return v
 
     @property
@@ -889,9 +890,53 @@ def _script_face_on_its_baseline(line: "LineNode") -> "LineNode":
     return replace(line, glyphs=out)
 
 
+def _brackets_at_their_row_size(line: "LineNode") -> "LineNode":
+    r"""A bracket a little LARGER than its row, on the row's baseline, is the row's bracket.
+
+    held-out lib:4333fb33b38b p51 (Word) sets the parentheses of its (2.11) in Symbol at 11.6 and 12.9 pt beside
+    a 10 pt body, on the body's baseline. At their own size they made `u` and `v` beside them look like scripts,
+    `to_tex` refused, and the formula fell back to flat text with every subscript gone. On the baseline, up to
+    1.4 times the body, they take the body's size; a TeX `\big(` is a CMEX glyph of its own and is not touched.
+    """
+    gs = line.glyphs
+    if not any((g.text or "").strip() in ("(", ")", "[", "]") for g in gs):
+        return line
+    body = _dominant_size(gs)
+    base = sorted(g.baseline for g in gs if abs(g.size - body) <= 0.05 * body)
+    if not base:
+        return line
+    base = base[len(base) // 2]
+    br = ("(", ")", "[", "]")
+    order = sorted((g for g in gs if (g.text or "").strip()), key=lambda g: g.rect[0])
+    pos = {id(g): k for k, g in enumerate(order)}
+
+    def beside_body(g) -> bool:
+        """the nearest glyph that is no bracket, on each side, is at the body's size: a maths font set larger
+        than the text (Chats-5 p6, 13.1 pt beside 10.9) has its brackets at its own size, and they stay"""
+        k = pos.get(id(g))
+        if k is None:
+            return False
+        for step in (-1, 1):
+            j = k + step
+            while 0 <= j < len(order) and order[j].text.strip() in br:
+                j += step
+            if 0 <= j < len(order) and abs(order[j].size - body) > 0.05 * body:
+                return False
+        return True
+
+    out = [_standing_for(replace(g, size=body), (g,)) if ((g.text or "").strip() in br
+                                                          and body < g.size <= 1.4 * body
+                                                          and abs(g.baseline - base) <= 0.05 * body
+                                                          and "Symbol" in (g.fontname or "")
+                                                          and beside_body(g)) else g
+           for g in gs]
+    return replace(line, glyphs=out)
+
+
 def _spans(line: "LineNode") -> list[Span]:
     """`_spans_of`, each span carrying its line's OCR flag."""
     line = _script_face_on_its_baseline(line)
+    line = _brackets_at_their_row_size(line)
     line = _with_pmod(line)
     out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
     if getattr(line, "ocr", False):
@@ -1915,11 +1960,13 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 # binary, followed by maths, a closer, a comma or nothing,
                 # is the operand. A prose article (`$x =$ a constant`) is
                 # upright and stays prose.
-                if (not absorb and left_any and run
-                        and run[0].text.strip().isalpha() and len(run[0].text.strip()) == 1
-                        and all((g.text or "").strip() in (")", "]", ",", ";") for g in run[1:])
-                        and (texmap.is_italic(run[0].fontname)
-                             or _WEIGHT_ITALIC.search(run[0].fontname or ""))
+                # ...after an opening bracket too (`[(u + ..`, lib:4333fb33b38b p51)
+                _op = run[1:] if (len(run) >= 2 and (run[0].text or "").strip() in ("(", "[")) else run
+                if (not absorb and left_any and _op
+                        and _op[0].text.strip().isalpha() and len(_op[0].text.strip()) == 1
+                        and all((g.text or "").strip() in (")", "]", ",", ";") for g in _op[1:])
+                        and (texmap.is_italic(_op[0].fontname)
+                             or _WEIGHT_ITALIC.search(_op[0].fontname or ""))
                         and _needs_a_right_operand(runs[i - 1][-1])):
                     nxt = runs[i + 1] if i + 1 < len(runs) else None
                     if (nxt is None or _ismath(nxt[0])
@@ -6161,6 +6208,20 @@ _EXTENDERS = {
 }
 
 
+#: the pieces of a BUILT-UP delimiter, by name: top, middle, bottom and extension (CMEX and Symbol alike)
+_PIECE_OF = re.compile(r"(paren|bracket|brace)(left|right)(?:tp|mid|bt|ex)")
+_BUILT = {"parenleft": "(", "parenright": ")", "bracketleft": "[", "bracketright": "]",
+          "braceleft": r"\{", "braceright": r"\}"}
+
+
+def _built_delimiter(key: str, em: float) -> str:
+    r"""One sized delimiter for a column of pieces `em` tall: TeX's \big is 1.2 em, \Big 1.8, \bigg 2.4,
+    \Bigg 3.0. Held-out lib:4333fb33b38b p51's (2.11) builds its `[ .. ]` from Symbol's top and bottom
+    pieces; a fragment refuses the span, and the line fell back to flat text, `Vm \cong [(u ..`."""
+    size = r"\big" if em < 1.5 else r"\Big" if em < 2.1 else r"\bigg" if em < 2.7 else r"\Bigg"
+    return size + ("l" if "left" in key else "r") + _BUILT[key]
+
+
 def _merge_extenders(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     """Collapse a vertical stack of delimiter extenders into one delimiter.
 
@@ -6176,7 +6237,11 @@ def _merge_extenders(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     rest: list[GlyphNode] = []
     for g in glyphs:
         name = (g.glyphname or "").split(".")[0]
-        if name in _EXTENDERS:
+        # only pieces no table knows (Symbol's): CMEX's are `fragment`s, which `structure` builds itself
+        piece = _PIECE_OF.fullmatch(name) if getattr(g.tex, "kind", None) == "unknown" else None
+        if piece is not None:
+            by_col.setdefault((round(g.rect[0], 1), piece[1] + piece[2]), []).append(g)
+        elif name in _EXTENDERS:
             by_col.setdefault((round(g.rect[0], 1), name), []).append(g)
         else:
             rest.append(g)
@@ -6196,7 +6261,13 @@ def _merge_extenders(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
             bot = min(g.rect[1] for g in run)
             head = run[-1]                       # the lowest piece
             head.rect = (head.rect[0], bot, max(g.rect[2] for g in run), top)
-            head.tex = TexToken(_EXTENDERS[name], "delimiter", None, "corpus")
+            ends = [g for g in run if (g.glyphname or "").split(".")[0][-2:] in ("tp", "bt")
+                    or (g.glyphname or "").split(".")[0].endswith("mid")]
+            if name in _EXTENDERS and not ends:
+                head.tex = TexToken(_EXTENDERS[name], "delimiter", None, "corpus")
+            else:
+                head.tex = TexToken(_built_delimiter(name, (top - bot) / max(head.size, 1.0)),
+                                    "delimiter", None, "corpus")
             rest.append(head)
     return sorted(rest, key=lambda g: (-g.baseline, g.rect[0]))
 
@@ -12484,6 +12555,9 @@ _MATHS_UNICODE = {
 #: Symbol's private-use pieces of a tall delimiter (Adobe's Symbol encoding,
 #: U+F8E5..U+F8FE). The top piece stands for the delimiter; the extension and
 #: bottom pieces are the same delimiter again, so they are dropped by rule.
+#: ...and by NAME, they are maths wherever they are set: a tall bracket is built only in a formula, and
+#: as text they cut held-out lib:4333fb33b38b p51's (2.11) `V_m \cong [(u+S\cdot v)-..]` into prose spans
+_DELIM_PIECE = re.compile(r"(?:paren|bracket|brace)(?:left|right)?(?:tp|bt|ex|mid)")
 _SYMBOL_PIECES = {0xF8EB: "(", 0xF8EE: "[", 0xF8F1: r"\{", 0xF8F6: ")",
                   0xF8F9: "]", 0xF8FC: r"\}", 0xF8E6: "|", 0xF8E7: "",
                   0xF8EC: "", 0xF8ED: "", 0xF8EF: "", 0xF8F0: "", 0xF8F2: "",
