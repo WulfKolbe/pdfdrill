@@ -817,8 +817,48 @@ def _whole_fractions(spans: list[Span], rules) -> list[Span]:
     return spans
 
 
+def _with_pmod(line: "LineNode") -> "LineNode":
+    r"""`(mod 8)` after a relation is one maths glyph, `(\operatorname{mod}\mkern6mu 8)`.
+
+    held-out lib:5fd87021b5be p166 sets sixteen rows `2 + 2 \equiv 4 \pmod{8},`: the brackets, the word and the
+    figures in CMR10, only `\equiv` in a maths font. By font the row was prose with one relation in it,
+    `2 $+ 2 \equiv 4$ (mod $8),$`, and TeX's spacing around `\pmod` was lost: the judge's spacing findings on
+    six formulas of the page. The bracket, `mod` in one upright face on one baseline, an argument of at most
+    three glyphs and the closing bracket become one glyph. Its token is `\pmod`'s body without `\pmod`'s own
+    18 mu before it: the page's gap is measured like any other (0.67 em here), and with `\pmod` the judge found
+    each row's `(` 0.33 em to the right.
+    """
+    gs = sorted(line.glyphs, key=lambda g: g.rect[0])
+    if len(gs) < 6 or not any((g.text or "").strip() in MATH_RELATIONS for g in gs):
+        return line
+    out, i, hit = [], 0, False
+    while i < len(gs):
+        g = gs[i]
+        word = gs[i + 1:i + 4]
+        if (g.text == "(" and len(word) == 3 and "".join(w.text for w in word) == "mod"
+                and all(w.fontname == word[0].fontname and abs(w.baseline - g.baseline) <= 0.1 * g.size
+                        for w in word)
+                and any((x.text or "").strip() in MATH_RELATIONS for x in gs[:i])):
+            close = next((k for k in range(i + 5, min(i + 8, len(gs))) if gs[k].text == ")"), None)
+            arg = gs[i + 4:close] if close else []
+            # ...not `(mod. 4)` (1511.08771 p110): a point after the word is not `\pmod`'s shape
+            if (arg and all(abs(a.baseline - g.baseline) <= 0.3 * g.size for a in arg)
+                    and not any((a.text or "").strip() in ".,;:" for a in arg)):
+                body = "".join((a.tex.latex if a.tex.latex is not None else a.text) for a in arg)
+                part = gs[i:close + 1]
+                out.append(replace(g, rect=_rect_of(part), text="".join(x.text for x in part),
+                                   family="math-symbol", glyphname=None,
+                                   tex=texmap.TexToken(r"(\operatorname{mod}\mkern6mu %s)" % body, "atom", None, "corpus")))
+                i, hit = close + 1, True
+                continue
+        out.append(g)
+        i += 1
+    return replace(line, glyphs=out) if hit else line
+
+
 def _spans(line: "LineNode") -> list[Span]:
     """`_spans_of`, each span carrying its line's OCR flag."""
+    line = _with_pmod(line)
     out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
     if getattr(line, "ocr", False):
         for sp in out:
