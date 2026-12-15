@@ -3052,7 +3052,7 @@ def _covers_as_overline(rule: "RuleNode", mid: float,
     return False
 
 
-def _word_glyphs(grp: list, span_pt: float) -> set:
+def _word_glyphs(grp: list, span_pt: float, any_size: bool = False, runs_out: dict | None = None) -> set:
     """ids of the glyphs of a row's words: runs of three or more text letters
     set tight together (gap < 0.15 of their size) at 0.8 of the body size or
     more, or four such words at any size, grown by what sits tight against them on their baseline at their
@@ -3082,8 +3082,10 @@ def _word_glyphs(grp: list, span_pt: float) -> set:
     # p2's footer, 7.9 pt on a 10 pt page, lost its first word to the page number
     # printed before it, `2^{\text{Änderu}}`.
     for run in runs:
-        if run[0].size >= 0.8 * span_pt or len(runs) >= 4:
+        if any_size or run[0].size >= 0.8 * span_pt or len(runs) >= 4:
             out.update(id(x) for x in run)
+            if runs_out is not None:
+                runs_out.update((id(x), id(run[0])) for x in run)
     grown = True
     while grown:
         grown = False
@@ -3094,6 +3096,9 @@ def _word_glyphs(grp: list, span_pt: float) -> set:
                     or (i + 1 < len(gl) and id(gl[i + 1]) in out and tight(g, gl[i + 1]))):
                 out.add(id(g))
                 grown = True
+                if runs_out is not None:
+                    _n = gl[i - 1] if i > 0 and id(gl[i - 1]) in runs_out else gl[i + 1]
+                    runs_out[id(g)] = runs_out.get(id(_n), id(g))
     return out
 
 
@@ -9388,6 +9393,11 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # p8's labels interleaved. The row's other glyphs (fraction
                 # parts, script-size words like `(-1)^{even}`) still move.
                 _words = _word_glyphs(grp, span_pt)
+                _word_of: dict = {}
+                # only in a band of text: a display's script runs (`a_{i_n n}`) are letters too
+                _small_words = (_word_glyphs(grp, span_pt, any_size=True, runs_out=_word_of)
+                                if not any(x.is_math for x in grp) else set())
+                _kept_words: set = set()
                 for g in grp:
                     if _base_in_own_row(g, _own):
                         continue
@@ -9454,6 +9464,15 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # ...unless the word CONTINUES its stream base in the other
                     # row (lib:24ebb7777b90 p263's heading `Representing a`
                     # + `Linear`, starting right after the `a`)
+                    # A WORD A LINE AWAY IS NO SCRIPT, at any size: a script sits within about half its
+                    # base's size of the base's baseline, a numerator about one; lib:5eaca668d00e p12's
+                    # 6.1 pt legend `ADAPT-Clifford`, 12.4 pt under its 8.2 pt panel title, was taken
+                    # in letter by letter and read `3-T r - eg Cliffor ulard`.
+                    if id(g) in _small_words and _before[dest] and abs(
+                            (base.baseline if base is not None else db) - g.baseline
+                    ) > 1.0 * max(x.size for x in _before[dest]):
+                        _kept_words.add(_word_of.get(id(g)))
+                        continue
                     if id(g) in _words and not (
                             base is not None
                             and 0 <= g.rect[0] - base.rect[2] <= 0.3 * g.size):
@@ -9572,6 +9591,18 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                             and g.size <= 1.05 * prev.size):
                         moved.append((d, g))
                         _went[id(g)] = d
+                # ...and a word moves WHOLE or not at all: its glyphs name different stream bases, and
+                # arxiv.1910.06048 p2's 2.8 pt label kept `imilarit` while its `S` and `y` moved
+                _wdest: dict = {}
+                for d, g in moved:
+                    if id(g) in _word_of:
+                        _wdest.setdefault(_word_of[id(g)], []).append(d)
+                _wsize: dict = {}
+                for w in _word_of.values():
+                    _wsize[w] = _wsize.get(w, 0) + 1
+                _split = {w for w, ds in _wdest.items() if len(ds) != _wsize[w] or len(set(ds)) != 1}
+                moved = [(d, g) for d, g in moved
+                         if _word_of.get(id(g), 0) not in _kept_words | _split]
                 if not moved:
                     continue
                 # UNANIMOUS: fire only where the stream is not ambiguous --

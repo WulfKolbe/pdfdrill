@@ -149,3 +149,19 @@ def test_the_partition_lines_of_a_matrix_stay_with_it():
     assert D._between_table_rows(bars[0], upper, middle, bars, [])
     tall[0].text, tall[1].text = "\uf8ed", "\uf8f8"
     assert not D._between_table_rows(bars[0], upper, middle, bars, tall)
+
+
+def test_a_figure_legend_is_a_word_at_any_size():
+    """lib:5eaca668d00e p12: a 6.1 pt legend `ADAPT-Clifford` 12.4 pt under its panel title was taken in as scripts"""
+    row = _row("ADAPT Clifford", size=6.1)
+    assert D._word_glyphs(row, 10.0) == set()
+    assert len(D._word_glyphs(row, 10.0, any_size=True)) == len(row)
+
+
+def test_each_glyph_knows_its_word_so_a_word_moves_whole():
+    """arxiv.1910.06048 p2: a 2.8 pt label kept `imilarit` while its `S` and `y` moved"""
+    row = _row("Cosine Similarity", size=2.84)
+    word_of = {}
+    D._word_glyphs(row, 10.0, any_size=True, runs_out=word_of)
+    assert len(word_of) == len(row) and len(set(word_of.values())) == 2
+    assert word_of[id(row[6])] == word_of[id(row[-1])] != word_of[id(row[0])]
