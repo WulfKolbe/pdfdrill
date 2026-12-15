@@ -1682,7 +1682,9 @@ def _merge_mapsto(glyphs: list[GlyphNode]) -> list[GlyphNode]:
         if i + 1 < len(glyphs):
             key = (glyphs[i].glyphname, glyphs[i + 1].glyphname)
             latex = _TWO_GLYPH.get(key)
-            if (key in _LONG_ARROW and glyphs[i].size == glyphs[i + 1].size
+            # the same size, not the same float: lib:2fc194213cbc p3's hook was 8.966399999999908 beside the
+            # arrow's 8.966400000000021, and the pair went out as U+FFFD and `\rightarrow`
+            if (key in _LONG_ARROW and abs(glyphs[i].size - glyphs[i + 1].size) <= 0.01 * glyphs[i].size
                     and abs(glyphs[i].baseline - glyphs[i + 1].baseline) < 0.02 * glyphs[i].size
                     and -0.25 * glyphs[i].size < glyphs[i + 1].rect[0] - glyphs[i].rect[2] < -0.1 * glyphs[i].size):
                 latex = _LONG_ARROW[key]
