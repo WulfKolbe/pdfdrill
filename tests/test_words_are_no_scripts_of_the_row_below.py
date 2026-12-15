@@ -1,5 +1,5 @@
 r"""
-Two printed rows came out as one, the smaller one as its superscripts. p1521-yahya p1: the `inf` of the address
+Two printed rows came out as one, the smaller one as its superscripts. a conference paper, p1: the `inf` of the address
 `{..}@mpi-inf.mpg.de` was read as the operator, and the affiliations centred over it became its limit. lib:7966efca2130
 p2: a footer row in 7.9 pt lost its first word to the page number printed before it. 2507.05835 p22 and 2001.08893 p6:
 an underline, a table's rules and a fraction at the start of a line each joined two lines of words.
