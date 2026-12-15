@@ -277,6 +277,17 @@ _OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|
 #: a fraction or a binomial: held-out lib:2e7715ad935a p202 read
 #: `\bigl(q2\bigr)` where the C route has `\tbinom{q}{2}` (glyphdrill3-66)
 _FRAC = re.compile(r"\\[dt]?(?:frac|binom)(?![A-Za-z])")
+#: a big operator stacked over its limit, read as a binomial: 1511.08771 p73's `A\binom{\bigoplus R_{i}}{i}` for
+#: `A\Bigl(\bigoplus_i R_i\Bigr)`. No binomial coefficient has an operator in its upper row.
+_OP_BINOM = re.compile(r"\\[dt]?binom\s*\{\s*\\(?:sum|prod|coprod|bigcup|bigcap|bigoplus|bigotimes|bigodot|biguplus|bigsqcup|bigvee|bigwedge)(?![A-Za-z])")
+
+
+def _fractions(text: "str | None") -> int:
+    """the fractions and binomials a reading sets, less a stacked operator read as a binomial (`_OP_BINOM`)"""
+    t = text or ""
+    return len(_FRAC.findall(t)) - len(_OP_BINOM.findall(t))
+
+
 _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 #: STRUCTURE: what a flat reading loses -- scripts, fractions, roots, and
 #: what is stacked over, under or in rows: an array environment, an over- or
@@ -523,8 +534,8 @@ def splice(pdf: Path, data: dict) -> tuple:
             # `-\pi4 \sqrt2\tau ip`, the C route `-\frac{4}{\pi}\sqrt{\frac{2ip}
             # {\tau}}`). Traced over arm (b)'s pages (state 152): every
             # display with this condition was a gain, none a loss.
-            more_fracs = (len(_FRAC.findall(c.get("text") or ""))
-                          > sum(len(_FRAC.findall(lines[i].get("text") or "")) for i in mine))
+            more_fracs = (_fractions(c.get("text"))
+                          > sum(_fractions(lines[i].get("text")) for i in mine))
             # ...OR LIMITS OURS LOST ON A BIG OPERATOR: the C reading puts
             # more scripts on \sum, \prod, \int, \lim, ... than ours
             # (heldout2 lib:7d0e122ab412 p391: ours `Q(v) =^{n} \sigma_k ..`,
