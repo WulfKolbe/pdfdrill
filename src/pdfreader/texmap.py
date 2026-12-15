@@ -2151,6 +2151,8 @@ def unicode_latex(glyphname: str) -> str | None:
     ch = chr(cp)
     if ch in _GREEK_CAPITALS:
         return _GREEK_CAPITALS[ch]
+    if ch in _GREEK_SMALL:
+        return _GREEK_SMALL[ch]
     if ch.isalnum() and cp < 0x2000:
         return ch
     return None
@@ -2160,6 +2162,16 @@ def unicode_latex(glyphname: str) -> str | None:
 _GREEK_CAPITALS = {chr(c): "\\" + n for c, n in (
     (0x393, "Gamma"), (0x394, "Delta"), (0x398, "Theta"), (0x39B, "Lambda"), (0x39E, "Xi"), (0x3A0, "Pi"),
     (0x3A3, "Sigma"), (0x3A5, "Upsilon"), (0x3A6, "Phi"), (0x3A8, "Psi"), (0x3A9, "Omega"))}
+#: ...and the small letters, which came back as the character: a STIX page names its Greek `uni03C8` and read
+#: `ψ_{so}(θ)` (lib:a5bfafbb1e44 p8). By Unicode's sense of each form: U+03D5 ϕ is `\\phi`, U+03C6 φ is
+#: `\\varphi`; U+03B5 ε is `\\varepsilon`, U+03F5 ϵ is `\\epsilon`. Omicron is an `o`.
+_GREEK_SMALL = {chr(c): n for c, n in (
+    (0x3B1, r"\alpha"), (0x3B2, r"\beta"), (0x3B3, r"\gamma"), (0x3B4, r"\delta"), (0x3B5, r"\varepsilon"),
+    (0x3B6, r"\zeta"), (0x3B7, r"\eta"), (0x3B8, r"\theta"), (0x3B9, r"\iota"), (0x3BA, r"\kappa"),
+    (0x3BB, r"\lambda"), (0x3BC, r"\mu"), (0x3BD, r"\nu"), (0x3BE, r"\xi"), (0x3BF, "o"), (0x3C0, r"\pi"),
+    (0x3C1, r"\rho"), (0x3C2, r"\varsigma"), (0x3C3, r"\sigma"), (0x3C4, r"\tau"), (0x3C5, r"\upsilon"),
+    (0x3C6, r"\varphi"), (0x3C7, r"\chi"), (0x3C8, r"\psi"), (0x3C9, r"\omega"), (0x3D1, r"\vartheta"),
+    (0x3D5, r"\phi"), (0x3D6, r"\varpi"), (0x3F1, r"\varrho"), (0x3F5, r"\epsilon"))}
 
 
 # --- maths spacing --------------------------------------------------------
