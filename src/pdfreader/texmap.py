@@ -1974,7 +1974,11 @@ _SYMBOL_PUA = {
 _SYMBOL_FONT = re.compile(r"(?:^|\+)Symbol(?:MT|PS)?\b", re.I)
 _ADOBE_SYMBOL = re.compile(r"(?:^|\+)(?:Symbol(?:MT|PS)?|StandardSymL)\b", re.I)
 _LASY_FONT = re.compile(r"(?:^|\+)lasy[b]?\d*$", re.I)
-_LASY_SLOT = {"a1": r"\lhd", "a2": r"\unlhd", "a3": r"\rhd", "a4": r"\unrhd"}
+_LASY_SLOT = {"a1": r"\lhd", "a2": r"\unlhd", "a3": r"\rhd", "a4": r"\unrhd",
+              # ...and the rest of latexsym.sty's `\DeclareMathSymbol`s (lasy.mf's `beginchar` codes, decimal):
+              # held-out lib:14fad4621f70 p178's `\sum_{\Box}` and its `the \Box in the summation` read `\ufffd`
+              "a48": r"\mho", "a49": r"\Join", "a50": r"\Box", "a51": r"\Diamond",
+              "a59": r"\leadsto", "a60": r"\sqsubset", "a61": r"\sqsupset"}
 
 
 def symbol_pua_latex(glyphname: str, fontname: "str | None") -> "str | None":

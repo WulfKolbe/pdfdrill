@@ -136,3 +136,11 @@ def test_a_figure_of_a_bold_text_face_is_bold(font, name, want):
 def test_a_bold_number_is_one_mathbf(tex, want):
     dm = pytest.importorskip("pdfreader.docmodel_six")
     assert dm._bold_number(tex) == want
+
+
+@pytest.mark.parametrize("name, want", [
+    ("a1", r"\lhd"), ("a48", r"\mho"), ("a49", r"\Join"), ("a50", r"\Box"), ("a51", r"\Diamond"),
+    ("a59", r"\leadsto"), ("a60", r"\sqsubset"), ("a61", r"\sqsupset")])
+def test_every_latexsym_sign_is_read(name, want):
+    """latexsym.sty's `\\DeclareMathSymbol`s at lasy's codes; held-out lib:14fad4621f70 p178's `\\Box` read U+FFFD"""
+    assert T.project("text", name, 2, "DEODCE+LASY10").latex == want
