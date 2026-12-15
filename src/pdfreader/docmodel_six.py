@@ -1364,7 +1364,22 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 and abs(_base_of_line - _run[0].baseline) >= 0.15 * max(dom, 1.0)):
             continue
         _longest = max(_longest, len(_run))
+    # ...AND A NUMBER SET AS A SCRIPT IS MATHS, whatever its font: held-out fncom-16-1078150 p3 continues an aligned display on a row
+    # of its own, `+ x_{12}e_{12} + x_{13}e_{13} + ..`, its letters in MinionPro's italics and its indices in its
+    # upright digits. By font only its four `+` were maths, 4 of 24, and the row became prose with full-size indices
+    # (`\textit{x}12`); the row above, `= x_{0} + x_{1}e_{1} ..`, had one-digit indices and passed with 4 of 16.
+    # Prose still has its words (`_longest`).
+    # The row's size is its body's, the largest size it sets often, not its scripts' (`_named_functions`): there the
+    # indices are 18 of the 30 glyphs.
+    _held = collections.Counter(round(g.size, 1) for g in ordered)
+    _body = max((z for z, n in _held.items() if n >= max(3, 0.15 * len(ordered))), default=dom)
+    _body_base = sorted(g.baseline for g in ordered if g.size >= 0.9 * _body)
+    _body_base = _body_base[len(_body_base) // 2] if _body_base else _base_of_line
     _n_math = sum(1 for g in ordered if g.is_math)
+    if _n_math >= 3:
+        _n_math += sum(1 for g in ordered if not g.is_math and (
+            g.text.strip().isdigit() and g.size <= 0.85 * max(_body, 1.0)
+            and abs(_body_base - g.baseline) >= 0.15 * max(_body, 1.0)))
     _mostly_math = bool(ordered) and _n_math >= 0.25 * len(ordered) and _longest < 3
     # Glyphs forced to TEXT regardless of the font they came from. `is_math`
     # follows the font family, and a `<` borrowed from the maths font is
@@ -1926,11 +1941,15 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 # smaller glyphs. Not a prose word, whatever space sits before
                 # it -- 1805.01788 p3's `\forall u_{i1}, u_{i2}.` kept its second
                 # `u_{i2}` as prose after the comma's space (P10).
-                _scripted = (_mostly_math and len(run) >= 2
-                             and run[0].text.strip().isalpha()
-                             and len(run[0].text.strip()) == 1
-                             and is_italic(run[0].fontname)
-                             and all(g.size < 0.9 * run[0].size for g in run[1:]))
+                # ...AND SEVERAL SUCH LETTERS IN A ROW: held-out fncom-16-1078150 p3's `x_{12}e_{12}` is one run of
+                # text glyphs between two `+`, every full-size glyph in it an italic letter that carries a script.
+                def _scripted_letter(k: int) -> bool:
+                    g = run[k]
+                    return (g.text.strip().isalpha() and len(g.text.strip()) == 1 and is_italic(g.fontname)
+                            and k + 1 < len(run) and run[k + 1].size < 0.9 * g.size)
+                _scripted = (_mostly_math and len(run) >= 2 and _scripted_letter(0)
+                             and all(g.size < 0.9 * run[0].size or _scripted_letter(k)
+                                     for k, g in enumerate(run) if k))
                 # ONE ITALIC LETTER INSIDE A FORMULA: maths on both sides,
                 # neither gap a word space. TeX sets a medium space around a
                 # binary (`x \wedge y`), wider than the kerning `_tight`
@@ -1962,8 +1981,9 @@ def _spans_of(line: "LineNode") -> list[Span]:
                           and 2 <= len(run) <= 24
                           and all(g.text.strip().isalpha()
                                   and g.text.isascii() for g in run))
+                # (a run of scripted letters is no prose however long its indices: `x_{123}e_{123}` is 8 glyphs)
                 absorb = (not forced and (_l_ok or _r_ok or _fname)
-                          and (_is_variable_run(run) or _fname))
+                          and (_is_variable_run(run) or _fname or (_scripted and len(run) > 6)))
                 # closers with nothing open to their left are the prose's
                 # own (0864 p4: `(i.e., ... ; Y))`, see the first pass)
                 if absorb and all(g.text.strip() in (")", "]") for g in run):

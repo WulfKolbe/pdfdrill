@@ -126,3 +126,24 @@ def test_an_italic_word_on_a_maths_line_stays_text():
     w, x = _word("then", x + 3.0, font=ITALIC, w=4.4)
     spans = _texts(head + w)
     assert any(k == "text" and "then" in t for k, t in spans), spans
+
+
+def test_a_row_of_scripted_text_letters_is_one_formula():
+    """held-out fncom-16-1078150 p3 continues an aligned display on a row of its own, `+ x_{12}e_{12} + ..
+    + x_{123}e_{123}`: letters in a text italic, the `e` in its bold italic, the indices in its upright
+    figures. By font only the four `+` were maths, and the row was prose with full-size indices."""
+    it, bi, rm = "ABCDEF+MinionPro-It", "ABCDEF+MinionPro-BoldIt", "ABCDEF+MinionPro-Regular"
+    gs, x = [], 60.0
+    for idx in ("12", "13", "23", "123"):
+        gs.append(_g("+", x, 6.0, SYM, "math-symbol", "+"))
+        x += 9.0
+        for letter, font in (("x", it), ("e", bi)):
+            gs.append(_g(letter, x, 5.0, font, "text"))
+            x += 5.0
+            for d in idx:
+                gs.append(_g(d, x, 3.5, rm, "text", size=6.97, base=376.7))
+                x += 3.5
+            x += 1.0
+    spans = _texts(gs)
+    assert [k for k, _t in spans] == ["math"], spans
+    assert "x_{123}" in spans[0][1] and r"\boldsymbol{e}_{123}" in spans[0][1]
