@@ -3790,8 +3790,19 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                             for g in gs)
                     and max(g.size for g in gs) >= 0.5 * size)
 
-        up = _above_math or (_short and _operand(1))
-        dn = _below_math or (_short and _operand(-1))
+        def _centred_operand(side):
+            """an operand CENTRED under the bar and at most half its width, facing maths: lib:a5bfafbb1e44 p8's
+            `\\frac{2r_1[\\cos^2(\\theta+90^\\circ)-1]}{r_2}`, 9.6 em, Charis italic `r_2` below. A table row
+            under a cell rule (0864 p4, 11.7 em) runs the rule's width."""
+            gs = [g for g in glyphs if x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1
+                  and 0 < side * (g.baseline - mid) < window]
+            if not gs or not _operand(side):
+                return False
+            a, b = min(g.rect[0] for g in gs), max(g.rect[2] for g in gs)
+            return (b - a) <= 0.5 * (x1 - x0) and abs(0.5 * (a + b) - 0.5 * (x0 + x1)) <= 0.1 * (x1 - x0)
+
+        up = _above_math or (_short and _operand(1)) or (_below_math and _centred_operand(1))
+        dn = _below_math or (_short and _operand(-1)) or (_above_math and _centred_operand(-1))
         if not ((up or (_short and dn and _numeric(1)))
                 and (dn or (_short and up and _numeric(-1)))):
             return "separator"
