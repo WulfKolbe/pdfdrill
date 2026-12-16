@@ -44,3 +44,15 @@ def test_a_word_space_stays_one_space():
 
 def test_a_long_text_span_keeps_one_space():
     assert "\\hspace" not in dm._join_span_texts(_spans("whereupon", 20.0))
+
+
+@pytest.mark.parametrize("word", ["max", "mod", "j", "PR"])
+def test_an_operator_name_or_a_label_is_no_connective(word):
+    """Any word of up to six letters took the gap of an operator name (`max`, `mod`), a diagram label (`j`) or a
+    table's letters (3197517 p7, 2002.06055 p278): their gaps are the layout's."""
+    assert "\\hspace" not in dm._join_span_texts(_spans(word, 20.0))
+
+
+@pytest.mark.parametrize("word", ["so", "forall", "For"])
+def test_so_and_for_all_are_connectives(word):
+    assert "\\hspace" in dm._join_span_texts(_spans(word, 20.0))

@@ -1023,8 +1023,16 @@ def _drawn_spaces_out_of_maths(spans: list[Span]) -> list[Span]:
     return spans
 
 
-#: one short word that joins two formulas of a display (`or`, `and`, `und`, `where`)
-_CONNECTIVE = re.compile(r"[A-Za-z\u00c0-\u00ff]{1,6}")
+#: one word that joins two formulas of a display (`or`, `and`, `und`, `where`). A CLOSED LIST: any word of up to six
+#: letters also took operator names (3197517 p7's `mod`, `max`, `min`), table letters and diagram labels
+#: (2002.06055 p278's `j`), and their layout gaps were written out as `\hspace`.
+_CONNECTIVE_WORDS = frozenset((
+    "and", "or", "if", "iff", "on", "for", "in", "as", "at", "with", "where", "when", "whenever", "then", "else",
+    "otherwise", "but", "since", "unless", "provided", "und", "oder", "wenn", "falls", "sonst", "mit", "für", "fur",
+    "auf", "bei", "wobei", "et", "ou", "si", "sinon", "pour", "so", "thus", "hence", "whence", "all", "any", "each", "every", "some", "alle",
+    # two words read as one span (`for all` beside `$(v, \\eta) \\in ...$`, 2412.08415 p13)
+    "forall", "forany", "foreach", "forevery", "forsome", "suchthat", "füralle", "pourtout"))
+_CONNECTIVE = re.compile(r"(?i:%s)" % "|".join(sorted(_CONNECTIVE_WORDS, key=len, reverse=True)))
 #: the text face's word space, in em (Computer Modern's 3.33 pt at 10 pt)
 _WORD_SPACE = 0.333
 
@@ -1061,7 +1069,7 @@ def _join_span_texts(sps) -> str:
             # rows), where a gap is the layout's and not the formula's.
             wide = (not glued and prev is not None and prev.glyphs and sp.glyphs and gap >= 1.0 * size
                     and {prev.kind, sp.kind} == {"math", "text"}
-                    and _CONNECTIVE.fullmatch("".join(g.text or "" for g in (prev if prev.kind == "text" else sp).glyphs)))
+                    and _CONNECTIVE.fullmatch("".join((g.text or "").strip() for g in (prev if prev.kind == "text" else sp).glyphs)))
             out = (out.rstrip() + t.lstrip() if glued
                    else out + " \\hspace{%.2fem}" % (gap / size - _WORD_SPACE) + t.lstrip() if wide
                    else out + " " + t)
