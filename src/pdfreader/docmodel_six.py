@@ -1813,7 +1813,10 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 and all(_ismath(x) for x in rest)
                 and run[0].rect[0] - base.rect[2] < 0.2 * max(dom, 1.0)
                 and abs(_base_of_line - first.baseline) >= 0.15 * max(dom, 1.0)
-                and all((x.text or "").strip().isalpha() for x in run)
+                and all((x.text or "").strip().isalpha() for x in run[:1])
+                # ...and an underscore inside the word: lib:4333fb33b38b p51 sets `V_{m\_STC}` in Times-Italic, 7 pt
+                # under 10, and its `_` kept the whole script in the prose (`\textit{Vm\_STC}`)
+                and all((x.text or "").strip().isalpha() or (x.text or "").strip() == "_" for x in run)
                 and all(y.rect[0] - x.rect[2] < 0.12 * max(dom, 1.0) for x, y in zip(run, run[1:]))):
             mathish.update(id(x) for x in block)
             mathish.add(id(base))
