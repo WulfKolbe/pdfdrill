@@ -2699,9 +2699,22 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
         # `\Gamma \alpha \star`, which is valid LaTeX saying something else.
         row: list[GlyphNode] = list(rest)
         size = _row_size(glyphs)
+        def _unders_in(gs):
+            # AN UNDERSCORE IN A NUMERATOR OR DENOMINATOR GOES INTO IT: woven at row level it sorted after the
+            # whole fraction, ldow2014_paper_03 p6's `co-occurrence_count` over `count(M_t)` read
+            # `\frac{co\text{-}occurrence\hspace{..}count..}{..}\_`
+            if not gs:
+                return []
+            x0, x1 = min(g.rect[0] for g in gs), max(g.rect[2] for g in gs)
+            y0, y1 = min(g.rect[1] for g in gs), max(g.rect[3] for g in gs)
+            return [u for u in unders if x0 - 1 <= 0.5 * (u.rect[0] + u.rect[2]) <= x1 + 1
+                    and y0 - 0.3 * (y1 - y0) <= 0.5 * (u.rect[1] + u.rect[3]) <= y1]
         for f in fracs:
-            num = to_tex(f.num, f.num_rules, depth + 1)
-            den = to_tex(f.den, f.den_rules, depth + 1)
+            _nu, _du = _unders_in(f.num), _unders_in(f.den)
+            _du = [u for u in _du if all(u is not v for v in _nu)]
+            unders = [u for u in unders if all(u is not v for v in _nu + _du)]
+            num = to_tex(f.num, list(f.num_rules) + _nu, depth + 1)
+            den = to_tex(f.den, list(f.den_rules) + _du, depth + 1)
             if num is None or den is None:
                 return None
             mid = 0.5 * (f.rule.rect[1] + f.rule.rect[3])

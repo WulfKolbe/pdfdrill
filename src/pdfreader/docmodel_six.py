@@ -8277,6 +8277,43 @@ def _absorb_band(groups: list, k: int, rule, span_pt: float) -> None:
         groups[i] = []
 
 
+def _join_nested_fractions(groups: list, rules: list, anchor: dict, span_pt: float) -> None:
+    r"""A FRACTION IN A FRACTION'S NUMERATOR OR DENOMINATOR is one row with it. ldow2014_paper_03 p6 (4) sets
+    `\frac{\prod_{..}\frac{a}{b}}{\sum_{..}\prod_{..}\frac{a}{b}}`: each inner bar built its own fraction, 1.2-1.6 em
+    from the outer bar, and the outer one held only the big operators, so the display came out as three lines.
+    A bar inside the x-range of a longer bar, within 2 em of it, is an operand's: its row joins the longer bar's."""
+    for r in rules:
+        a = anchor.get(id(r))
+        k = next((i for i, g in enumerate(groups) if a is not None and any(x is a for x in g)), None)
+        if k is None:
+            continue
+        mid = 0.5 * (r.rect[1] + r.rect[3])
+        for q in rules:
+            b = anchor.get(id(q))
+            if q is r or b is None:
+                continue
+            if not (q.rect[0] >= r.rect[0] - 1 and q.rect[2] <= r.rect[2] + 1
+                    and q.rect[2] - q.rect[0] < r.rect[2] - r.rect[0] - 2
+                    # and is most of that operand: a short bar under it is a script's or a radicand's
+                    # (2302.07348 p15's `\frac{2s\epsilon}{\sqrt n}` under a `\frac12`, 15 pt under 104)
+                    and q.rect[2] - q.rect[0] >= 0.4 * (r.rect[2] - r.rect[0])):
+                continue
+            qmid = 0.5 * (q.rect[1] + q.rect[3])
+            if not 0.5 * span_pt < abs(qmid - mid) < 2.0 * span_pt:
+                continue
+            # NOTHING OF THE OUTER FRACTION'S OWN between the bars: the operand there IS the inner fraction. Two
+            # inline fractions on consecutive lines are as close, and the upper one's denominator stands between
+            # (2310.10631v3 p27's `\tfrac{1}{6} k^2` over `k < - \tfrac{10}{3}`).
+            lo, hi = min(mid, qmid), max(mid, qmid)
+            if any(lo < x.baseline < hi and x.rect[2] > q.rect[0] and x.rect[0] < q.rect[2]
+                   and (x.text or "").strip() for x in groups[k]):
+                continue
+            j = next((i for i, g in enumerate(groups) if any(x is b for x in g)), None)
+            if j is not None and j != k:
+                groups[k] = groups[k] + groups[j]
+                groups[j] = []
+
+
 def _crop_in_layout_frame(crop, media, rotate=0) -> tuple:
     r"""The CropBox in the frame the glyphs are in: from the MediaBox origin.
 
@@ -9071,6 +9108,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                       if any(g is a for g in grp)), None)
             if k is not None:
                 _absorb_band(groups, k, r, span_pt)
+        _join_nested_fractions(groups, rules, rule_anchor, span_pt)
         _absorb_delimited(groups, span_pt, rules)
         # 730 — REJOIN A ROW SPLIT BY A RAISED ELEMENT.
         #
@@ -10099,6 +10137,17 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # that holds its argument, at any height (1903.04829 p13).
                 if (getattr(r, "role", None) == "underline"
                         and _underlined_by(r, page_glyph_rows) == idx):
+                    mine.append(r)
+                    continue
+                # A DRAWN UNDERSCORE is the line's whose letters it joins, on their own baseline: in a denominator
+                # it sits 2 em under the display's (ldow2014_paper_03 p6's `co-occurrence_count`) and was lost
+                # -- BETWEEN two of them, and under none (an underline is under its letter)
+                _on = [g for g in group if abs(g.baseline - mid) < 0.3 * span_pt and (g.text or "").strip()]
+                if (getattr(r, "role", None) == "underscore"
+                        and any(abs(g.rect[2] - r.rect[0]) < 0.3 * span_pt for g in _on)
+                        and any(abs(g.rect[0] - r.rect[2]) < 0.3 * span_pt for g in _on)
+                        and not any(g.rect[0] < r.rect[2] - 0.5 and g.rect[2] > r.rect[0] + 0.5
+                                    for g in group if (g.text or "").strip() and abs(g.baseline - mid) < 0.6 * span_pt)):
                     mine.append(r)
                     continue
                 if mid < base - 0.15 * span_pt:
