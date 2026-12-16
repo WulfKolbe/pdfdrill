@@ -792,8 +792,10 @@ def _has_prose_word(glyphs) -> bool:
              if (g.text or "").strip()]
     word = []
     for g in order:
+        # ...and a word's letters share a size: `R_x` (lib:2ffb2566c9f4 p78, Times-Roman with a smaller `x`) is none
         if (not g.is_math and len(g.text) == 1 and g.text.isalpha()
-                and (not word or g.rect[0] - word[-1].rect[2] < 0.12 * max(g.size, 1.0))):
+                and (not word or (g.rect[0] - word[-1].rect[2] < 0.12 * max(g.size, 1.0)
+                                  and abs(g.size - word[-1].size) <= 0.15 * max(g.size, word[-1].size, 1.0)))):
             word.append(g)
             continue
         break
@@ -1198,6 +1200,26 @@ def _number_tail(ordered) -> int:
     return j
 
 
+def _operator_name_letters(glyphs) -> set:
+    """ids of the upright letters that touch one another on one baseline and spell an operator name (`cos`)."""
+    from pdfreader.texmap import OPERATOR_NAMES as _OPS
+    names = {n.lower() for n in _OPS}
+    out: set = set()
+    run: list = []
+    # row by row: a matrix's rows interleave in x
+    for g in sorted(glyphs, key=lambda g: (round(g.baseline), g.rect[0])) + [None]:
+        t = (g.text or "").strip() if g is not None else ""
+        if (g is not None and len(t) == 1 and t.isascii() and t.isalpha() and run
+                and g.rect[0] - run[-1].rect[2] < 0.1 * max(g.size, 1.0)
+                and abs(g.baseline - run[-1].baseline) < 0.1 * max(g.size, 1.0)):
+            run.append(g)
+            continue
+        if run and "".join(x.text.strip() for x in run).lower() in names:
+            out.update(id(x) for x in run)
+        run = [g] if (g is not None and len(t) == 1 and t.isascii() and t.isalpha()) else []
+    return out
+
+
 def _holds_a_matrix(glyphs) -> bool:
     r"""A tall delimiter pair with entries on two baselines or more inside.
 
@@ -1460,8 +1482,10 @@ def _spans_of(line: "LineNode") -> list[Span]:
         # `\sum_{\text{causal, triangulated} \atop \text{spacetimes }g\in G}`
         own = [g for g in line.glyphs if not getattr(g, "limit", False)]
         mathy = sum(1 for g in own if g.is_math)
+        # the letters of an operator name are no prose: lib:2ffb2566c9f4 p78's rotation matrices hold six `cos`/`sin`
+        named = _operator_name_letters(own) if _holds_a_matrix(line.glyphs) else set()
         letters = sum(1 for g in own
-                      if not g.is_math and g.text.strip().isalpha())
+                      if not g.is_math and g.text.strip().isalpha() and id(g) not in named)
         if (mathy >= 0.25 * len(own) and letters <= 0.35 * len(own)
                 and not _has_prose_word(own)):
             whole = sorted(line.glyphs, key=lambda g: g.rect[0])
@@ -8021,27 +8045,37 @@ def _row_holds_both_sides_of(row, bar) -> bool:
             and any(g.baseline < mid for g in inside))
 
 
-def _has_word(grp, same_size: bool = False) -> bool:
+def _has_word(grp, same_size: bool = False, names_ok: bool = False) -> bool:
     """Three touching letters: a word, which a display fragment lacks.
 
     `same_size`: and of one size, so that a letter and its scripts
-    (a30b p16's `u_A^{A'}` in a matrix row) are not a word."""
-    run, prev = 0, None
+    (a30b p16's `u_A^{A'}` in a matrix row) are not a word.
+    `names_ok`: a run that spells an operator name (`cos`, `sin`; LaTeX's amsopn list) is no word: lib:2ffb2566c9f4
+    p78's rotation matrices are rows of `cos ς  sin ς`."""
+    from pdfreader.texmap import OPERATOR_NAMES as _OPS
+    names = {n.lower() for n in _OPS} if names_ok else ()
+    runs, cur, prev = [], [], None
     for g in sorted(grp, key=lambda g: g.rect[0]):
         t = (g.text or "").strip()
         # maths letters count too: a brace's label `vectors` is set in
         # the maths italic (lib:a9db7ec66ffd p2)
-        if len(t) == 1 and t.isalpha():
+        # (with `names_ok` a Greek letter is a variable, not a letter of a word: `cos\varphi` touches)
+        if len(t) == 1 and t.isalpha() and (not names_ok or t.isascii()):
             touch = (prev is not None
                      and g.rect[0] - prev.rect[2] < 0.1 * max(g.size, 1.0)
                      and (not same_size or abs(g.size - prev.size) <= 0.5))
-            run = run + 1 if touch else 1
+            if not touch and cur:
+                runs.append(cur)
+                cur = []
+            cur.append(t)
             prev = g
-            if run >= 3:
-                return True
         else:
-            run, prev = 0, None
-    return False
+            if cur:
+                runs.append(cur)
+            cur, prev = [], None
+    if cur:
+        runs.append(cur)
+    return any(len(r) >= 3 and "".join(r).lower() not in names for r in runs)
 
 
 def _delimited_spans(row, span_pt: float) -> list:
@@ -8060,10 +8094,18 @@ def _delimited_spans(row, span_pt: float) -> list:
             em = next((h for suf, h in (("Bigg", 3.0), ("bigg", 2.4),
                                         ("Big", 1.8), ("big", 1.2))
                        if name.endswith(suf)), None)
-            if em is None:
+            if em is not None:
+                ink = (g.rect[0], g.baseline - em * g.size, g.rect[2],
+                       g.baseline + 0.05 * g.size)
+            # ...and a fence STACK already folded into one glyph is as tall as its rectangle: Word builds
+            # lib:2ffb2566c9f4 p78's matrix parentheses from Symbol's `parenlefttp`/`ex`/`bt`, named by its bottom piece
+            elif name.endswith(("tp", "ex", "bt")) and "Symbol" in (g.fontname or ""):
+                ink = g.rect
+            else:
                 continue
-            ink = (g.rect[0], g.baseline - em * g.size, g.rect[2],
-                   g.baseline + 0.05 * g.size)
+        elif name.endswith(("tp", "ex", "bt")) and "Symbol" in (g.fontname or ""):
+            # its measured ink is the one piece the name gives; the stack is the rectangle
+            ink = (min(ink[0], g.rect[0]), min(ink[1], g.rect[1]), max(ink[2], g.rect[2]), max(ink[3], g.rect[3]))
         if ink[3] - ink[1] < 1.8 * span_pt:
             continue
         if "left" in name:
@@ -8188,16 +8230,28 @@ def _absorb_delimited(groups: list, span_pt: float, rules=()) -> None:
             # matrix's top row: a30b's `u^{A'}` beside `\biggl(`) within the
             # pair's height and the host's own extent
             inside = [g for g in grp if _between(g)]
-            if not (2 * len(inside) >= len(grp)
+            # ...and a LEFT-HAND SIDE before the pair on the row's own baseline, ending in a relation: Word sets
+            # lib:2ffb2566c9f4 p78's `R_x(\varsigma) =` on the matrix's middle row, and the grouper gave both one line
+            lhs = [g for g in grp if g.rect[2] <= hx0 + 0.5]
+            if lhs and inside:
+                last = max(lhs, key=lambda g: g.rect[2])
+                mid_base = sorted(g.baseline for g in inside)[len(inside) // 2]
+                # within the pair's height: the side may hold a fraction (p78's `J_x = -i \frac{dR_x}{d\varsigma}`)
+                if not (_is_relation(last) and abs(last.baseline - mid_base) <= 0.5 * max(last.size, 1.0)
+                        and all(ylo <= g.rect[1] and g.rect[3] <= yhi for g in lhs)):
+                    lhs = []
+            ids_lhs = {id(g) for g in lhs}
+            body = [g for g in grp if id(g) not in ids_lhs]
+            if not (body and 2 * len(inside) >= len(body)
                     and all(hx0 <= g.rect[0] and g.rect[2] <= hx1
-                            and ylo <= g.baseline <= yhi for g in grp)):
+                            and ylo <= g.baseline <= yhi for g in body)):
                 continue
             # a row of entries holds a letter or a digit, and no word:
             # arrows over `\vec{e}` inside `\biggl\langle` (0212041 p2) are
             # accents, and `atan2(..)` entries are text
             # ...and no piece of a built-up delimiter (U+F8E5-F8FE), which
             # belongs to a pair of its own (lib:01d9c4a2ebf0 p8)
-            if (_has_word(grp, same_size=True)
+            if (_has_word(body, same_size=True, names_ok=True)
                     or not any((g.text or "").strip()[:1].isalnum()
                                for g in grp)
                     or any("\uf8e5" <= (g.text or " ")[:1] <= "\uf8fe"

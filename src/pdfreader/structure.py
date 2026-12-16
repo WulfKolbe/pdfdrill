@@ -504,12 +504,22 @@ def _stacked_rows(glyphs, size: float, row_baseline: float | None = None):
     #: 98.9 between the brackets. An ordinary bracketed expression has its
     #: body ON the baseline, with scripts and fractions around it.
     if row_baseline is not None:
-        for b in bands:
+        # ...EXCEPT THE MIDDLE ROW OF A MATRIX OF THREE OR MORE that spans the pair like every other row: Word sets
+        # lib:2ffb2566c9f4 p78's 3x3 rotation matrices with the middle row on the line's baseline, and the
+        # `R_x(\varsigma) =` before them on it too. A bracketed expression's scripts and fractions are narrower.
+        _w = [max(g.rect[2] for g in b) - min(g.rect[0] for g in b) for b in bands]
+        # (and no delimiter among the entries: 2004.05631 p88 nests bracketed matrices in its `\Biggl(`)
+        # ...and columns: one expression per row is a stack, not a grid (lib:28a3d8248e2a p5's fraction)
+        _grid = (len(bands) >= 3 and min(_w) >= 0.5 * max(_w)
+                 and not any(g.tex is not None and g.tex.kind == "delimiter" for b in bands for g in b)
+                 and bool(_matrix_columns(bands, max(g.size for b in bands for g in b))))
+        for k, b in enumerate(bands):
             # a band of script-size entries is no body of the row: a
             # 5-row column vector of 6 pt digits (held-out lib:75d36b26d9b3
             # p11's K^0) has its middle entry on the row's baseline
             if (abs(b[0].baseline - row_baseline) <= _ON_BASELINE_EM * size
-                    and max(g.size for g in b) >= _ROW_SIZE_RATIO * size):
+                    and max(g.size for g in b) >= _ROW_SIZE_RATIO * size
+                    and not (_grid and 0 < k < len(bands) - 1)):
                 return None
     for a, b in zip(bands, bands[1:]):
         ax0, ax1 = min(g.rect[0] for g in a), max(g.rect[2] for g in a)
