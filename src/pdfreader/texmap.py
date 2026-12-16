@@ -894,7 +894,11 @@ _TEXT_MATHS = {
     # lib:840d3e7b6fef p242 printed U+FFFD for `X = {...}`
     "equalx": "=",
     "ff": "ff", "fi": "fi", "fl": "fl", "ffi": "ffi", "ffl": "ffl",
-    "quoteright": "'", "quoteleft": "`", "emdash": "---", "endash": "--",
+    "quoteright": "'", "quoteleft": "`",
+    #: A DASH INSIDE MATHS is the text's dash: `--` there is two binary minus signs (glyphdrill3's cross-check of
+    #: this table, 4 places on the 112 board pages, lib:5d4ea20994d0 p139). `\text{--}` prints the page's own
+    #: dash in either mode, as `\text{-}` does for the hyphen below.
+    "emdash": r"\text{---}", "endash": r"\text{--}",
     #: A HYPHEN IS NOT A MINUS. Both the maths-italic and the text-face paths
     #: read this entry, and a bare `-` inside `$...$` is LaTeX's binary minus:
     #: a wider glyph with its own spacing. lib:c9daf79960c3 p68 reads "p-group",
@@ -2111,7 +2115,7 @@ _UNI_LATEX = {
     0x22EF: "\\cdots", 0x2113: "\\ell", 0x2202: "\\partial", 0x2207: "\\nabla",
     0x00AC: "\\neg", 0x2227: "\\wedge", 0x2228: "\\vee", 0x2295: "\\oplus",
     0x2297: "\\otimes", 0x2212: "-", 0x2032: "\\prime",
-    0x2013: "--", 0x2014: "---", 0x00A0: " ", 0x2009: "\\,",
+    0x2013: "\\text{--}", 0x2014: "\\text{---}", 0x00A0: " ", 0x2009: "\\,",
     # the Adobe Symbol font's relations (`congruent`, `similar`,
     # `proportional`): lib:4333fb33b38b p51 sets its `V \cong ...` in Symbol
     0x2245: "\\cong", 0x223C: "\\sim", 0x221D: "\\propto",

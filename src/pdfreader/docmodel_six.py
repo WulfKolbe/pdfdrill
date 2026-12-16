@@ -12583,7 +12583,8 @@ _TEXT_COMMANDS = frozenset({chr(92) + n for n in
 
 #: Characters `texmap.unicode_latex` leaves as they are, with the command
 #: contracts/reading.md §7 names for them. A prime is a superscript.
-_MATHS_EXTRA = {"µ": r"\mu", "∆": r"\Delta", "·": r"\cdot",
+_MATHS_EXTRA = {"\u2216": r"\setminus",  # SET MINUS, not the backslash (glyphdrill3's cross-check)
+                "µ": r"\mu", "∆": r"\Delta", "·": r"\cdot",
                 "‖": r"\Vert", "⋮": r"\vdots", "⋱": r"\ddots",
                 "′": r"^{\prime}", "″": r"^{\prime\prime}",
                 "∗": r"\ast", "ε": r"\varepsilon", "ϵ": r"\epsilon",

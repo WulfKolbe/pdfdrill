@@ -33,9 +33,10 @@ def test_the_maths_italic_face_says_the_same():
 
 
 def test_the_dashes_are_untouched():
-    """An em dash and an en dash are text punctuation and were never minuses."""
-    assert texmap.project("text-cm", "emdash", -1, "CMR10").latex == "---"
-    assert texmap.project("text-cm", "endash", -1, "CMR10").latex == "--"
+    """An em dash and an en dash are text punctuation and were never minuses. Bare `---`/`--` inside maths are
+    three or two minus signs, so they are `\\text{---}`/`\\text{--}`, the page's dash in either mode."""
+    assert texmap.project("text-cm", "emdash", -1, "CMR10").latex == r"\text{---}"
+    assert texmap.project("text-cm", "endash", -1, "CMR10").latex == r"\text{--}"
 
 
 def test_a_real_minus_is_still_a_minus():

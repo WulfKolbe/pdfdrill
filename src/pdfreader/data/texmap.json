@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "3250dc071bd39554ea1f0467bd52e2ff1b39f36d27d8ef444b6a10bfcbb46d6b",
+"texmap_sha256": "e1fd6979742c121432fd87476b29eb4abb2f36f7e45eb0eea92fb2ec824722c4",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -64,8 +64,8 @@
 "ϱ": "\\varrho",
 "ϵ": "\\epsilon",
 " ": "\\,",
-"–": "--",
-"—": "---",
+"–": "\\text{--}",
+"—": "\\text{---}",
 "‖": "\\Vert",
 "†": "\\dagger",
 "‡": "\\ddagger",
@@ -137,7 +137,7 @@
 "−": "-",
 "∓": "\\mp",
 "∕": "/",
-"∖": "\\backslash",
+"∖": "\\setminus",
 "∗": "\\ast",
 "∘": "\\circ",
 "∙": "\\cdot",
@@ -3660,12 +3660,12 @@ null
 null
 ],
 "emdash": [
-"---",
+"\\text{---}",
 "atom",
 null
 ],
 "endash": [
-"--",
+"\\text{--}",
 "atom",
 null
 ],
@@ -6386,12 +6386,12 @@ null
 null
 ],
 "emdash": [
-"---",
+"\\text{---}",
 "atom",
 null
 ],
 "endash": [
-"--",
+"\\text{--}",
 "atom",
 null
 ],
@@ -6793,12 +6793,12 @@ null
 null
 ],
 "emdash": [
-"---",
+"\\text{---}",
 "atom",
 null
 ],
 "endash": [
-"--",
+"\\text{--}",
 "atom",
 null
 ],
