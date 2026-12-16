@@ -975,11 +975,52 @@ def _spans(line: "LineNode") -> list[Span]:
     line = _brackets_at_their_row_size(line)
     line = _word_operators_of(line)
     line = _with_pmod(line)
-    out = _whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules)
+    out = _drawn_spaces_out_of_maths(_whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules))
     if getattr(line, "ocr", False):
         for sp in out:
             sp.ocr = True
     return out
+
+
+def _drawn_space(g) -> bool:
+    """A space the page DRAWS: a glyph whose text is white space. A glyph with NO text (a built brace's piece,
+    2103.01507 p300's `\\underbrace`) is no space, nor one that has a command of its own (2005.05886 p7's
+    `\\rightsquigarrow` carries a space for its text)."""
+    tex = getattr(getattr(g, "tex", None), "latex", None)
+    return bool(g.text) and not g.text.strip() and not (tex or "").strip()
+
+
+def _drawn_spaces_out_of_maths(spans: list[Span]) -> list[Span]:
+    """A space the page DRAWS as a glyph (Word, scan text layers) at the edge of a formula belongs to the prose
+    beside it: `werden $ die$` read the space before `die` as maths, and a formula of spaces alone is prose."""
+    def _blank(g):
+        return _drawn_space(g)
+
+    def _fit(sp):
+        if sp.glyphs:
+            sp.rect = (min(g.rect[0] for g in sp.glyphs), min(g.rect[1] for g in sp.glyphs),
+                       max(g.rect[2] for g in sp.glyphs), max(g.rect[3] for g in sp.glyphs))
+
+    for i, sp in enumerate(spans):
+        if sp.kind != "math" or sp.rules or not sp.glyphs:
+            continue
+        if all(_blank(g) for g in sp.glyphs):
+            sp.kind = "text"
+            continue
+        prev = spans[i - 1] if i > 0 and spans[i - 1].kind == "text" else None
+        nxt = spans[i + 1] if i + 1 < len(spans) and spans[i + 1].kind == "text" else None
+        moved = False
+        while prev is not None and _blank(sp.glyphs[0]):
+            prev.glyphs.append(sp.glyphs.pop(0))
+            moved = True
+        while nxt is not None and _blank(sp.glyphs[-1]):
+            nxt.glyphs.insert(0, sp.glyphs.pop())
+            moved = True
+        if moved:
+            for x in (prev, sp, nxt):
+                if x is not None:
+                    _fit(x)
+    return spans
 
 
 #: one short word that joins two formulas of a display (`or`, `and`, `und`, `where`)
@@ -1838,6 +1879,10 @@ def _spans_of(line: "LineNode") -> list[Span]:
         """
         if len(run) > 6:
             return False
+        # A WORD BEHIND A SPACE THE PAGE DRAWS is prose: Word sets its spaces as glyphs at gap 0, and
+        # lib:2ffb2566c9f4 p78's `, and ` between `φ` and `θ` passed as six single characters
+        if any(_drawn_space(g) for g in run) and re.search(r"[A-Za-z]{2}", "".join(g.text or "" for g in run)):
+            return False
         for g in run:
             t = g.text
             if len(t) != 1:
@@ -1872,6 +1917,13 @@ def _spans_of(line: "LineNode") -> list[Span]:
         # let short words -- `the`, `of`, `is` -- next to an equation be
         # absorbed as operator names once run-splitting got finer.
         if gap >= 0.35 * (wg or 0.22 * max(a[-1].size, b[0].size)):
+            return False
+        # A SPACE THE PAGE DRAWS is a word space at gap 0: Word sets it as a glyph (lib:2ffb2566c9f4 p78's
+        # `ς, φ, and θ` read `$\varsigma, \phi, \text{and} \theta$`)
+        # ...beside a WORD: around an operator Word draws its spaces too (`N × N`, `3 × 3`)
+        if ((_drawn_space(a[-1]) or _drawn_space(b[0]))
+                and any(sum(c.isalpha() for c in "".join(x.text or "" for x in r)) >= 2
+                        for r in (a, b) if not _ismath(r[0]))):
             return False
         # ... and the two runs must actually MEET on the page. A big CMEX
         # radical descends far below its origin: its baseline sits on this
@@ -1948,12 +2000,16 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 # in the prose: absorption wanted maths on both sides. As
                 # many closers as the maths run before them leaves open are
                 # taken; any further one is the prose's own bracket.
-                if not absorb and left_any and run and all(
-                        g.text.strip() in (")", "]") for g in run):
+                # the LEADING closers of a run, also where the prose follows behind a space the page draws
+                # (lib:2ffb2566c9f4 p78's `$R_{x} (\varsigma$), we have`: Word's `), we have` is one run)
+                _lead = 0
+                while _lead < len(run) and run[_lead].text.strip() in (")", "]"):
+                    _lead += 1
+                if not absorb and left_any and _lead and (_lead == len(run) or _drawn_space(run[_lead]) or run[_lead].text.strip() in (",", ".", ";", ":")):
                     left_txt = "".join(g.text for g in runs[i - 1])
                     open_ = (left_txt.count("(") - left_txt.count(")")
                              + left_txt.count("[") - left_txt.count("]"))
-                    k = min(max(open_, 0), len(run))
+                    k = min(max(open_, 0), _lead)
                     if k:
                         if k < len(run):
                             runs.insert(i + 1, run[k:])
@@ -8574,6 +8630,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # the point is to stop a type error, not to invent an encoding.
                 if isinstance(gname, (bytes, bytearray)):
                     gname = bytes(gname).decode("latin-1", "replace")
+                # A SYMBOL FACE NAMES ITS GREEK BY THE LATIN CODE in Word's SymbolItalic: `q` is its theta
+                _symbol = texmap.symbol_letter(o.fontname, gname)
+                if _symbol is not None:
+                    gname = _symbol[0]
                 _rect, _estimated = _sane_rect_marked(
                     o.bbox, o.matrix[5], o.size)
                 if (_wcm := texmap.word_cm_width(o.fontname, o.cid)) is not None:
@@ -8583,8 +8643,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         id=f"p{pno}g{_rn if (_rn := getattr(o, 'record_n', None)) is not None else n}",
                         page=pno,
                         rect=_rect, rect_estimated=_estimated,
-                        text=_spell_glyph(o.get_text(), gname, o.cid,
-                                          o.fontname),
+                        text=(_symbol[1] if _symbol is not None else
+                              _spell_glyph(o.get_text(), gname, o.cid, o.fontname)),
                         cid=o.cid, glyphname=gname,
                         fontname=o.fontname, family=fam,
                         # B4 (a) — A ROTATED GLYPH'S SIZE IS ITS TYPE SIZE.

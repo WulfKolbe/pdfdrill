@@ -697,6 +697,35 @@ def unwrap_emphasis(text: str) -> str:
     return "".join(out)
 
 
+#: Adobe's Symbol encoding on its Latin codes: the Greek letter each one is (`q` is theta, `V` final sigma)
+_SYMBOL_LETTERS = {
+    "A": ("Alpha", "\u0391"), "B": ("Beta", "\u0392"), "C": ("Chi", "\u03a7"), "D": ("Delta", "\u0394"),
+    "E": ("Epsilon", "\u0395"), "F": ("Phi", "\u03a6"), "G": ("Gamma", "\u0393"), "H": ("Eta", "\u0397"),
+    "I": ("Iota", "\u0399"), "J": ("theta1", "\u03d1"), "K": ("Kappa", "\u039a"), "L": ("Lambda", "\u039b"),
+    "M": ("Mu", "\u039c"), "N": ("Nu", "\u039d"), "O": ("Omicron", "\u039f"), "P": ("Pi", "\u03a0"),
+    "Q": ("Theta", "\u0398"), "R": ("Rho", "\u03a1"), "S": ("Sigma", "\u03a3"), "T": ("Tau", "\u03a4"),
+    "U": ("Upsilon", "\u03a5"), "V": ("sigma1", "\u03c2"), "W": ("Omega", "\u03a9"), "X": ("Xi", "\u039e"),
+    "Y": ("Psi", "\u03a8"), "Z": ("Zeta", "\u0396"),
+    "a": ("alpha", "\u03b1"), "b": ("beta", "\u03b2"), "c": ("chi", "\u03c7"), "d": ("delta", "\u03b4"),
+    "e": ("epsilon", "\u03b5"), "f": ("phi", "\u03c6"), "g": ("gamma", "\u03b3"), "h": ("eta", "\u03b7"),
+    "i": ("iota", "\u03b9"), "j": ("phi1", "\u03d5"), "k": ("kappa", "\u03ba"), "l": ("lambda", "\u03bb"),
+    "m": ("mu", "\u03bc"), "n": ("nu", "\u03bd"), "o": ("omicron", "\u03bf"), "p": ("pi", "\u03c0"),
+    "q": ("theta", "\u03b8"), "r": ("rho", "\u03c1"), "s": ("sigma", "\u03c3"), "t": ("tau", "\u03c4"),
+    "u": ("upsilon", "\u03c5"), "v": ("omega1", "\u03d6"), "w": ("omega", "\u03c9"), "x": ("xi", "\u03be"),
+    "y": ("psi", "\u03c8"), "z": ("zeta", "\u03b6"),
+}
+
+
+def symbol_letter(fontname: str | None, glyphname: str | None) -> "tuple[str, str] | None":
+    """(glyph name, character) of a Symbol face's glyph that the font names by its Latin CODE: Word's SymbolItalic
+    (lib:2ffb2566c9f4 p78) names its theta `q` and its final sigma `V`, which the page means as Symbol's Greek,
+    and the reading said `q` and `V`. None for any other font or name."""
+    base = (fontname or "").split("+")[-1]
+    if not glyphname or not re.match(r"Symbol(?:MT)?(?:[,-]?(?:Italic|Oblique|Bold|BoldItalic))?$", base):
+        return None
+    return _SYMBOL_LETTERS.get(glyphname)
+
+
 @functools.lru_cache(maxsize=None)
 def family_of(fontname: str) -> str:
     base = fontname.split("+")[-1]
@@ -1975,7 +2004,8 @@ _SYMBOL_PUA = {
 #: because that is the only thing distinguishing these slots from any other
 #: font's internal numbering. A subset prefix (`ABCDEE+Symbol`) is still Symbol.
 _SYMBOL_FONT = re.compile(r"(?:^|\+)Symbol(?:MT|PS)?\b", re.I)
-_ADOBE_SYMBOL = re.compile(r"(?:^|\+)(?:Symbol(?:MT|PS)?|StandardSymL)\b", re.I)
+#: ...and Word's SymbolItalic, whose Greek `symbol_letter` names (lib:2ffb2566c9f4 p78)
+_ADOBE_SYMBOL = re.compile(r"(?:^|\+)(?:Symbol(?:MT|PS)?(?:,?Italic)?|StandardSymL)\b", re.I)
 _LASY_FONT = re.compile(r"(?:^|\+)lasy[b]?\d*$", re.I)
 _LASY_SLOT = {"a1": r"\lhd", "a2": r"\unlhd", "a3": r"\rhd", "a4": r"\unrhd",
               # ...and the rest of latexsym.sty's `\DeclareMathSymbol`s (lasy.mf's `beginchar` codes, decimal):
