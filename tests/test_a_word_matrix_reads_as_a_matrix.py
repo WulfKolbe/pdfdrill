@@ -70,3 +70,12 @@ def test_the_matrix_is_built():
     tex = " ".join(dm.span_latex(s) or "" for s in line.spans if s.kind == "math")
     assert r"\begin{matrix}1 & 0 & 0 \\ 0 & " in tex, tex
     assert tex.startswith(r"R_{x}"), tex
+
+
+def test_its_cos_and_sin_are_operators():
+    r"""`cos` and `sin` in Times-Roman are `\cos` and `\sin`: `\text{cos}\varsigma` set no thin space."""
+    gs = _glyphs()
+    line = dm.LineNode(id="l", page=1, rect=(232.2, 174.7, 351.1, 220.6), type="text", glyphs=gs)
+    tex = " ".join(dm.span_latex(s) or "" for s in line.spans if s.kind == "math")
+    assert r"\cos\varsigma & \sin\varsigma" in tex, tex
+    assert r"\text{cos}" not in tex, tex

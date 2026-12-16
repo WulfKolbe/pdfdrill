@@ -1960,6 +1960,11 @@ def _in_running_text(g: GlyphNode) -> bool:
     return bool(_RUNNING_TEXT[0]) and (g.fontname or "").split("+")[-1] == _RUNNING_TEXT[0]
 
 
+# the names LaTeX itself defines as commands (amsopn.sty's `\DeclareMathOperator` list, as texmap holds it)
+_OPERATOR_COMMANDS = frozenset(n for n in __import__("pdfreader.texmap", fromlist=["OPERATOR_NAMES"]).OPERATOR_NAMES
+                               if n.isalpha() and n.isascii() and not n.startswith("var"))
+
+
 def _word_tex(name: str, g: GlyphNode) -> str:
     r"""An upright word inside maths, in the face the page set it in (`g` is one of its letters).
 
@@ -2127,6 +2132,11 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
         taken.update(idx)
         name = "".join(x.text for x in run)
         tex = _word_tex(name, g)
+        # AN OPERATOR NAME IS ITS COMMAND: lib:2ffb2566c9f4 p78's matrices are Word's, their `cos` and `sin` in
+        # Times-Roman, and `\text{cos}\varsigma` set no thin space before its argument. `\cos` does, in the
+        # page's maths roman (a non-bold, upright, non-typewriter word only; `\operatorname` names stay words).
+        if (name in _OPERATOR_COMMANDS and not _is_bold(g.fontname) and tex.startswith((r"\text{", r"\mathrm{"))):
+            tex = "\\" + name
         rect = (run[0].rect[0], min(x.rect[1] for x in run),
                 run[-1].rect[2], max(x.rect[3] for x in run))
         out.append(GlyphNode(
