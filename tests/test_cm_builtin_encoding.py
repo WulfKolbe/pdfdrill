@@ -75,8 +75,9 @@ def test_manfnts_codes_do_not_leak_into_cmsy_or_the_other_way():
                           {}, cid_glyphs) == "⟨"
     assert _resolve_glyph({"text": "(cid:104)", "font": "X+manfnt"},
                           {}, cid_glyphs) == "(cid:104)"
+    # CMSY's own 127 is its spade (cmsy10.pfb's built-in encoding), never manfnt's warning sign
     assert _resolve_glyph({"text": "(cid:127)", "font": "X+CMSY10"},
-                          {}, cid_glyphs) == "(cid:127)"
+                          {}, cid_glyphs) == "\u2660"
 
 
 def test_the_two_manfnt_signs_are_stand_ins_and_the_penny_is_not():

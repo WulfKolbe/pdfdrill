@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "abafabd41e3c75cbc7022f0a0ea02f49e693a06f0b00abc82df354bb07ee42bb",
+"texmap_sha256": "ffec27ee01ab624624a79ccaedce5614e9eb950afde3ec6927515149e7d8fe67",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -3122,6 +3122,56 @@ null
 ]
 },
 "math-extension": {
+"angbracketleftBig": [
+"\\Bigl\\langle",
+"delimiter",
+null
+],
+"angbracketleftBigg": [
+"\\Biggl\\langle",
+"delimiter",
+null
+],
+"angbracketleftbig": [
+"\\bigl\\langle",
+"delimiter",
+null
+],
+"angbracketleftbigg": [
+"\\biggl\\langle",
+"delimiter",
+null
+],
+"angbracketrightBig": [
+"\\Bigr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightBigg": [
+"\\Biggr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightbig": [
+"\\bigr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightbigg": [
+"\\biggr\\rangle",
+"delimiter",
+null
+],
+"braceleftBig": [
+"\\Bigl\\{",
+"delimiter",
+null
+],
+"braceleftBigg": [
+"\\Biggl\\{",
+"delimiter",
+null
+],
 "braceleftbig": [
 "\\bigl\\{",
 "delimiter",
@@ -3132,8 +3182,23 @@ null
 "delimiter",
 null
 ],
+"bracerightBig": [
+"\\Bigr\\}",
+"delimiter",
+null
+],
+"bracerightBigg": [
+"\\Biggr\\}",
+"delimiter",
+null
+],
 "bracerightbig": [
 "\\bigr\\}",
+"delimiter",
+null
+],
+"bracerightbigg": [
+"\\biggr\\}",
 "delimiter",
 null
 ],
@@ -3177,9 +3242,134 @@ null
 "delimiter",
 null
 ],
+"ceilingleftBig": [
+"\\Bigl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftBigg": [
+"\\Biggl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftbig": [
+"\\bigl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftbigg": [
+"\\biggl\\lceil",
+"delimiter",
+null
+],
+"ceilingrightBig": [
+"\\Bigr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightBigg": [
+"\\Biggr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightbig": [
+"\\bigr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightbigg": [
+"\\biggr\\rceil",
+"delimiter",
+null
+],
+"circledotdisplay": [
+"\\bigodot",
+"bigop",
+null
+],
+"circledottext": [
+"\\bigodot",
+"bigop",
+null
+],
+"circlemultiplydisplay": [
+"\\bigotimes",
+"bigop",
+null
+],
+"circlemultiplytext": [
+"\\bigotimes",
+"bigop",
+null
+],
+"circleplusdisplay": [
+"\\bigoplus",
+"bigop",
+null
+],
+"circleplustext": [
+"\\bigoplus",
+"bigop",
+null
+],
 "contintegraldisplay": [
 "\\oint",
 "bigop",
+null
+],
+"contintegraltext": [
+"\\oint",
+"bigop",
+null
+],
+"coproductdisplay": [
+"\\coprod",
+"bigop",
+null
+],
+"coproducttext": [
+"\\coprod",
+"bigop",
+null
+],
+"floorleftBig": [
+"\\Bigl\\lfloor",
+"delimiter",
+null
+],
+"floorleftBigg": [
+"\\Biggl\\lfloor",
+"delimiter",
+null
+],
+"floorleftbig": [
+"\\bigl\\lfloor",
+"delimiter",
+null
+],
+"floorleftbigg": [
+"\\biggl\\lfloor",
+"delimiter",
+null
+],
+"floorrightBig": [
+"\\Bigr\\rfloor",
+"delimiter",
+null
+],
+"floorrightBigg": [
+"\\Biggr\\rfloor",
+"delimiter",
+null
+],
+"floorrightbig": [
+"\\bigr\\rfloor",
+"delimiter",
+null
+],
+"floorrightbigg": [
+"\\biggr\\rfloor",
+"delimiter",
 null
 ],
 "hatwide": [
@@ -3214,6 +3404,26 @@ null
 ],
 "intersectiontext": [
 "\\bigcap",
+"bigop",
+null
+],
+"logicalanddisplay": [
+"\\bigwedge",
+"bigop",
+null
+],
+"logicalandtext": [
+"\\bigwedge",
+"bigop",
+null
+],
+"logicalordisplay": [
+"\\bigvee",
+"bigop",
+null
+],
+"logicalortext": [
+"\\bigvee",
 "bigop",
 null
 ],
@@ -3292,9 +3502,44 @@ null
 "rule",
 null
 ],
+"radicalbt": [
+"\\sqrt",
+"rule",
+null
+],
 "radicalex": [
 "\\sqrt",
 "rule",
+null
+],
+"radicaltp": [
+"\\sqrt",
+"rule",
+null
+],
+"radicalvertex": [
+"\\sqrt",
+"rule",
+null
+],
+"slashBig": [
+"\\Big/",
+"delimiter",
+null
+],
+"slashBigg": [
+"\\Bigg/",
+"delimiter",
+null
+],
+"slashbig": [
+"\\big/",
+"delimiter",
+null
+],
+"slashbigg": [
+"\\bigg/",
+"delimiter",
 null
 ],
 "summationdisplay": [
@@ -3334,6 +3579,26 @@ null
 ],
 "uniondisplay": [
 "\\bigcup",
+"bigop",
+null
+],
+"unionmultidisplay": [
+"\\biguplus",
+"bigop",
+null
+],
+"unionmultitext": [
+"\\biguplus",
+"bigop",
+null
+],
+"unionsqdisplay": [
+"\\bigsqcup",
+"bigop",
+null
+],
+"unionsqtext": [
+"\\bigsqcup",
 "bigop",
 null
 ],
@@ -6230,6 +6495,46 @@ null
 "atom",
 null
 ],
+"angbracketleftBig": [
+"\\Bigl\\langle",
+"delimiter",
+null
+],
+"angbracketleftBigg": [
+"\\Biggl\\langle",
+"delimiter",
+null
+],
+"angbracketleftbig": [
+"\\bigl\\langle",
+"delimiter",
+null
+],
+"angbracketleftbigg": [
+"\\biggl\\langle",
+"delimiter",
+null
+],
+"angbracketrightBig": [
+"\\Bigr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightBigg": [
+"\\Biggr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightbig": [
+"\\bigr\\rangle",
+"delimiter",
+null
+],
+"angbracketrightbigg": [
+"\\biggr\\rangle",
+"delimiter",
+null
+],
 "asterisk": [
 "*",
 "atom",
@@ -6255,6 +6560,16 @@ null
 "atom",
 null
 ],
+"braceleftBig": [
+"\\Bigl\\{",
+"delimiter",
+null
+],
+"braceleftBigg": [
+"\\Biggl\\{",
+"delimiter",
+null
+],
 "braceleftbig": [
 "\\bigl\\{",
 "delimiter",
@@ -6270,8 +6585,23 @@ null
 "atom",
 null
 ],
+"bracerightBig": [
+"\\Bigr\\}",
+"delimiter",
+null
+],
+"bracerightBigg": [
+"\\Biggr\\}",
+"delimiter",
+null
+],
 "bracerightbig": [
 "\\bigr\\}",
+"delimiter",
+null
+],
+"bracerightbigg": [
+"\\biggr\\}",
 "delimiter",
 null
 ],
@@ -6335,6 +6665,76 @@ null
 "accent",
 null
 ],
+"ceilingleftBig": [
+"\\Bigl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftBigg": [
+"\\Biggl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftbig": [
+"\\bigl\\lceil",
+"delimiter",
+null
+],
+"ceilingleftbigg": [
+"\\biggl\\lceil",
+"delimiter",
+null
+],
+"ceilingrightBig": [
+"\\Bigr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightBigg": [
+"\\Biggr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightbig": [
+"\\bigr\\rceil",
+"delimiter",
+null
+],
+"ceilingrightbigg": [
+"\\biggr\\rceil",
+"delimiter",
+null
+],
+"circledotdisplay": [
+"\\bigodot",
+"bigop",
+null
+],
+"circledottext": [
+"\\bigodot",
+"bigop",
+null
+],
+"circlemultiplydisplay": [
+"\\bigotimes",
+"bigop",
+null
+],
+"circlemultiplytext": [
+"\\bigotimes",
+"bigop",
+null
+],
+"circleplusdisplay": [
+"\\bigoplus",
+"bigop",
+null
+],
+"circleplustext": [
+"\\bigoplus",
+"bigop",
+null
+],
 "circumflex": [
 "\\hat",
 "accent",
@@ -6352,6 +6752,21 @@ null
 ],
 "contintegraldisplay": [
 "\\oint",
+"bigop",
+null
+],
+"contintegraltext": [
+"\\oint",
+"bigop",
+null
+],
+"coproductdisplay": [
+"\\coprod",
+"bigop",
+null
+],
+"coproducttext": [
+"\\coprod",
 "bigop",
 null
 ],
@@ -6440,6 +6855,46 @@ null
 "atom",
 null
 ],
+"floorleftBig": [
+"\\Bigl\\lfloor",
+"delimiter",
+null
+],
+"floorleftBigg": [
+"\\Biggl\\lfloor",
+"delimiter",
+null
+],
+"floorleftbig": [
+"\\bigl\\lfloor",
+"delimiter",
+null
+],
+"floorleftbigg": [
+"\\biggl\\lfloor",
+"delimiter",
+null
+],
+"floorrightBig": [
+"\\Bigr\\rfloor",
+"delimiter",
+null
+],
+"floorrightBigg": [
+"\\Biggr\\rfloor",
+"delimiter",
+null
+],
+"floorrightbig": [
+"\\bigr\\rfloor",
+"delimiter",
+null
+],
+"floorrightbigg": [
+"\\biggr\\rfloor",
+"delimiter",
+null
+],
 "four": [
 "4",
 "atom",
@@ -6488,6 +6943,26 @@ null
 "less": [
 "<",
 "atom",
+null
+],
+"logicalanddisplay": [
+"\\bigwedge",
+"bigop",
+null
+],
+"logicalandtext": [
+"\\bigwedge",
+"bigop",
+null
+],
+"logicalordisplay": [
+"\\bigvee",
+"bigop",
+null
+],
+"logicalortext": [
+"\\bigvee",
+"bigop",
 null
 ],
 "macron": [
@@ -6630,6 +7105,26 @@ null
 "atom",
 null
 ],
+"slashBig": [
+"\\Big/",
+"delimiter",
+null
+],
+"slashBigg": [
+"\\Bigg/",
+"delimiter",
+null
+],
+"slashbig": [
+"\\big/",
+"delimiter",
+null
+],
+"slashbigg": [
+"\\bigg/",
+"delimiter",
+null
+],
 "summationdisplay": [
 "\\sum",
 "bigop",
@@ -6672,6 +7167,26 @@ null
 ],
 "uniondisplay": [
 "\\bigcup",
+"bigop",
+null
+],
+"unionmultidisplay": [
+"\\biguplus",
+"bigop",
+null
+],
+"unionmultitext": [
+"\\biguplus",
+"bigop",
+null
+],
+"unionsqdisplay": [
+"\\bigsqcup",
+"bigop",
+null
+],
+"unionsqtext": [
+"\\bigsqcup",
 "bigop",
 null
 ],
@@ -7129,26 +7644,71 @@ null
 "cid_tables": {
 "cm": {
 "CMBX": {
+"0": "Gamma",
 "1": "Delta",
+"2": "Theta",
+"3": "Lambda",
+"4": "Xi",
+"5": "Pi",
 "6": "Sigma",
+"7": "Upsilon",
 "8": "Phi",
+"9": "Psi",
+"10": "Omega",
 "11": "ff",
 "12": "fi",
+"13": "fl",
+"14": "ffi",
+"15": "ffl",
+"16": "dotlessi",
+"17": "dotlessj",
+"18": "grave",
+"19": "acute",
+"20": "caron",
+"21": "breve",
+"22": "macron",
+"23": "ring",
+"24": "cedilla",
+"25": "germandbls",
+"26": "ae",
+"27": "oe",
+"28": "oslash",
+"29": "AE",
+"30": "OE",
+"31": "Oslash",
+"32": "suppress",
+"33": "exclam",
+"34": "quotedblright",
+"35": "numbersign",
+"36": "dollar",
+"37": "percent",
+"38": "ampersand",
+"39": "quoteright",
 "40": "parenleft",
 "41": "parenright",
+"42": "asterisk",
+"43": "plus",
 "44": "comma",
 "45": "hyphen",
 "46": "period",
+"47": "slash",
 "48": "zero",
 "49": "one",
 "50": "two",
 "51": "three",
 "52": "four",
 "53": "five",
+"54": "six",
 "55": "seven",
 "56": "eight",
+"57": "nine",
 "58": "colon",
+"59": "semicolon",
+"60": "exclamdown",
+"61": "equal",
+"62": "questiondown",
 "63": "question",
+"64": "at",
 "65": "A",
 "66": "B",
 "67": "C",
@@ -7158,6 +7718,7 @@ null
 "71": "G",
 "72": "H",
 "73": "I",
+"74": "J",
 "75": "K",
 "76": "L",
 "77": "M",
@@ -7170,10 +7731,16 @@ null
 "84": "T",
 "85": "U",
 "86": "V",
+"87": "W",
 "88": "X",
 "89": "Y",
 "90": "Z",
+"91": "bracketleft",
+"92": "quotedblleft",
+"93": "bracketright",
 "94": "circumflex",
+"95": "dotaccent",
+"96": "quoteleft",
 "97": "a",
 "98": "b",
 "99": "c",
@@ -7199,27 +7766,62 @@ null
 "119": "w",
 "120": "x",
 "121": "y",
-"122": "z"
+"122": "z",
+"123": "endash",
+"124": "emdash",
+"125": "hungarumlaut",
+"126": "tilde",
+"127": "dieresis"
 },
 "CMEX": {
 "0": "parenleftbig",
 "1": "parenrightbig",
 "2": "bracketleftbig",
 "3": "bracketrightbig",
+"4": "floorleftbig",
+"5": "floorrightbig",
+"6": "ceilingleftbig",
+"7": "ceilingrightbig",
 "8": "braceleftbig",
 "9": "bracerightbig",
+"10": "angbracketleftbig",
+"11": "angbracketrightbig",
 "12": "vextendsingle",
+"13": "vextenddouble",
+"14": "slashbig",
+"15": "backslashbig",
 "16": "parenleftBig",
 "17": "parenrightBig",
 "18": "parenleftbigg",
 "19": "parenrightbigg",
 "20": "bracketleftbigg",
 "21": "bracketrightbigg",
+"22": "floorleftbigg",
+"23": "floorrightbigg",
+"24": "ceilingleftbigg",
+"25": "ceilingrightbigg",
 "26": "braceleftbigg",
+"27": "bracerightbigg",
+"28": "angbracketleftbigg",
+"29": "angbracketrightbigg",
+"30": "slashbigg",
+"31": "backslashbigg",
 "32": "parenleftBigg",
 "33": "parenrightBigg",
 "34": "bracketleftBigg",
 "35": "bracketrightBigg",
+"36": "floorleftBigg",
+"37": "floorrightBigg",
+"38": "ceilingleftBigg",
+"39": "ceilingrightBigg",
+"40": "braceleftBigg",
+"41": "bracerightBigg",
+"42": "angbracketleftBigg",
+"43": "angbracketrightBigg",
+"44": "slashBigg",
+"45": "backslashBigg",
+"46": "slashBig",
+"47": "backslashBig",
 "48": "parenlefttp",
 "49": "parenrighttp",
 "50": "bracketlefttp",
@@ -7228,25 +7830,78 @@ null
 "53": "bracketrightbt",
 "54": "bracketleftex",
 "55": "bracketrightex",
+"56": "bracelefttp",
+"57": "bracerighttp",
+"58": "braceleftbt",
+"59": "bracerightbt",
+"60": "braceleftmid",
+"61": "bracerightmid",
+"62": "braceex",
+"63": "arrowvertex",
 "64": "parenleftbt",
 "65": "parenrightbt",
+"66": "parenleftex",
+"67": "parenrightex",
+"68": "angbracketleftBig",
+"69": "angbracketrightBig",
+"70": "unionsqtext",
+"71": "unionsqdisplay",
+"72": "contintegraltext",
 "73": "contintegraldisplay",
+"74": "circledottext",
+"75": "circledotdisplay",
+"76": "circleplustext",
+"77": "circleplusdisplay",
+"78": "circlemultiplytext",
+"79": "circlemultiplydisplay",
 "80": "summationtext",
 "81": "producttext",
+"82": "integraltext",
+"83": "uniontext",
+"84": "intersectiontext",
+"85": "unionmultitext",
+"86": "logicalandtext",
+"87": "logicalortext",
 "88": "summationdisplay",
 "89": "productdisplay",
 "90": "integraldisplay",
+"91": "uniondisplay",
+"92": "intersectiondisplay",
+"93": "unionmultidisplay",
+"94": "logicalanddisplay",
+"95": "logicalordisplay",
+"96": "coproducttext",
+"97": "coproductdisplay",
+"98": "hatwide",
+"99": "hatwider",
+"100": "hatwidest",
 "101": "tildewide",
+"102": "tildewider",
+"103": "tildewidest",
 "104": "bracketleftBig",
 "105": "bracketrightBig",
+"106": "floorleftBig",
+"107": "floorrightBig",
+"108": "ceilingleftBig",
+"109": "ceilingrightBig",
+"110": "braceleftBig",
+"111": "bracerightBig",
 "112": "radicalbig",
 "113": "radicalBig",
 "114": "radicalbigg",
 "115": "radicalBigg",
+"116": "radicalbt",
+"117": "radicalvertex",
+"118": "radicaltp",
+"119": "arrowvertexdbl",
+"120": "arrowtp",
+"121": "arrowbt",
 "122": "bracehtipdownleft",
 "123": "bracehtipdownright",
 "124": "bracehtipupleft",
-"125": "bracehtipupright"
+"125": "bracehtipupright",
+"126": "arrowdbltp",
+"127": "arrowdblbt"
 },
 "CMMI": {
 "0": "Gamma",
@@ -7284,7 +7939,29 @@ null
 "32": "psi",
 "33": "omega",
 "34": "epsilon",
+"35": "theta1",
+"36": "pi1",
+"37": "rho1",
+"38": "sigma1",
 "39": "phi1",
+"40": "arrowlefttophalf",
+"41": "arrowleftbothalf",
+"42": "arrowrighttophalf",
+"43": "arrowrightbothalf",
+"44": "arrowhookleft",
+"45": "arrowhookright",
+"46": "triangleright",
+"47": "triangleleft",
+"48": "zerooldstyle",
+"49": "oneoldstyle",
+"50": "twooldstyle",
+"51": "threeoldstyle",
+"52": "fouroldstyle",
+"53": "fiveoldstyle",
+"54": "sixoldstyle",
+"55": "sevenoldstyle",
+"56": "eightoldstyle",
+"57": "nineoldstyle",
 "58": "period",
 "59": "comma",
 "60": "less",
@@ -7318,6 +7995,11 @@ null
 "88": "X",
 "89": "Y",
 "90": "Z",
+"91": "flat",
+"92": "natural",
+"93": "sharp",
+"94": "slurbelow",
+"95": "slurabove",
 "96": "lscript",
 "97": "a",
 "98": "b",
@@ -7344,7 +8026,12 @@ null
 "119": "w",
 "120": "x",
 "121": "y",
-"122": "z"
+"122": "z",
+"123": "dotlessi",
+"124": "dotlessj",
+"125": "weierstrass",
+"126": "vector",
+"127": "tie"
 },
 "CMR": {
 "0": "Gamma",
@@ -7379,6 +8066,7 @@ null
 "29": "AE",
 "30": "OE",
 "31": "Oslash",
+"32": "suppress",
 "33": "exclam",
 "34": "quotedblright",
 "35": "numbersign",
@@ -7510,60 +8198,199 @@ null
 "31": "follows",
 "32": "arrowleft",
 "33": "arrowright",
+"34": "arrowup",
+"35": "arrowdown",
 "36": "arrowboth",
+"37": "arrownortheast",
+"38": "arrowsoutheast",
 "39": "similarequal",
+"40": "arrowdblleft",
 "41": "arrowdblright",
+"42": "arrowdblup",
+"43": "arrowdbldown",
+"44": "arrowdblboth",
+"45": "arrownorthwest",
+"46": "arrowsouthwest",
 "47": "proportional",
 "48": "prime",
 "49": "infinity",
 "50": "element",
+"51": "owner",
+"52": "triangle",
+"53": "triangleinv",
 "54": "negationslash",
+"55": "mapsto",
 "56": "universal",
+"57": "existential",
+"58": "logicalnot",
+"59": "emptyset",
+"60": "Rfractur",
+"61": "Ifractur",
 "62": "latticetop",
+"63": "perpendicular",
+"64": "aleph",
+"65": "A",
+"66": "B",
 "67": "C",
 "68": "D",
 "69": "E",
 "70": "F",
+"71": "G",
 "72": "H",
+"73": "I",
+"74": "J",
 "75": "K",
 "76": "L",
 "77": "M",
 "78": "N",
 "79": "O",
 "80": "P",
+"81": "Q",
+"82": "R",
 "83": "S",
+"84": "T",
+"85": "U",
+"86": "V",
 "87": "W",
 "88": "X",
+"89": "Y",
 "90": "Z",
 "91": "union",
+"92": "intersection",
+"93": "unionmulti",
 "94": "logicaland",
+"95": "logicalor",
+"96": "turnstileleft",
+"97": "turnstileright",
 "98": "floorleft",
 "99": "floorright",
+"100": "ceilingleft",
+"101": "ceilingright",
 "102": "braceleft",
 "103": "braceright",
 "104": "angbracketleft",
 "105": "angbracketright",
 "106": "bar",
 "107": "bardbl",
+"108": "arrowbothv",
+"109": "arrowdblbothv",
 "110": "backslash",
+"111": "wreathproduct",
 "112": "radical",
+"113": "coproduct",
 "114": "nabla",
-"121": "dagger"
+"115": "integral",
+"116": "unionsq",
+"117": "intersectionsq",
+"118": "subsetsqequal",
+"119": "supersetsqequal",
+"120": "section",
+"121": "dagger",
+"122": "daggerdbl",
+"123": "paragraph",
+"124": "club",
+"125": "diamond",
+"126": "heart",
+"127": "spade"
 },
 "CMTI": {
+"0": "Gamma",
+"1": "Delta",
+"2": "Theta",
+"3": "Lambda",
+"4": "Xi",
+"5": "Pi",
+"6": "Sigma",
+"7": "Upsilon",
+"8": "Phi",
+"9": "Psi",
+"10": "Omega",
+"11": "ff",
 "12": "fi",
+"13": "fl",
+"14": "ffi",
+"15": "ffl",
+"16": "dotlessi",
+"17": "dotlessj",
+"18": "grave",
+"19": "acute",
+"20": "caron",
+"21": "breve",
+"22": "macron",
+"23": "ring",
+"24": "cedilla",
+"25": "germandbls",
+"26": "ae",
+"27": "oe",
+"28": "oslash",
+"29": "AE",
+"30": "OE",
+"31": "Oslash",
+"32": "suppress",
+"33": "exclam",
+"34": "quotedblright",
+"35": "numbersign",
+"36": "sterling",
+"37": "percent",
+"38": "ampersand",
+"39": "quoteright",
+"40": "parenleft",
+"41": "parenright",
+"42": "asterisk",
+"43": "plus",
 "44": "comma",
 "45": "hyphen",
 "46": "period",
+"47": "slash",
 "48": "zero",
 "49": "one",
+"50": "two",
+"51": "three",
+"52": "four",
+"53": "five",
+"54": "six",
+"55": "seven",
+"56": "eight",
+"57": "nine",
+"58": "colon",
+"59": "semicolon",
+"60": "exclamdown",
+"61": "equal",
+"62": "questiondown",
+"63": "question",
+"64": "at",
 "65": "A",
 "66": "B",
+"67": "C",
+"68": "D",
 "69": "E",
+"70": "F",
+"71": "G",
+"72": "H",
+"73": "I",
+"74": "J",
+"75": "K",
 "76": "L",
+"77": "M",
+"78": "N",
+"79": "O",
 "80": "P",
+"81": "Q",
+"82": "R",
 "83": "S",
 "84": "T",
+"85": "U",
+"86": "V",
+"87": "W",
+"88": "X",
+"89": "Y",
+"90": "Z",
+"91": "bracketleft",
+"92": "quotedblleft",
+"93": "bracketright",
+"94": "circumflex",
+"95": "dotaccent",
+"96": "quoteleft",
 "97": "a",
 "98": "b",
 "99": "c",
@@ -7574,26 +8401,287 @@ null
 "104": "h",
 "105": "i",
 "106": "j",
+"107": "k",
 "108": "l",
 "109": "m",
 "110": "n",
 "111": "o",
 "112": "p",
+"113": "q",
 "114": "r",
 "115": "s",
 "116": "t",
 "117": "u",
+"118": "v",
 "119": "w",
 "120": "x",
-"121": "y"
+"121": "y",
+"122": "z",
+"123": "endash",
+"124": "emdash",
+"125": "hungarumlaut",
+"126": "tilde",
+"127": "dieresis"
 },
 "CMTT": {
+"0": "Gamma",
+"1": "Delta",
+"2": "Theta",
+"3": "Lambda",
+"4": "Xi",
+"5": "Pi",
+"6": "Sigma",
+"7": "Upsilon",
+"8": "Phi",
+"9": "Psi",
+"10": "Omega",
+"11": "arrowup",
+"12": "arrowdown",
+"13": "quotesingle",
+"14": "exclamdown",
+"15": "questiondown",
+"16": "dotlessi",
+"17": "dotlessj",
+"18": "grave",
+"19": "acute",
+"20": "caron",
+"21": "breve",
+"22": "macron",
+"23": "ring",
+"24": "cedilla",
+"25": "germandbls",
+"26": "ae",
+"27": "oe",
+"28": "oslash",
+"29": "AE",
+"30": "OE",
+"31": "Oslash",
+"32": "visiblespace",
+"33": "exclam",
+"34": "quotedbl",
+"35": "numbersign",
+"36": "dollar",
+"37": "percent",
+"38": "ampersand",
+"39": "quoteright",
+"40": "parenleft",
+"41": "parenright",
+"42": "asterisk",
+"43": "plus",
+"44": "comma",
+"45": "hyphen",
+"46": "period",
+"47": "slash",
+"48": "zero",
+"49": "one",
+"50": "two",
+"51": "three",
+"52": "four",
+"53": "five",
+"54": "six",
+"55": "seven",
+"56": "eight",
+"57": "nine",
+"58": "colon",
+"59": "semicolon",
+"60": "less",
+"61": "equal",
+"62": "greater",
+"63": "question",
+"64": "at",
+"65": "A",
+"66": "B",
+"67": "C",
+"68": "D",
+"69": "E",
+"70": "F",
+"71": "G",
+"72": "H",
+"73": "I",
+"74": "J",
+"75": "K",
+"76": "L",
+"77": "M",
+"78": "N",
+"79": "O",
+"80": "P",
+"81": "Q",
+"82": "R",
+"83": "S",
+"84": "T",
+"85": "U",
+"86": "V",
+"87": "W",
+"88": "X",
+"89": "Y",
+"90": "Z",
+"91": "bracketleft",
+"92": "backslash",
+"93": "bracketright",
+"94": "asciicircum",
+"95": "underscore",
+"96": "quoteleft",
+"97": "a",
+"98": "b",
+"99": "c",
+"100": "d",
 "101": "e",
+"102": "f",
+"103": "g",
+"104": "h",
+"105": "i",
+"106": "j",
+"107": "k",
+"108": "l",
+"109": "m",
+"110": "n",
+"111": "o",
+"112": "p",
 "113": "q",
-"116": "t"
+"114": "r",
+"115": "s",
+"116": "t",
+"117": "u",
+"118": "v",
+"119": "w",
+"120": "x",
+"121": "y",
+"122": "z",
+"123": "braceleft",
+"124": "bar",
+"125": "braceright",
+"126": "asciitilde",
+"127": "dieresis"
 },
 "MSAM": {
-"3": "square"
+"0": "squaredot",
+"1": "squareplus",
+"2": "squaremultiply",
+"3": "square",
+"4": "squaresolid",
+"5": "squaresmallsolid",
+"6": "diamond",
+"7": "diamondsolid",
+"8": "clockwise",
+"9": "anticlockwise",
+"10": "harpoonleftright",
+"11": "harpoonrightleft",
+"12": "squareminus",
+"13": "forces",
+"14": "forcesbar",
+"15": "satisfies",
+"16": "dblarrowheadright",
+"17": "dblarrowheadleft",
+"18": "dblarrowleft",
+"19": "dblarrowright",
+"20": "dblarrowup",
+"21": "dblarrowdwn",
+"22": "harpoonupright",
+"23": "harpoondownright",
+"24": "harpoonupleft",
+"25": "harpoondownleft",
+"26": "arrowtailright",
+"27": "arrowtailleft",
+"28": "arrowparrleftright",
+"29": "arrowparrrightleft",
+"30": "shiftleft",
+"31": "shiftright",
+"32": "squiggleright",
+"33": "squiggleleftright",
+"34": "curlyleft",
+"35": "curlyright",
+"36": "circleequal",
+"37": "followsorequal",
+"38": "greaterorsimilar",
+"39": "greaterorapproxeql",
+"40": "multimap",
+"41": "therefore",
+"42": "because",
+"43": "equalsdots",
+"44": "defines",
+"45": "precedesorequal",
+"46": "lessorsimilar",
+"47": "lessorapproxeql",
+"48": "equalorless",
+"49": "equalorgreater",
+"50": "equalorprecedes",
+"51": "equalorfollows",
+"52": "precedesorcurly",
+"53": "lessdblequal",
+"54": "lessorequalslant",
+"55": "lessorgreater",
+"56": "primereverse",
+"57": "axisshort",
+"58": "equaldotrightleft",
+"59": "equaldotleftright",
+"60": "followsorcurly",
+"61": "greaterdblequal",
+"62": "greaterorequalslant",
+"63": "greaterorless",
+"64": "squareimage",
+"65": "squareoriginal",
+"66": "triangleright",
+"67": "triangleleft",
+"68": "trianglerightequal",
+"69": "triangleleftequal",
+"70": "star",
+"71": "between",
+"72": "triangledownsld",
+"73": "trianglerightsld",
+"74": "triangleleftsld",
+"75": "arrowaxisright",
+"76": "arrowaxisleft",
+"77": "triangle",
+"78": "trianglesolid",
+"79": "triangleinv",
+"80": "ringinequal",
+"81": "lessequalgreater",
+"82": "greaterlessequal",
+"83": "lessdbleqlgreater",
+"84": "greaterdbleqlless",
+"85": "Yen",
+"86": "arrowtripleright",
+"87": "arrowtripleleft",
+"88": "check",
+"89": "orunderscore",
+"90": "nand",
+"91": "perpcorrespond",
+"92": "angle",
+"93": "measuredangle",
+"94": "sphericalangle",
+"95": "proportional",
+"96": "smile",
+"97": "frown",
+"98": "subsetdbl",
+"99": "supersetdbl",
+"100": "uniondbl",
+"101": "intersectiondbl",
+"102": "uprise",
+"103": "downfall",
+"104": "multiopenleft",
+"105": "multiopenright",
+"106": "subsetdblequal",
+"107": "supersetdblequal",
+"108": "difference",
+"109": "geomequivalent",
+"110": "muchless",
+"111": "muchgreater",
+"112": "rightanglenw",
+"113": "rightanglene",
+"114": "circleR",
+"115": "circleS",
+"116": "fork",
+"117": "dotplus",
+"118": "revsimilar",
+"119": "revasymptequal",
+"120": "rightanglesw",
+"121": "rightanglese",
+"122": "maltesecross",
+"123": "complement",
+"124": "intercal",
+"125": "circlering",
+"126": "circleasterisk",
+"127": "circleminus"
 }
 },
 "mathabx": {
