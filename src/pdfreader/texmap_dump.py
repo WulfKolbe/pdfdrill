@@ -16,7 +16,8 @@ Sections:
                    character of the maths-bearing blocks whose answer is not
                    the character itself.
   glyph_names      family -> glyph name -> [latex, kind, package]: what
-                   `texmap.project` answers for every name the tables know.
+                   `texmap.project` answers for every name the tables know; in a
+                   text family also the capital Greek (`texmap.greek_latex`).
   cid_tables       code position -> glyph name, for fonts that state no names:
                    CM (`CM_ENCODING`), mathabx (`MATHABX`), the render-verified
                    `_TEX_SLOTS`, esint (`_ESINT_CID`, LaTeX directly), and the
@@ -113,6 +114,12 @@ def glyph_names() -> dict[str, dict[str, list]]:
             tok = T.project(fam, n)
             if tok.latex is not None:
                 rows[n] = [tok.latex, tok.kind, tok.package]
+        # TeX sets capital Greek in the ROMAN font (OT1 slots 0-10), and `project` answers None for it in a text
+        # family: docmodel_six reads it through `texmap.greek_latex` instead. Written here, so that a reader of this
+        # file finds `\Xi` in cmr10 as pdfdrill does.
+        if fam.startswith("text"):
+            for n in sorted(T._UPPER_GREEK):
+                rows.setdefault(n, [T.greek_latex(n), "atom", None])
         out[fam] = rows
     return out
 

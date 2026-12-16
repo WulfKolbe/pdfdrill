@@ -1484,6 +1484,16 @@ CM_ENCODING["CMSY"].update({
     19: 'reflexsuperset', 23: 'followsequal', 26: 'propersubset', 27: 'propersuperset', 29: 'greatermuch',
     30: 'precedes', 31: 'follows', 32: 'arrowleft'})
 
+# ...AND CMR's (OT1), from the built-in encoding of cmr10.pfb: the corpus had named its Greek capitals only in part,
+# so BaKoMa's and matplotlib's cmr10 left `\Xi`, `\Upsilon`, `\Psi` (4, 7, 9) and the ligatures, accents and
+# letters 15-32 without a name (glyphdrill3-db, 2026-12-16). Only slots the corpus had not named are added.
+for _c, _n in {4: 'Xi', 7: 'Upsilon', 9: 'Psi', 15: 'ffl', 16: 'dotlessi', 17: 'dotlessj', 18: 'grave', 20: 'caron',
+               21: 'breve', 23: 'ring', 24: 'cedilla', 25: 'germandbls', 26: 'ae', 27: 'oe', 28: 'oslash', 29: 'AE',
+               30: 'OE', 31: 'Oslash', 36: 'dollar', 37: 'percent', 38: 'ampersand', 42: 'asterisk',
+               60: 'exclamdown', 62: 'questiondown', 63: 'question', 64: 'at', 88: 'X', 95: 'dotaccent',
+               124: 'emdash', 125: 'hungarumlaut', 127: 'dieresis'}.items():
+    CM_ENCODING["CMR"].setdefault(_c, _n)
+
 #: BAKOMA'S TRUETYPE CM moves TeX's slots 0-32 out of the control range: 0-9 to 0xA1-0xAA, 10-32 to 0xAD-0xC3
 #: (0xAB, 0xAC skipped). A WinAnsi reading of them is `\xa2` for `\Delta`, `\xa9` for `\Phi`, `\xa1` for CMSY's minus
 #: (lib:7ab38efe8335). A Type 1 CM font has no code from 128, so the shift touches no other CM font.

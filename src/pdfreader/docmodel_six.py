@@ -13025,6 +13025,14 @@ def _run_text_raw(glyphs: list[GlyphNode], word_gap: float = 0.0,
                 t = lat
             else:
                 t = _maths_chars(t)
+        # AN ACCENT WITH NOTHING UNDER IT, and a TeX special, in maths. p1810-miliaraki p10's cmr8 dot accent (slot 95)
+        # sits a line above the dotless i it belongs to, so its span is one glyph that cannot be composed, and its
+        # character came from a standard-encoding guess, `_`: written bare, `$_$` sets no line at all. The accent's own
+        # command over an empty group draws the same ink; a `_`, `#`, `%`, `&` the page does draw is escaped.
+        if maths_mode and g.tex is not None and g.tex.kind == "accent" and g.tex.latex:
+            t = g.tex.latex + "{}"
+        elif maths_mode and len(t) == 1 and t in "_#%&":
+            t = "\\" + t
         # A COMMAND MUST END. `_merge_operator_names` collapses the upright
         # letters of `\lg` into one glyph whose text IS the command, and the
         # letters that follow it are a separate run -- so concatenating them
