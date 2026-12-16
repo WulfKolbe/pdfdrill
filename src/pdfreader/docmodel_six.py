@@ -2063,6 +2063,22 @@ def _spans_of(line: "LineNode") -> list[Span]:
                         and _needs_a_right_operand(runs[i - 1][-1])):
                     absorb = True
                     take_left, take_right = True, False
+                # ...AND A NUMBER AT THE HEAD OF A PROSE RUN, where the page draws its spaces: lib:2ffb2566c9f4
+                # p78's `$\varsigma \rightarrow$ 0 to obtain` is Word's one run ` 0 to obtain`. The drawn spaces
+                # before the number and the number itself are the operand; the drawn space after it ends it.
+                if not absorb and left_any and _needs_a_right_operand(runs[i - 1][-1]):
+                    _k = 0
+                    while _k < len(run) and _drawn_space(run[_k]):
+                        _k += 1
+                    _d = _k
+                    while _d < len(run) and run[_d].text.strip().isdigit():
+                        _d += 1
+                    if _d > _k and (_d == len(run) or _drawn_space(run[_d])):
+                        if _d < len(run):
+                            runs.insert(i + 1, run[_d:])
+                            run = run[:_d]
+                            runs[i] = run
+                        absorb, take_left, take_right = True, True, False
                 # ...AND A ONE-LETTER ITALIC OPERAND: held-out
                 # lib:265db6b0a169 p110 sets its variables in Source Sans
                 # SemiboldIt, a text face, and `\Gamma(a + n)` kept its `n`
