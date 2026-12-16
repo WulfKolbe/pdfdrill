@@ -3186,6 +3186,16 @@ def _word_glyphs(grp: list, span_pt: float, any_size: bool = False, runs_out: di
     return out
 
 
+def _glyph_by_id(w, grp):
+    """The glyph of `grp` whose id() is `w` (the word sets of the script-band pass hold ids)."""
+    return next(g for g in grp if id(g) == w)
+
+
+def _at_body(w, grp, span_pt: float) -> bool:
+    """Is the glyph of `grp` with id() `w` set at the page's body size?"""
+    return _glyph_by_id(w, grp).size >= 0.95 * span_pt
+
+
 def _off_row_band(grp: list, rules: list, span_pt: float) -> bool:
     r"""Is every glyph of this band OFF-ROW material?
 
@@ -3833,7 +3843,10 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
             under a cell rule (0864 p4, 11.7 em) runs the rule's width."""
             gs = [g for g in glyphs if x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1
                   and 0 < side * (g.baseline - mid) < window]
-            if not gs or not _operand(side):
+            # an italic letter, and here a WORD may be one: centred and facing maths it is a function's name
+            # (ldow2014 p6's `\frac{co\text{-}occurrence\ count(M_t, E_{i,u})}{count(M_t)}`, 13.4 em)
+            if not gs or not any(len((g.text or "").strip()) == 1 and (g.text or "").strip().isalpha()
+                                 and texmap.is_italic(g.fontname) for g in gs):
                 return False
             a, b = min(g.rect[0] for g in gs), max(g.rect[2] for g in gs)
             return (b - a) <= 0.5 * (x1 - x0) and abs(0.5 * (a + b) - 0.5 * (x0 + x1)) <= 0.1 * (x1 - x0)
@@ -9512,6 +9525,16 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # p8's labels interleaved. The row's other glyphs (fraction
                 # parts, script-size words like `(-1)^{even}`) still move.
                 _words = _word_glyphs(grp, span_pt)
+                # ...but not a fraction's part: a numerator's words at body size are off-row by the RULE under them,
+                # and the fraction goes to its row whole. Held, ldow2014 p6's `co-occurrence count(M_t, E_{i,u})`
+                # was cut into `co-oc e c ,E_{i,u})` on the row and `currenc ount (M_t` left behind.
+                _frac_run: dict = {}
+                _word_glyphs(grp, span_pt, runs_out=_frac_run)
+                _frac_words = {w for w in _words if _at_body(w, grp, span_pt)
+                               and _off_row_by_rule(_glyph_by_id(w, grp), rules, span_pt)}
+                _words = _words - _frac_words
+                # ...and such a word still moves WHOLE: 2507.21892 p6's `tokens` went as `toke` and `ns`
+                _frac_run = {w: r for w, r in _frac_run.items() if w in _frac_words}
                 _word_of: dict = {}
                 # only in a band of text: a display's script runs (`a_{i_n n}`) are letters too
                 _small_words = (_word_glyphs(grp, span_pt, any_size=True, runs_out=_word_of)
@@ -9722,6 +9745,16 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 _split = {w for w, ds in _wdest.items() if len(ds) != _wsize[w] or len(set(ds)) != 1}
                 moved = [(d, g) for d, g in moved
                          if _word_of.get(id(g), 0) not in _kept_words | _split]
+                if _frac_run:
+                    _fd: dict = {}
+                    for d, g in moved:
+                        if id(g) in _frac_run:
+                            _fd.setdefault(_frac_run[id(g)], set()).add(d)
+                    _whole = {r: next(iter(ds)) for r, ds in _fd.items() if len(ds) == 1}
+                    _mv = {id(g) for _, g in moved}
+                    moved = [(d, g) for d, g in moved if id(g) not in _frac_run or _frac_run[id(g)] in _whole]
+                    moved += [(_whole[_frac_run[id(g)]], g) for g in grp
+                              if id(g) in _frac_run and _frac_run[id(g)] in _whole and id(g) not in _mv]
                 if not moved:
                     continue
                 # UNANIMOUS: fire only where the stream is not ambiguous --

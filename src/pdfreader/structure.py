@@ -2070,46 +2070,51 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
         return g.text.isalpha() and g.text.isascii() and (
             len(g.text) == 1 or g.text in ("ff", "fi", "fl", "ffi", "ffl"))
 
-    out: list[GlyphNode] = []
-    i = 0
-    while i < len(glyphs):
+    # A RUN FOLLOWS ITS OWN BASELINE. Each glyph's successor is the next glyph in x on its baseline, past the
+    # glyphs of other rows: 2507.21892 p6 stacks `tokens` over `tokens` letter for letter, and walking the row
+    # in x order (with up to three glyphs set aside) cut them `toke`+`ns` and `tok`+`ens`.
+    def _next_on_line(i: int):
         g = glyphs[i]
+        for k in range(i + 1, min(len(glyphs), i + 16)):
+            o = glyphs[k]
+            if abs(o.baseline - g.baseline) <= 0.05 * g.size:
+                return k
+            if o.rect[0] - g.rect[2] > 0.28 * g.size:
+                return None
+            # ...but never past a SMALLER glyph within the row (a script of it): the raised small `A` of the LaTeX
+            # logo sits between `L` and `T`, and passing it read `LT^{A}`. A larger glyph (the arrow under `onto`)
+            # or one a whole row away (the other `tokens`) is passed.
+            if (o.size < 0.9 * g.size
+                    and not (o.baseline - g.baseline >= 0.7 * g.size or g.baseline - o.baseline >= 0.7 * o.size)):
+                return None
+        return None
+
+    taken: set = set()
+    out: list[GlyphNode] = []
+    for i, g in enumerate(glyphs):
+        if i in taken:
+            continue
         if not upright(g):
             out.append(g)
-            i += 1
             continue
-        run = [g]
-        # A SUBSCRIPT UNDER A SUPERSCRIPT WORD comes between the word's letters in x order: arxiv.2507.21892 p4's
-        # `\mathbf{a}_{t}^{\text{think}}` read `^{\mathrm{t}\text{hink}}`. What begins under the last letter, on
-        # another baseline, is set aside and follows the word.
-        aside: list[GlyphNode] = []
-        j = i + 1
-        while j < len(glyphs):
-            n = glyphs[j]
-            if (len(aside) < 3 and abs(n.baseline - g.baseline) > 0.3 * g.size
-                    and n.rect[0] < run[-1].rect[2] - 0.1 * g.size
-                    and any(upright(m) and m.fontname == g.fontname and abs(m.baseline - g.baseline) <= 0.05 * g.size
-                            and abs(m.size - g.size) <= 0.05 * g.size and m.rect[0] - run[-1].rect[2] <= 0.28 * g.size
-                            for m in glyphs[j + 1:j + 4])):
-                aside.append(n)
-                j += 1
-                continue
+        idx = [i]
+        k = _next_on_line(i)
+        while k is not None and k not in taken:
+            n = glyphs[k]
             if (not upright(n) or n.fontname != g.fontname
                     or abs(n.size - g.size) > 0.05 * g.size
-                    or abs(n.baseline - g.baseline) > 0.05 * g.size
-                    or n.rect[0] - run[-1].rect[2] > 0.28 * g.size):
+                    or n.rect[0] - glyphs[idx[-1]].rect[2] > 0.28 * g.size):
                 break
-            run.append(n)
-            j += 1
+            idx.append(k)
+            k = _next_on_line(k)
+        run = [glyphs[x] for x in idx]
         if len(run) < 2:
-            # A LONE LETTER OF A SCRIPT, in the running text's own font: arxiv.2404.02905 p4's `\lambda_{\text{P}}`, and
-            # not lib:45f88c7592a6 p159's letters of a script face
             if (_in_running_text(g) and g.family == "text" and len(g.text) == 1 and g.tex.latex is None and not _is_bold(g.fontname)
                     and any(x.size * SCRIPT_SIZE_RATIO >= g.size for x in glyphs)):
                 g = replace(g, tex=TexToken(_word_tex(g.text, g), "atom", None, "corpus"))
             out.append(g)
-            i += 1
             continue
+        taken.update(idx)
         name = "".join(x.text for x in run)
         tex = _word_tex(name, g)
         rect = (run[0].rect[0], min(x.rect[1] for x in run),
@@ -2120,8 +2125,6 @@ def _merge_operator_runs(glyphs: list[GlyphNode]) -> list[GlyphNode]:
             size=g.size, tex=TexToken(tex, "atom", None, "corpus"),
             matrix=run[0].matrix, upright=True,
             stream=min((x.stream for x in run if x.stream >= 0), default=-1)))
-        out.extend(aside)
-        i = j
     return out
 
 
