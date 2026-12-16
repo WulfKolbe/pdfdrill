@@ -795,7 +795,10 @@ def _has_prose_word(glyphs) -> bool:
         # ...and a word's letters share a size: `R_x` (lib:2ffb2566c9f4 p78, Times-Roman with a smaller `x`) is none
         if (not g.is_math and len(g.text) == 1 and g.text.isalpha()
                 and (not word or (g.rect[0] - word[-1].rect[2] < 0.12 * max(g.size, 1.0)
-                                  and abs(g.size - word[-1].size) <= 0.15 * max(g.size, word[-1].size, 1.0)))):
+                                  and abs(g.size - word[-1].size) <= 0.15 * max(g.size, word[-1].size, 1.0)
+                                  # ...and a baseline: the `d` of `dR_x` over its bar and the `d` of `d\varsigma` under it
+                                  # touch in x-order (same page), and read as the word `dd`
+                                  and abs(g.baseline - word[-1].baseline) <= 0.15 * max(g.size, 1.0)))):
             word.append(g)
             continue
         break
@@ -4300,14 +4303,32 @@ def _rule_role(node: RuleNode, glyphs: list[GlyphNode],
                 return False
         return True
 
+    # A SCRIPT HUNG ON A FULL-SIZE GLYPH OVER THE BAR belongs to that glyph's row: the `x` of Word's `dR_x/d\varsigma`
+    # (lib:2ffb2566c9f4 p78) sits 1.5 pt over the bar, under `R`'s baseline. The base must stand on the bar (within
+    # 0.6 em, not a letter of the text line above) and the script must hang below the base's baseline, as a subscript.
+    _sz = max(size, 1.0)
+    _over = [g for g in glyphs if g.baseline > mid and x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1]
+
+    def _hangs_on_base(s) -> bool:
+        return s.size < 0.8 * _sz and any(
+            f.size >= 0.8 * _sz and 0 < f.baseline - mid < 0.6 * _sz and s.baseline < f.baseline
+            and abs(s.rect[0] - f.rect[2]) <= 0.15 * _sz for f in _over)
+
     def _script_above() -> bool:
         want = min(set(above_b), key=lambda b: abs(b - mid))
         near = [g for g in glyphs
                 if abs(g.baseline - want) <= 0.1 * max(size, 1.0)
                 and x0 - 1 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 1]
-        return bool(near) and max(g.size for g in near) < 0.8 * max(size, 1.0)
+        if not near or max(g.size for g in near) >= 0.8 * max(size, 1.0):
+            return False
+        # ...and not one HUNG ON A FULL-SIZE GLYPH over the bar: lib:2ffb2566c9f4 p78's `dR_x/d\varsigma` (Word) sets
+        # the `x` of `R_x` 1.5 pt over its fraction bar, and the bar was read as `\underline{x}`, the numerator and
+        # the denominator two lines apart. `n^{\underline{k}}`'s `k` hangs on an `n` that stands beside the bar.
+        return not any(_hangs_on_base(s) for s in near)
 
-    above = _is_own_row(above_b) or _script_fraction()
+    _main_b = [b for b in above_b if not any(abs(g.baseline - b) < 1e-3 and _hangs_on_base(g) for g in _over)]
+    above = (_is_own_row(above_b) or _script_fraction()
+             or (bool(_main_b) and len(_main_b) < len(above_b) and _is_own_row(_main_b)))
     below_row = _is_own_row(below_b)
     if above and (below_row or below_b):
         return "fraction"
