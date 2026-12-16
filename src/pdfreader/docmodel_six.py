@@ -1808,6 +1808,25 @@ def _spans_of(line: "LineNode") -> list[Span]:
                            and ordered[j - 1].size >= 0.92 * base.size
                            and base.rect[0] - ordered[j - 1].rect[2]
                            < 0.2 * max(base.size, ordered[j - 1].size, 1.0))
+                # ...AND IN A CM TEXT FONT, a word of two letters or more that is no operator name: p1810-miliaraki
+                # p10's footnote markers after `\textit{Alchemy}`, `\textit{Tuffy}` (CMTI) and `tagger` (CMR) took
+                # the word, or its last letter, into the maths (`$Alchemy^{9}$`, `\textit{Tuﬀ} $y^{10}$`).
+                # `\sin^2` keeps its name: CMR sets it too.
+                # (a raised number only: 2509.12823 p28's `\mathrm{ad}_{e_4}` is a name with its index)
+                if (not in_word and base.family == "text-cm" and not base.is_math
+                        and (g.text or "").strip().isdigit() and (g.text or "").strip() != "0"
+                        and g.baseline > base.baseline + 0.2 * base.size):
+                    _w = [base]
+                    _k = j - 1
+                    while (_k >= 0 and ordered[_k].family == "text-cm" and not ordered[_k].is_math
+                           and (ordered[_k].text or "").strip().isalpha()
+                           and abs(ordered[_k].size - base.size) <= 0.08 * base.size
+                           and _w[-1].rect[0] - ordered[_k].rect[2] < 0.2 * max(base.size, 1.0)):
+                        _w.append(ordered[_k])
+                        _k -= 1
+                    _word = "".join((x.text or "").strip() for x in reversed(_w))
+                    in_word = (len(_w) >= 2 and (base.text or "").strip().isalpha()
+                               and _word.lower() not in _OPSET)
                 if base.size >= 0.92 * dom and not in_word:
                     mathish.add(id(base))
                 break
@@ -2259,6 +2278,24 @@ def _spans_of(line: "LineNode") -> list[Span]:
                                                           or _rhs or _scripted or _flanked)
                 _r_ok = right_any and _solid(i + 1) and (right or _solo or _lhs
                                                          or _rhs or _scripted or _flanked)
+                # A WORD BEFORE ITS FOOTNOTE MARKER stays prose: p1810-miliaraki p10's `tagger` (CMR, 9 pt) touches
+                # its raised `11` (CMR6), and the marker alone on the right made the word maths, `$\mathrm{tagger}^{11}$`.
+                # Only a word in a text face, two letters or more, not an operator name, whose right is all raised
+                # smaller digits or footnote signs.
+                _nxt = runs[i + 1] if i + 1 < len(runs) else []
+                if (_r_ok and not left_any and len(run) >= 2 and _nxt
+                        and all(g.family.startswith("text") and not g.is_math and g.text.strip().isalpha()
+                                and g.text.isascii() for g in run)
+                        and "".join(g.text.strip() for g in run).lower() not in _OPSET
+                        and all(g.size < 0.8 * run[-1].size and g.baseline > run[-1].baseline + 0.2 * run[-1].size
+                                and (g.text.strip().isdigit() or g.text.strip() in ("*", ","))
+                                for g in _nxt if g.text.strip())
+                        # no footnote is numbered 0: lib:58cb38b964dd p265's `\mathrm{Ext}^{0}`
+                        and "".join(g.text.strip() for g in _nxt)[:1] not in ("0", ",")
+                        # ...and the marker ends the word: `Hough^2Map` is one name
+                        and not (i + 2 < len(runs) and runs[i + 2][0].text.strip()[:1].isalnum()
+                                 and runs[i + 2][0].rect[0] - _nxt[-1].rect[2] < 0.1 * run[-1].size)):
+                    _r_ok = False
                 # A FUNCTION'S NAME, SPELLED OUT. 1805.01788 p3's equation
                 # (1) begins `unfairness(\rho^1, ..., \rho^m) = ...`: a
                 # ten-letter word set FLUSH against the `(` of its argument
