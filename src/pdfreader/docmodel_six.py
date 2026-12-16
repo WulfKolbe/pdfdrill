@@ -13137,14 +13137,40 @@ def span_latex(sp: Span) -> str | None:
 
     tex = span_to_tex(sp)
     if tex:
-        return _bold_number(tex)
+        return _en_dash_minus(_bold_number(tex))
     if sp.flat:
         out = " ".join(x for x in (glyph_latex(g) for g in sp.glyphs) if x)
-        return _bold_number(out) or None
+        return _en_dash_minus(_bold_number(out)) or None
     # An EMPTY string is not a projection. Returning "" produced `$` + `` +
     # `$` = a bare `$$`, which pairs with a real display delimiter and makes
     # the renderer swallow the prose between them as mathematics.
     return None
+
+
+#: what a minus stands beside: one letter, a Greek or other command (not a `\text` word), a closing bracket or a
+#: script's closing brace; after it, one letter, a command or an opening bracket
+_OPERAND_BEFORE = re.compile(r"(?:(?<![A-Za-z\\])[A-Za-z]|\\(?!text)[A-Za-z]+|[)\]]|[_^]\{[^{}]*\})$")
+_OPERAND_AFTER = re.compile(r"^(?:[A-Za-z](?![A-Za-z])|\\(?!text)[A-Za-z]+|[(\[])")
+
+
+def _en_dash_minus(tex: str) -> str:
+    r"""An en dash between maths operands is a MINUS: a face set in a word processor has no minus, and its text
+    layer gives U+2013 where the formula subtracts (s42256-022-00556-7 p2's `\mathrm{e}^{\text{--}}`,
+    `(A \text{--} x(t))`). It is a minus alone in a script, or beside one letter, a command or a bracket.
+    Between figures it stays the page's dash (`2\text{--}5`, a range), and so between words. gd3 reads the
+    same context since 96bb99b."""
+    if r"\text{--}" not in tex:
+        return tex
+    out, k = [], 0
+    for m in re.finditer(r"\\text\{--\}", tex):
+        # TeX's spacing commands are space here: `(A\;\text{--}\;x(t))`
+        before = re.sub(r"(?:\\[,;:! ]|\\q?quad|\\hspace\{[^{}]*\}|\s)+$", "", tex[:m.start()])
+        after = re.sub(r"^(?:\\[,;:! ]|\\q?quad|\\hspace\{[^{}]*\}|\s)+", "", tex[m.end():])
+        alone = before.endswith("{") and after.startswith("}") and before[:-1].rstrip()[-1:] in "^_"
+        minus = alone or bool(_OPERAND_BEFORE.search(before) or _OPERAND_AFTER.match(after))
+        out.append(tex[k:m.start()] + ("-" if minus else m.group(0)))
+        k = m.end()
+    return "".join(out) + tex[k:]
 
 
 #: two bold figures side by side, or with one point or comma between them

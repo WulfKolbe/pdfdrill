@@ -21,6 +21,8 @@ Sections:
                    CM (`CM_ENCODING`), mathabx (`MATHABX`), the render-verified
                    `_TEX_SLOTS`, esint (`_ESINT_CID`, LaTeX directly), and the
                    MathTime Pro 2 font -> CM encoding map.
+  bakoma_shift     code -> TeX slot, for BaKoMa's TrueType CM (`BAKOMA_SHIFT`):
+                   look the slot up in cid_tables.cm.
   family_rules     [regex, family, [literals]] in `texmap.FAMILY_RULES`
                    order. Stem = the font name after its last `+`, trailing
                    size digits removed, lowercased. The FIRST rule with a
@@ -185,6 +187,7 @@ def build(stems: dict[str, str]) -> dict:
         "maths_chars": maths_chars(),
         "glyph_names": glyph_names(),
         "cid_tables": cid_tables(),
+        "bakoma_shift": {str(c): k for c, k in sorted(T.BAKOMA_SHIFT.items())},
         "family_rules": family_rules(stems),
         "font_stems": stems,
     }

@@ -66,6 +66,9 @@ FAMILY_RULES = [
     (re.compile(r"CM(MI|MIB)\d*", re.I), "math-italic"),      # Computer Modern math italic
     (re.compile(r"CM(SY|BSY)\d*", re.I), "math-symbol"),      # CM symbols
     (re.compile(r"CMEX\d*", re.I), "math-extension"),         # CM extension (big ops/delims)
+    # BaKoMa's TrueType CM: math italic is TRMI10W / Tbmi10Bold (CMSY10, CMEX10 keep CM's names), declared WinAnsi
+    # with no names, its slots 0-32 moved up (`BAKOMA_SHIFT`); glyphdrill3-db, 2026-12-16
+    (re.compile(r"(?:T[RB]MI|tbmi)\d+", re.I), "math-italic"),
     # A WORD-MADE CM: `TeX_CM_Maths_Symbols` / `TeX_CM_Maths_Extension` set a formula of held-out
     # lib:a5bfafbb1e44 p8 in an encoding of their own (ToUnicode `(` at 133, `=` at 136), so only their
     # family is CM's, and their codes under 128 are CM's (`WORD_CM`).
@@ -1469,6 +1472,24 @@ MANFNT = {
 # it (17 equivalence, 20 lessequal, 21 greaterequal, 24 similar, 28 lessmuch).
 CM_ENCODING["CMSY"][22] = "precedesequal"
 
+# SLOTS 0-32 OF OML AND OMS, which the corpus named only in part: CMMI's Greek capitals 0-10 (BaKoMa pages set
+# `\Delta` at 1 and `\Phi` at 8), `iota`, `kappa`, `upsilon`; CMSY's binary operators and relations. Taken from the
+# built-in encoding of AMS's Type 1 cmmi10.pfb / cmsy10.pfb (TeX Live), which agrees with every one of the corpus's
+# own 63 pairs in that range and above it.
+CM_ENCODING["CMMI"].update({
+    0: 'Gamma', 1: 'Delta', 2: 'Theta', 3: 'Lambda', 4: 'Xi', 5: 'Pi', 6: 'Sigma', 7: 'Upsilon', 8: 'Phi',
+    9: 'Psi', 10: 'Omega', 19: 'iota', 20: 'kappa', 29: 'upsilon'})
+CM_ENCODING["CMSY"].update({
+    4: 'divide', 5: 'diamondmath', 9: 'circleminus', 11: 'circledivide', 13: 'circlecopyrt', 16: 'equivasymptotic',
+    19: 'reflexsuperset', 23: 'followsequal', 26: 'propersubset', 27: 'propersuperset', 29: 'greatermuch',
+    30: 'precedes', 31: 'follows', 32: 'arrowleft'})
+
+#: BAKOMA'S TRUETYPE CM moves TeX's slots 0-32 out of the control range: 0-9 to 0xA1-0xAA, 10-32 to 0xAD-0xC3
+#: (0xAB, 0xAC skipped). A WinAnsi reading of them is `\xa2` for `\Delta`, `\xa9` for `\Phi`, `\xa1` for CMSY's minus
+#: (lib:7ab38efe8335). A Type 1 CM font has no code from 128, so the shift touches no other CM font.
+BAKOMA_SHIFT = {**{0xA1 + k: k for k in range(10)}, **{0xAD + k: 10 + k for k in range(23)}}
+_BAKOMA_MI = re.compile(r"^(?:T[RB]MI|tbmi)\d+", re.I)
+
 
 def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     """The CM glyph name for a CID, when the font declared none."""
@@ -1478,6 +1499,10 @@ def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     if w:
         return CM_ENCODING[w].get(cid) if cid < 128 else None
     base = _CM_BASE.sub("", _CM_SUBSET.sub("", fontname))
+    if _BAKOMA_MI.match(base):
+        base = "CMMI"
+    if cid >= 128:
+        cid = BAKOMA_SHIFT.get(cid, -1)
     return CM_ENCODING.get(_CM_BOLD_LAYOUT.get(base, base), {}).get(cid)
 
 
