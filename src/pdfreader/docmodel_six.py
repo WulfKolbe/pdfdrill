@@ -8755,6 +8755,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         gname = _mx
                 elif untrusted_name(o.fontname, gname):
                     gname = None
+                _bakoma = texmap.bakoma_maths_shift(o.fontname, o.cid, gname)
+                if gname and _bakoma:
+                    gname = None                       # WinAnsi's `cent` at BaKoMa's moved \Delta
                 if not gname:
                     # A subsetted CM font can arrive with no names at all, and
                     # the CID still carries the identity -- the CM encodings
@@ -8808,6 +8811,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         page=pno,
                         rect=_rect, rect_estimated=_estimated,
                         text=(_symbol[1] if _symbol is not None else
+                              # ...and its text is the slot's character, not WinAnsi's `¢`
+                              (texmap.tex_name_char(gname) or texmap.agl_char(gname) or o.get_text())
+                              if _bakoma and gname else
                               _spell_glyph(o.get_text(), gname, o.cid, o.fontname)),
                         cid=o.cid, glyphname=gname,
                         fontname=o.fontname, family=fam,

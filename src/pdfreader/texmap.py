@@ -1524,6 +1524,26 @@ def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     return CM_ENCODING.get(_CM_BOLD_LAYOUT.get(base, base), {}).get(cid)
 
 
+#: WinAnsi's names for its maths signs: in a maths face they are what they say. lib:a1fc36f4ab01 p19 names its
+#: CMMI10 `\mu` at 0xB5 `mu`, lib:7d0e122ab412 p391 its CMSY10 `\cdot` at 0xB7 `periodcentered` (both Type 1 with
+#: a WinAnsi `/Differences`), where BaKoMa's shift would read `\theta` and `\leq`.
+_WINANSI_MATHS_NAMES = frozenset({"mu", "periodcentered", "multiply", "divide", "plusminus", "logicalnot", "degree"})
+
+
+def bakoma_maths_shift(fontname: str | None, cid: int, glyphname: str | None = None) -> bool:
+    r"""Is this code a BaKoMa maths font's moved TeX slot, whatever name the PDF gives it?
+
+    lib:f7bb72fbcb78 p4/p6 and lib:7ab38efe8335 p4/p7 set BaKoMa's CMSY10, tbmi10-Bold and TRMI10W under
+    WinAnsi: the PDF names 0xA1 `exclamdown`, 0xA2 `cent`, 0xA9 `copyright`, and pdfdrill printed `¡ ¢ ©` where the
+    page has a minus, a `\Delta`, a `\Phi`. A maths font has no Latin-1 letters, so in a CM maths face (CMSY,
+    CMMI, CMEX, BaKoMa's own TRMI/tbmi) a code in the shifted range is the slot, never the name. The text faces
+    (CMR, CMTI, ..) keep a Latin-1 name: their `£` may be a real pound sign (glyphdrill3-db, 2026-12-16)."""
+    if not fontname or cid not in BAKOMA_SHIFT or glyphname in _WINANSI_MATHS_NAMES:
+        return False
+    base = _CM_BASE.sub("", _CM_SUBSET.sub("", fontname.split("+")[-1]))
+    return bool(_BAKOMA_MI.match(base)) or _CM_BOLD_LAYOUT.get(base, base) in ("CMSY", "CMMI", "CMEX")
+
+
 #: The Word-made CM fonts (`FAMILY_RULES`) keep CM's layout below 128 and their names nowhere: on held-out
 #: lib:a5bfafbb1e44 p8 every code under 128 that carries a ToUnicode carries cmsy's or cmex's character there
 #: (Symbols 6 `±`, 112 `√`; Extension 1 `)`, 2 `[`, 3 `]`, 16-21, 90 `∫`, 104 `[`, 105 `]`), and the codes the
