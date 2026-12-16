@@ -1048,12 +1048,21 @@ def _join_span_texts(sps) -> str:
     # display, or one read as text) the fraction is display-size already
     prose = any(sp.kind == "text" and any(ch.isalpha() for g in sp.glyphs for ch in (g.text or ""))
                 for sp in sps)
+    # AN ITALIC SENTENCE (a theorem's body) makes `\text` italic, and the page prints these words upright
+    # (lib:58b03e9a7cdb p263's `L^1_{loc}`, 1001850 p219's `Hom`): `\textup`, upright in the document's own face.
+    # `\mathrm` would set Computer Modern where the page does not (B12).
+    _lt = [g for sp in sps if sp.kind == "text" for g in sp.glyphs if (g.text or "").isalpha()]
+    _ital = sum(texmap.is_italic(g.fontname or "") for g in _lt)
+    italic_prose = _ital >= 8 and 3 * _ital >= 2 * len(_lt)
     for sp in sps:
         t = span_reading_text(sp)
         if not t:
             continue
         if prose and sp.kind == "math":
             t = _display_size_fracs(t, sp)
+        if italic_prose and sp.kind == "math":
+            # words only: a hyphen or dash there is the italic face's own glyph (`\text{-}` stays)
+            t = re.sub(r"\\text\{(?=[^{}]*[A-Za-z])", r"\\textup{", t)
         if out:
             glued = False
             if prev is not None and prev.glyphs and sp.glyphs:
