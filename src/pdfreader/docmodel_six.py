@@ -3638,7 +3638,11 @@ def _script_beside_its_base(g, dest: list, rules: list,
     there the page drew the evidence itself.
     """
     dsize = _dominant_size(dest) if dest else span_pt
-    if g.size < 0.95 * (dsize or span_pt):
+    # ...AND A SCRIPT IS SET WELL BELOW ITS BASE: TeX's script sizes are 0.7
+    # of the text (0.67 to 0.8 across the size tables), Word's 0.65. The gate
+    # stood at 0.95, and lib:4333fb33b38b p51's table head `w (S)` (8.5 pt
+    # under a 9 pt caption, 0.94) went into the caption as its scripts.
+    if g.size < 0.9 * (dsize or span_pt):
         return True
     return _off_row_by_rule(g, rules, span_pt)
 

@@ -2622,6 +2622,13 @@ def to_tex(glyphs: list[GlyphNode], rules: list[RuleNode] | None = None,
     """LaTeX for a glyph group, or None if the geometry is not decisive."""
     if depth > 6:
         return None
+    # A BLANK GLYPH IS NO PART OF THE ROW: Word sets a space glyph before a
+    # display (lib:4333fb33b38b p51's (2.10) and (2.11)) that overlaps the
+    # first letter, and measured as a part it wrote a negative gap, `\!V`.
+    # It carries no ink and no LaTeX. A glyph with NO text is not blank: a
+    # fence's extension piece has none, and it must still defer its span.
+    glyphs = [g for g in glyphs
+              if not (g.text and not g.text.strip() and not (g.tex and g.tex.latex))]
     # 734 — SORTING BY STREAM HERE WAS TRIED AND LOSES. The numbers, so
     # it is not tried a fourth time, and the distinction, which is real.
     #

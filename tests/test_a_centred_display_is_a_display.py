@@ -97,3 +97,10 @@ def test_a_word_between_quads_is_not_prose():
     assert mmd.is_display(ln, left, right)
     ln, (left, right) = _line("quad_prose")
     assert not mmd.is_display(ln, ln.rect[0] - 50.0, right)
+
+
+def test_an_operator_name_with_its_argument_is_no_word():
+    """lib:a5bfafbb1e44 p8's numbered (16) `\\phi = arccosx`: the argument set
+    tight against `arccos` made a seven-letter "word" and the display prose."""
+    ln, (left, right) = _line("opname")
+    assert mmd.is_display(ln, left, right)

@@ -1042,6 +1042,11 @@ def is_display(ln: LineNode, left: float,
         word = docmodel._run_text(sp.glyphs).strip()
         if re.fullmatch(r"[(\[]?[\d.]+[)\]]?", word):
             continue                      # an equation number
+        # AN OPERATOR NAME IS NO WORD, nor is one with its argument set tight
+        # against it: lib:a5bfafbb1e44 p8's numbered (16) `\phi = arccosx`
+        # was refused as prose for `arccosx`.
+        if re.fullmatch(r"(?:%s)[A-Za-z]?" % "|".join(texmap.OPERATOR_NAMES), word):
+            continue
         if len(re.findall(r"[A-Za-z]", word)) > 3:
             own = [g for g in sp.glyphs if g.text.strip()]
             # A WORD SET AS A SCRIPT is a label of the maths, not prose:
