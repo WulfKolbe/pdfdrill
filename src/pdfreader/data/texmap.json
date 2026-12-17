@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "8ec318a9400d42cea2737ee3f18d3908812df229c984848d8318aa0fc126caae",
+"texmap_sha256": "1691aca6965b10f6b24c6957347d8869a8c49d8fcb17588f6fc9a9d1b915f51b",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -245,6 +245,7 @@
 "◁": "\\triangleleft",
 "◆": "\\blacklozenge",
 "◇": "\\diamond",
+"○": "\\circ",
 "◦": "\\circ",
 "◯": "\\bigcirc",
 "⟨": "\\langle",
@@ -2465,6 +2466,11 @@ null
 "atom",
 null
 ],
+"circle": [
+"\\circ",
+"atom",
+null
+],
 "circledot": [
 "\\odot",
 "atom",
@@ -2502,6 +2508,11 @@ null
 ],
 "comma": [
 ",",
+"atom",
+null
+],
+"congruent": [
+"\\cong",
 "atom",
 null
 ],
@@ -4686,6 +4697,11 @@ null
 "atom",
 null
 ],
+"circle": [
+"\\circ",
+"atom",
+null
+],
 "circleasterisk": [
 "\\circledast",
 "atom",
@@ -4738,6 +4754,11 @@ null
 ],
 "comma": [
 ",",
+"atom",
+null
+],
+"congruent": [
+"\\cong",
 "atom",
 null
 ],
@@ -5828,6 +5849,11 @@ null
 "atom",
 null
 ],
+"circle": [
+"\\circ",
+"atom",
+null
+],
 "circledot": [
 "\\odot",
 "atom",
@@ -5865,6 +5891,11 @@ null
 ],
 "comma": [
 ",",
+"atom",
+null
+],
+"congruent": [
+"\\cong",
 "atom",
 null
 ],

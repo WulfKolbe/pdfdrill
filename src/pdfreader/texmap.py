@@ -812,6 +812,10 @@ _MATH_SYMBOL = {
     "lessequal": r"\leq", "greaterequal": r"\geq",
     "lessmuch": r"\ll", "greatermuch": r"\gg",
     "similar": r"\sim", "similarequal": r"\simeq", "approxequal": r"\approx",
+    # MnSymbol's name for `\cong` (lib:104845e1e023, lib:4333fb33b38b p51; glyphdrill4-49's census)
+    "congruent": r"\cong",
+    # ...and for the half-em ring: as wide as its `blackcircle` (`\bullet`), 0.48 em at 9.96 pt (lib:104845e1e023 p73)
+    "circle": r"\circ",
     # txfonts' own spellings (txsyc): held-out lib:8ca48a6a4709 p130's
     # `TsF \simeq T0[s]` and `\varepsilon \neq 1` came out U+FFFD
     "simequal": r"\simeq", "nequal": r"\neq",
