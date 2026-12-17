@@ -9014,6 +9014,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 _symbol = texmap.symbol_letter(o.fontname, gname)
                 if _symbol is not None:
                     gname = _symbol[0]
+                # ...AND A BRACE PIECE BY ITS UNICODE NAME is the piece TeX names (MnSymbol's uni23A7..uni23AD), so a
+                # fence's pieces are pieces whatever the font calls them (`_mark_brace_stacks`, `_join_cases`)
+                gname = texmap.BRACE_PIECES_UNI.get(gname, gname)
                 _rect, _estimated = _sane_rect_marked(
                     o.bbox, o.matrix[5], o.size)
                 if (_wcm := texmap.word_cm_width(o.fontname, o.cid)) is not None:
@@ -11331,6 +11334,7 @@ def to_lines_json(pages: list[PageNode],
     _numbered_formulas_are_displays(out)
     _box_framed_displays(out, pages, k)
     _mark_row_relations(out, pages, k)
+    _mark_brace_stacks(out, pages, k)
     _split_qed_symbols(out, pages, k)
     _mark_generated_text(out)
     _inline_nolimits_out(out)
@@ -11512,6 +11516,227 @@ def _mark_row_relations(out: dict, pages: list["PageNode"], k: float) -> None:
             end = next((i for i, g in enumerate(row) if g.text.strip() == ")"), None)
             if row and row[0].text.strip() == "(" and end is not None and end + 1 < len(row):
                 rc["_after"] = (row[end + 1].rect[0] - pn.rect[0]) * k         # where a row goes on behind its `(9)`
+
+
+#: a brace's pieces by name (cmex's, and MnSymbol's after `texmap.BRACE_PIECES_UNI`) or by their Unicode text
+_BRACE_PIECE_NAME = re.compile(r"brace(left|right)(tp|mid|bt)|braceex")
+_BRACE_PIECE_TEXT = frozenset("\u23a7\u23a8\u23a9\u23aa\u23ab\u23ac\u23ad")
+
+
+def _brace_piece_side(g) -> "str | None":
+    """'left', 'right' or '' (the extension, either side) for a brace piece; None for any other glyph"""
+    m = _BRACE_PIECE_NAME.fullmatch(g.glyphname or "")
+    if m:
+        return m.group(1) or ""
+    t = (g.text or "").strip()
+    if t in _BRACE_PIECE_TEXT:
+        return "left" if t in "\u23a7\u23a8\u23a9" else ("right" if t in "\u23ab\u23ac\u23ad" else "")
+    return None
+
+
+def _mark_brace_stacks(out: dict, pages: list["PageNode"], k: float) -> None:
+    r"""Note on each page the brace stacks it draws, in region pixels: `[x0, y0, x1, y1, side, em]`.
+
+    A `cases` brace is a stack of pieces in one x column whose rows are the case lines' rows, so the line grouper
+    gives each piece to the case line beside it and `_fold_fence_stacks` (which folds only piece rows without
+    full-size glyphs) leaves them there: every piece read alone, a `\{` or a raw `⎧` per line. `_join_cases`
+    reads the note after the lines are written."""
+    for po, pn in zip(out.get("pages", []), pages):
+        pieces = [(g, side) for ln in pn.lines for g in ln.glyphs
+                  if (side := _brace_piece_side(g)) is not None]
+        cols: list = []
+        for g, side in sorted(pieces, key=lambda q: q[0].rect[0]):
+            for c in cols:
+                if min(g.rect[2], c[2]) - max(g.rect[0], c[0]) > -0.5:
+                    c[0], c[2] = min(c[0], g.rect[0]), max(c[2], g.rect[2])
+                    c[1], c[3] = min(c[1], g.rect[1]), max(c[3], g.rect[3])
+                    c[4].append(side)
+                    c[5] = max(c[5], g.size)
+                    break
+            else:
+                cols.append([g.rect[0], g.rect[1], g.rect[2], g.rect[3], [side], g.size])
+        stacks = []
+        for x0, y0, x1, y1, sides, size in cols:
+            named = {s for s in sides if s}
+            if len(sides) < 2 or len(named) != 1:
+                continue                 # one piece is no stack; pieces of both sides are two fences run together
+            stacks.append([(x0 - pn.rect[0]) * k, (pn.rect[3] - y1) * k, (x1 - pn.rect[0]) * k,
+                           (pn.rect[3] - y0) * k, named.pop(), (size or 10.0) * k])
+        if stacks:
+            po["_braces"] = stacks
+
+
+_CASE_EDGE_PIECE = re.compile(r"^\s*(?:\\left\\\{\s*\\right\.|\\left\\\{|[\u23a7\u23a8\u23a9\u23aa])\s*"
+                               r"|\s*(?:\\left\\\{\s*\\right\.|\\left\\\{|[\u23a7\u23a8\u23a9\u23aa])\s*$")
+_CASE_BARE_BRACE = re.compile(r"^\s*\\\{\s*|\s*\\\{\s*$")
+_CASE_COLUMN = re.compile(r"\\hspace\{(?:[1-9]|\d\d+)\.\d*em\}|\\qquad|\\quad")
+_CASE_RIGHT_PIECE = re.compile(r"\s*(?:\\left\.\s*\\right\\\}|\\right\\\}|\\!\s*\\\}|\\\}|[\u23ab\u23ac\u23ad\u23aa])\s*$")
+
+
+def _case_column(row: str) -> str:
+    """`&` at the row's first wide gap that is not inside a `\\text{..}`"""
+    row = re.sub(r"^(?:\s|" + _CASE_COLUMN.pattern + r")+", "", row)       # a gap the stripped brace left
+    for m in _CASE_COLUMN.finditer(row):
+        depth, k = 0, row.rfind("\\text{", 0, m.start())
+        if k >= 0:
+            for c in row[k + 5:m.start()]:
+                depth += (c == "{") - (c == "}")
+            if depth > 0:
+                continue
+        return row[:m.start()] + " & " + row[m.end():]
+    # ...or the gap a line's words opened with: `\text{\hspace{0.81em}if} ..` (2002.06055 p94's conditions)
+    m = re.search(r"\\text\{\\hspace\{[\d.]+em\}", row)
+    if m and m.start() > 0:
+        return row[:m.start()] + "& \\text{" + row[m.end():]
+    return row
+
+
+def _case_maths(text: str, maths: bool = False) -> str:
+    r"""A record's text as maths for a `cases` row: a display's body as it is, a line's words as `\text{..}`.
+    `maths`: the record is a maths record, whose text the C route's reading may have left without delimiters
+    (2002.06055 p62's lead `aj =`)."""
+    t = (text or "").strip()
+    if t.startswith("\\[") and t.endswith("\\]"):
+        t = t[2:-2].strip()
+    elif maths and "$" not in t:
+        pass
+    elif t.startswith("$") and t.endswith("$") and "$" not in t[1:-1]:
+        t = t[1:-1].strip()
+    else:
+        parts = []
+        for x in re.split(r"(\$[^$]*\$)", t):
+            if len(x) >= 2 and x[0] == x[-1] == "$":
+                parts.append(x[1:-1].strip())
+            elif x.strip():
+                parts.append("\\text{%s}" % x.strip())
+        t = " ".join(parts)
+    t = "".join(c for c in t if c not in _BRACE_PIECE_TEXT)
+    while True:
+        u = _CASE_EDGE_PIECE.sub("", t)
+        # a bare `\\{` at an edge is a piece only where no `\\}` closes it: 2005.05886 p7's rows open sets
+        if u == t and t.count("\\{") > t.count("\\}"):
+            u = _CASE_BARE_BRACE.sub("", t, count=1)
+        if u == t:
+            break
+        t = u
+    # a `\\left\\{` taken off leaves its `\\right` unmatched: the last one goes, `\\right.` with its dot
+    while len(re.findall(r"\\right(?![a-zA-Z])", t)) > len(re.findall(r"\\left(?![a-zA-Z])", t)):
+        k = t.rindex("\\right")
+        t = t[:k] + (t[k + 7:] if t[k + 6:k + 7] == "." else t[k + 6:])
+    return t.strip()
+
+
+def _join_cases(po: dict) -> None:
+    r"""A left brace stack with two or more lines starting just right of it is one `cases` display.
+
+    `lead \begin{cases} row \\ row \end{cases}`: the lead is the line ending just left of the stack (`y =`), the
+    rows are the lines starting within 1.5 em right of it, each with whatever stands on its own baseline further
+    right (the condition, when the reader set it apart), split from it by `&`. A record that is only pieces goes.
+    Measured on the 17 out-of-board pages that drew a brace's pieces as stray `\{` or `⎧`: 22 of 23 stacks have
+    two or more such lines beside them."""
+    recs = po.get("lines") or []
+    stacks = po.get("_braces") or []
+    for x0, y0, x1, y1, side, em in stacks:
+        if side != "left":
+            continue
+        # its right brace, when the rows are fenced on both sides (2606.17642 p4's `\mathcal{T} = \{ .. \}`)
+        pair = next((q for q in stacks if q[4] == "right" and q[0] > x1 and min(y1, q[3]) - max(y0, q[1])
+                     > 0.6 * min(y1 - y0, q[3] - q[1])), None)
+
+        def box(rc):
+            r = rc.get("region") or {}
+            return (r["top_left_x"], r["top_left_y"], r["top_left_x"] + r["width"], r["top_left_y"] + r["height"])
+
+        live = [rc for rc in recs if "top_left_x" in (rc.get("region") or {}) and rc.get("text")
+                and rc.get("type") in ("math", "text", "simple_cell")]
+        within = [rc for rc in live if y0 - 0.2 * em <= 0.5 * (box(rc)[1] + box(rc)[3]) <= y1 + 0.2 * em]
+        only = [rc for rc in within if not _case_maths(rc["text"])]
+        # a line that runs across the column holds a row and what stands left of it, with no piece to split them at
+        # (2312.00454 p2's `\mathbf{v}[d] = [\mathbf{B}[d]] = 0 if ..`): no join
+        mid, half = 0.5 * (y0 + y1), 0.25 * (y1 - y0)
+        across = [rc for rc in within if rc not in only and box(rc)[0] < x0 - 0.5 * em and box(rc)[2] > x1 + 3.0 * em
+                  and not _CASE_EDGE_PIECE.search(rc["text"]) and abs(0.5 * (box(rc)[1] + box(rc)[3]) - mid) <= half]
+        split = None
+        if len(across) == 1 and sum(across[0]["text"].count(c) for c in _BRACE_PIECE_TEXT) == 1:
+            # ...unless the brace's middle piece stands in it as a character: what is left of it is the lead, what is
+            # right of it the middle row (`$\epsilon_{ijk} =$ ⎨-1, wenn ..`)
+            t = across[0]["text"]
+            at = min(t.index(c) for c in _BRACE_PIECE_TEXT if c in t)
+            split = (across[0], t[:at], t[at + 1:])
+        elif across:
+            continue
+        rows = sorted((rc for rc in within if rc not in only and x0 - 0.5 * em <= box(rc)[0] <= x1 + 1.5 * em
+                       and box(rc)[2] > x1 + 0.5 * em), key=lambda rc: box(rc)[1])
+        if split is not None:
+            rows = sorted(rows + [split[0]], key=lambda rc: box(rc)[1])
+        if len(rows) < 2 or any("\\begin{" in rc["text"] for rc in rows):
+            continue
+        # reading order, counting neither the brace's own records nor numbers
+        order = {id(q): n for n, q in enumerate(q for q in recs if q not in only and q.get("type") != "equation_number"
+                                                and not _NUMBER_ONLY.match((q.get("text") or "").strip()))}
+        # the lead: a line starting left of the column and ending at it, at the stack's middle (its brace's top
+        # piece may stand in it: 2002.06055 p62's `\underline{a}_j = \{`; its last fraction may stand over the
+        # brace: 2605.12061 p45's `\frac{1}{d_v}`)
+        # ...and maths, not the prose line the display stands in (2005.05886 p7), nor its number (2103.01507 p287)
+        lead = max((rc for rc in within if rc not in only and rc not in rows and box(rc)[0] < x0 - 0.5 * em
+                    and (rc.get("type") == "math" or re.fullmatch(r"\$[^$]*\$", rc["text"].strip()))
+                    and not _NUMBER_ONLY.match(rc["text"].strip())
+                    and x0 - 6.0 * em <= box(rc)[2] <= x1 + 1.5 * em
+                    and abs(0.5 * (box(rc)[1] + box(rc)[3]) - mid) <= half and id(rc) in order
+                    # ...read next to its rows: 2005.05886 p7 took a line 55 records back, in the other column
+                    and min(abs(order[id(rc)] - order[id(q)]) for q in rows) <= 3),
+                   key=lambda rc: box(rc)[2], default=None)
+        taken = set(map(id, rows)) | set(map(id, only)) | ({id(lead)} if lead else set())
+        body = []
+        for rc in rows:
+            cy = 0.5 * (box(rc)[1] + box(rc)[3])
+            # ...what stands on its baseline right of it, up to six ems off: the condition. Not an equation number,
+            # and not the next column's line (2505.21946 p8 took a section heading for a condition)
+            more = sorted((q for q in live if id(q) not in taken and box(q)[0] >= box(rc)[2] - 0.2 * em
+                           and box(q)[0] - box(rc)[2] <= 6.0 * em
+                           and (pair is None or box(q)[0] < pair[0])
+                           and abs(0.5 * (box(q)[1] + box(q)[3]) - cy) <= 0.4 * em
+                           and q.get("type") != "equation_number"
+                           and not _NUMBER_ONLY.match((q.get("text") or "").strip())), key=lambda q: box(q)[0])
+            taken |= set(map(id, more))
+            row = _case_maths(split[2] if split is not None and rc is split[0] else rc["text"], rc.get("type") == "math")
+            if more:
+                row += " & " + " ".join(_case_maths(q["text"], q.get("type") == "math") for q in more)
+            else:
+                row = _case_column(row)
+            if pair is not None:
+                row = _CASE_RIGHT_PIECE.sub("", row)
+            if row.strip(" &"):
+                body.append(row)
+            rc["_case_more"] = more
+        head = _case_maths(lead["text"], lead.get("type") == "math") + " " if lead else ""
+        if split is not None:
+            head = _case_maths(split[1]) + " "
+        if pair is None:
+            text = "\\[ " + head + "\\begin{cases}" + " \\\\ ".join(body) + "\\end{cases} \\]"
+        else:
+            text = "\\[ " + head + "\\left\\{\\begin{array}{ll}" + " \\\\ ".join(body) + "\\end{array}\\right\\} \\]"
+            boxes_pair = [(pair[0], pair[1], pair[2], pair[3])]
+            only += [rc for rc in live if id(rc) not in taken and not _case_maths(_CASE_RIGHT_PIECE.sub("", rc["text"]))
+                     and min(box(rc)[2], pair[2]) - max(box(rc)[0], pair[0]) > 0]
+        parts = ([lead] if lead else []) + rows + [q for rc in rows for q in rc.pop("_case_more")] + only
+        boxes = [box(q) for q in parts] + [(x0, y0, x1, y1)] + (boxes_pair if pair is not None else [])
+        a0, b0 = round(min(q[0] for q in boxes)), round(min(q[1] for q in boxes))
+        a1, b1 = round(max(q[2] for q in boxes)), round(max(q[3] for q in boxes))
+        first = min(parts, key=recs.index)
+        first.update(type="math", text=text, text_display=text,
+                     region={"top_left_x": a0, "top_left_y": b0, "width": a1 - a0, "height": b1 - b0},
+                     cnt=[[a0, b0], [a1, b0], [a1, b1], [a0, b1]],
+                     complete=all(q.get("complete", True) for q in parts),
+                     confidence=min(q.get("confidence", 1.0) for q in parts))
+        for key in ("_rels", "_row", "_after"):
+            first.pop(key, None)
+        gone = {id(q) for q in parts if q is not first}
+        ids = {q.get("id") for q in parts if q is not first}
+        recs[:] = [q for q in recs if id(q) not in gone]
+        for q in recs:
+            if q.get("children_ids"):
+                q["children_ids"] = [c for c in q["children_ids"] if c not in ids]
 
 
 #: LaTeX's \baselineskip per size (size10.clo, size11.clo, size12.clo); 1.2 times a size without an entry
@@ -11794,6 +12019,7 @@ def join_aligned_rows(data: dict) -> dict:
             recs.insert(n, num)
 
     for po in data.get("pages", []):
+        _join_cases(po)
         recs = po.get("lines") or []
         split_left_number(recs)
         drop: set[int] = set()
@@ -11959,6 +12185,7 @@ def join_aligned_rows(data: dict) -> dict:
             r.pop("_rels", None)
             r.pop("_row", None)
             r.pop("_after", None)
+        po.pop("_braces", None)
     return data
 
 

@@ -1903,6 +1903,9 @@ def _project(family: str, glyphname: str | None,
     if tok.latex is None and tok.kind == "unknown" and family == "math-symbol" and glyphname and re.fullmatch(
             r"(?:paren|bracket|brace)(?:left|right)(?:tp|ex|mid|bt)|braceex", glyphname):
         return _project_name("math-extension", glyphname, cid, fontname)
+    # ...also by their Unicode names, U+23A7..U+23AD (MnSymbol, lib:104845e1e023; glyphdrill4-49's census)
+    if tok.latex is None and tok.kind == "unknown" and glyphname in BRACE_PIECES_UNI:
+        return _project_name("math-extension", BRACE_PIECES_UNI[glyphname], cid, fontname)
     sign = _declared_sign(glyphname, fontname)
     if sign is not None and (tok.latex is None and tok.kind == "unknown" or glyphname == "diamond"):
         return sign
@@ -1911,6 +1914,11 @@ def _project(family: str, glyphname: str | None,
         if ext.latex is not None and ext.kind in ("delimiter", "bigop"):
             return ext
     return tok
+
+
+#: the brace's pieces by their Unicode names: left top, middle, bottom, the extension, right top, middle, bottom
+BRACE_PIECES_UNI = {"uni23A7": "bracelefttp", "uni23A8": "braceleftmid", "uni23A9": "braceleftbt", "uni23AA": "braceex",
+                     "uni23AB": "bracerighttp", "uni23AC": "bracerightmid", "uni23AD": "bracerightbt"}
 
 
 #: the fonts with the layout of msam, msbm, cmsy and cmmi (newtx' and newpx' own names: `txsya`, `txsys`, `txsyc`)

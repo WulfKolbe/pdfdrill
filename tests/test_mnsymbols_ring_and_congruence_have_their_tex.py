@@ -31,3 +31,14 @@ def test_congruent_is_cong():
 def test_cmsys_coproduct_is_the_binary_amalg():
     assert _tex("coproduct", "ABCDEF+CMSY10", 113).latex == r"\amalg"
 
+
+
+@pytest.mark.parametrize("uni, name", [("uni23A7", "bracelefttp"), ("uni23A8", "braceleftmid"),
+                                       ("uni23A9", "braceleftbt"), ("uni23AA", "braceex"),
+                                       ("uni23AB", "bracerighttp"), ("uni23AC", "bracerightmid"),
+                                       ("uni23AD", "bracerightbt")])
+def test_a_brace_piece_by_its_unicode_name_is_the_tex_piece(uni, name):
+    # MnSymbol names its brace pieces by code point; read as TeX's pieces, a `cases` brace's stack is found
+    # (`docmodel_six._mark_brace_stacks`) and each piece is a fragment, not an unread glyph
+    assert texmap.BRACE_PIECES_UNI[uni] == name
+    assert _tex(name).kind == "fragment"
