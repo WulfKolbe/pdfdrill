@@ -82,6 +82,7 @@ def printed_to_pdf(pdf_path) -> dict:
 def toc_rows(model_path) -> list:
     """(number, title, printed page) for every Toc entry that parses."""
     try:
+        from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
         model = json.loads(Path(model_path).read_text(encoding="utf-8",
                                                       errors="replace"))
     except (OSError, ValueError):

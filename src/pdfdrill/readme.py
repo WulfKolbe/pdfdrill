@@ -116,6 +116,7 @@ def collect(pdf: Path) -> dict:
     mp = sc.blob_dir / "model.docmodel.json"
     if mp.exists():
         try:
+            from .model_io import _check_size; _check_size(Path(mp))   # a model above the limit is not parsed
             model_meta = json.loads(mp.read_text(encoding="utf-8")).get("meta") or {}
             stamp = dict(model_meta.get("written") or {})
         except (OSError, ValueError):

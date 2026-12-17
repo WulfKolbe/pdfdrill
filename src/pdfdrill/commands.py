@@ -7476,6 +7476,9 @@ def _keep_model_rollback(model_path: "Path") -> "Path | None":
     p = Path(model_path)
     if not p.is_file():
         return None
+    from .model_io import MODEL_SIZE_LIMIT
+    if p.stat().st_size > MODEL_SIZE_LIMIT:
+        return None                      # a model too large to read is not worth keeping
     sha = ""
     try:
         import json as _json

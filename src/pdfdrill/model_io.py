@@ -39,8 +39,10 @@ from . import docpack, jsonio
 MODEL_SIZE_LIMIT = 500_000_000
 
 
-class ModelTooLarge(Exception):
-    """A model file above `MODEL_SIZE_LIMIT`: not read, not written."""
+class ModelTooLarge(ValueError):
+    """A model file above `MODEL_SIZE_LIMIT`: not read, not written. A
+    ValueError, so every reader that already answers "no model" to a file
+    that does not parse answers the same to one too large to parse."""
 
 
 def _check_size(path: Path) -> None:

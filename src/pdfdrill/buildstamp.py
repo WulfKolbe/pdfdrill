@@ -236,6 +236,7 @@ def read_stamp(model_path, which: "str | None" = None) -> "dict | None":
     """
     import json
     try:
+        from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
         meta = json.loads(Path(model_path).read_text(encoding="utf-8")).get("meta") or {}
     except Exception:
         return None

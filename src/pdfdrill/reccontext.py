@@ -89,6 +89,7 @@ def build(doc_dir, obj_id: str, page=None, k: int = 4) -> dict:
     if not mp.is_file():
         return ctx
     try:
+        from .model_io import _check_size; _check_size(Path(mp))   # a model above the limit is not parsed
         model = json.loads(mp.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return ctx

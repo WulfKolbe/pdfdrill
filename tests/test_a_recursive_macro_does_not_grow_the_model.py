@@ -89,3 +89,14 @@ def test_a_model_above_the_limit_is_not_written(tmp_path, monkeypatch):
     else:
         raise AssertionError("a model above the limit was written")
     assert not target.exists()
+
+
+def test_a_rebuild_neither_parses_nor_copies_the_old_one(tmp_path, monkeypatch):
+    # `model --force` read the old model whole twice -- once for its build
+    # stamp, once to name its rollback copy -- and copied it aside: a 2 GB
+    # model took the rebuild to 4.25 GB before it began.
+    from pdfdrill import buildstamp, commands
+    model = _big_model(tmp_path, monkeypatch)
+    assert buildstamp.read_stamp(model) is None
+    assert commands._keep_model_rollback(model) is None
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["model.docmodel.json"]
