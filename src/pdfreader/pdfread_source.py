@@ -146,6 +146,26 @@ class _GState:
         self.ncolor = ncolor
 
 
+# The glyph record's clip box (wip/glyphdrill4-49): the box of the clipping
+# region in force where the glyph is drawn (W, W* and the /BBox of the forms
+# around it), in the space of its `bbox`; absent where nothing but the
+# page clips it. A figure embedded as a form can carry a whole page of text
+# its /BBox cuts away (lib:cde4f73f8fe7 p4: 17,266 of 20,870 glyphs). The reader
+# hands every glyph on; the build drops one the clip hides COMPLETELY, as a
+# renderer shows nothing of it. A glyph the clip cuts through stays: part of
+# it is ink on the page.
+CLIP_FIELD = "clip"
+
+
+def _hidden_by_clip(r) -> bool:
+    clip = r.get(CLIP_FIELD)
+    if not clip:
+        return False
+    x0, y0, x1, y1 = r["bbox"]
+    c0, d0, c1, d1 = clip
+    return x1 <= c0 or x0 >= c1 or y1 <= d0 or y0 >= d1
+
+
 def _bbox(o, b):
     x0, y0, x1, y1 = b
     o.x0, o.y0, o.x1, o.y1 = x0, y0, x1, y1
@@ -262,6 +282,8 @@ def read(path: str, pages, ink: bool):
                         reverse=True)
             bands[pno] = [0.5 * (a + b) for a, b in zip(ys, ys[1:])]
         elif t == "glyph":
+            if _hidden_by_clip(r):
+                continue
             c = _char(r)
             stack[-1].add(c)
             key = (round(c.matrix[4], 1), round(c.matrix[5], 1), c._text)
