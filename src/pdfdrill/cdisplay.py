@@ -54,6 +54,8 @@ _CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\
 #: A C reading must carry at least this share of the symbols of the lines it
 #: replaces (see `splice`).
 _SYMBOLS_KEPT = 0.5
+#: The relation signs a reading of a display must not lose (`_relations`).
+_RELATION = re.compile(r"=|<|>|\\(?:leqslant|geqslant|leq?|geq?|in)(?![a-zA-Z])|[\u2264\u2265\u2208]")
 _COMMAND = re.compile(r"\\[A-Za-z]+|\\.|[{}\s$&^_]")
 #: a space command, with its width: it sets no symbol. `\hspace{1.37em}` counted
 #: six (c6b9d2e8 writes the measured width), and heldout2 lib:31f55b2d27c8 p4's
@@ -69,6 +71,11 @@ def _symbols(text) -> int:
     """How many symbols a reading sets: its text without commands, braces,
     spaces, script marks and maths delimiters."""
     return len(_COMMAND.sub("", _unspaced(text)))
+
+
+def _relations(text) -> int:
+    """How many relation signs (=, <, >, \\leq, \\geq, \\in) a reading sets."""
+    return len(_RELATION.findall(text or ""))
 
 
 def fence_balance(text: str) -> int:
@@ -644,6 +651,12 @@ def splice(pdf: Path, data: dict) -> tuple:
             # (`(1 \ufffd (1 \ufffd \rho)`) and the splice took it, 6 unread characters in the drill.
             if "\ufffd" in (c.get("text") or "") and not any("\ufffd" in (lines[i].get("text") or "") for i in mine):
                 continue
+            # ...AND NOT A READING THAT LOST A RELATION ours read: a display's
+            # `=`, `<`, `\leq`, `\in` carry what it says, and a C reading with
+            # fewer of them than our lines has dropped or merged one, however
+            # much structure it gained elsewhere.
+            if _relations(c.get("text")) < sum(_relations(lines[i].get("text")) for i in mine):
+                continue
             # ...AND IT TAKES WITH IT A STALE LINE OF OURS LYING INSIDE ITS BOX
             # whose glyphs it now holds, of any type but a container (heldout2
             # lib:7d0e122ab412 p391: the limits ours split off `\sum` stayed
@@ -710,6 +723,9 @@ def splice(pdf: Path, data: dict) -> tuple:
                 continue
             # ...and only when the C lines carry the line (as above)
             if sum(_symbols(c.get("text")) for c in row) < _SYMBOLS_KEPT * _symbols(ln.get("text")):
+                continue
+            # ...and keep every relation ours read (as above)
+            if sum(_relations(c.get("text")) for c in row) < _relations(ln.get("text")):
                 continue
             if who is None:
                 who = identity(cfg[:2])

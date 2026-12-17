@@ -40,7 +40,11 @@ def test_nothing_changes_without_the_binaries(monkeypatch):
 
 
 def test_the_c_routes_whole_display_replaces_the_group(monkeypatch):
-    whole = {"type": "math", "text": r"\[ Card(Q_{i}):=\begin{cases}a&b\\c&d\end{cases} \]",
+    # the C route's own reading of born-0058's display (pdf2mmd3 3caba68
+    # `pdfread` + gd3 40832f4 `blob2tex`, cdisplay._c_page on 1609.05293 p10)
+    whole = {"type": "math", "text": "\\[\nCard(Q_{i}):=\\begin{cases}Card(Q_{1})&\\text{if }i=1\\\\"
+                                     "\\prod\\nolimits_{j=1}^{i-1}Card(Q_{j})\\cdot\\mathit{Sel}(C_{j})"
+                                     "&\\text{if }i>1\\end{cases}\n\\]",
              "region": {"top_left_x": 721, "top_left_y": 1841, "width": 690, "height": 93}}
     piece = {"type": "math", "text": r"\[ \mathrm{if}i=1 \]",
              "region": {"top_left_x": 1313, "top_left_y": 1852, "width": 98, "height": 22}}
@@ -78,7 +82,9 @@ def test_a_display_ours_read_as_two_rows_takes_the_c_reading(monkeypatch):
     balanced rows was refused: the born-0034/0113 losses of the old C pair.)"""
     rows = [_ln(1, r"$Z_{t} = 0.9Z_{t-1}$", 700, 100, 300, 30),
             _ln(2, r"$X_{tk} = \arctan(Z_{t}/k)$", 700, 140, 300, 30)]
-    c = {"type": "math", "text": r"\[ \begin{aligned}Z\\X\end{aligned} \]",
+    # A hand-written stand-in (25a48b75), not a page's reading: its C text
+    # carries the two `=` its own rows hold, as any reading of them would.
+    c = {"type": "math", "text": r"\[ \begin{aligned}Z_{t}&=0.9Z_{t-1}\\X_{tk}&=\arctan(Z_{t}/k)\end{aligned} \]",
          "region": {"top_left_x": 690, "top_left_y": 95, "width": 320, "height": 80}}
     monkeypatch.setattr(C, "configured", lambda: ("c", "b", "m"))
     monkeypatch.setattr(C, "identity", lambda paths: "pdf2mmd3 bin:x + blob2tex bin:y")
