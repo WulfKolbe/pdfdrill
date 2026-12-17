@@ -6749,6 +6749,18 @@ def _bar_by_its_pair(glyphs: list["GlyphNode"]) -> None:
             break                           # the FIRST candidate mate decides
 
 
+def _reads_as_letter(g: "GlyphNode") -> bool:
+    r"""Is this glyph a letter of a word, as the reading will write it?
+
+    Its text as `_glyph_text` reads it: a glyph of a font without ToUnicode arrives as `(cid:246)` and is read `ö`
+    only later. One that stays unread (U+FFFD) glued into a word is still a letter of it: what else it is, nobody
+    knows, and an operator is the one thing it surely is not. lib:6f8e6028000c p2's `Köln` read `Kö $\ln$`."""
+    t = g.text or ""
+    if t.startswith("(cid:"):
+        t = _glyph_text(g)
+    return len(t) == 1 and (t.isalpha() or t == UNKNOWN_GLYPH_CHAR)
+
+
 def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -> list["GlyphNode"]:
     """Collapse a run of upright roman letters spelling a log-like operator.
 
@@ -6805,7 +6817,7 @@ def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -
         # affiliations centred over it became the operator's limit.
         if (prv is not None
                 and prv.family in ("text", "text-cm")
-                and (len(prv.text) == 1 and prv.text.isalpha()
+                and (_reads_as_letter(prv)
                      or prv.text in ("-", "\u2010") or prv.glyphname == "hyphen")
                 and abs(prv.size - ordered[i].size) <= 0.1
                 and abs(prv.baseline - ordered[i].baseline) <= 0.1
@@ -6862,7 +6874,7 @@ def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -
                 nxt = ordered[j] if j < len(ordered) else None
                 if (nxt is not None
                         and nxt.family in ("text", "text-cm")
-                        and len(nxt.text) == 1 and nxt.text.isalpha()
+                        and _reads_as_letter(nxt)
                         and abs(nxt.size - run[0].size) <= 0.1
                         and abs(nxt.baseline - run[0].baseline) <= 0.1
                         and nxt.rect[0] - run[-1].rect[2]
