@@ -229,7 +229,7 @@ _ITALIC_NAME = re.compile(
     # a weight code or word, then `It`, at the name's end: FormataOTFMdIt
     # (held-out lib:a9db7ec66ffd p2's labels, 63 style findings),
     # MinionPro-BoldIt, HelveticaNeueLTStd-MdIt
-    r"(?:md|bd|lt|bk|hv|blk|th|bold|semibold|medium|light|book|black|heavy|demi)it$|"
+    r"(?:md|bd|lt|bk|hv|blk|th|cn|bold|semibold|medium|light|book|black|heavy|demi)it$|"
     r"ital\w*$|obli\w*$|slant",
     re.I,
 )
@@ -452,8 +452,21 @@ _SMALLCAPS_NAME = re.compile(r"smallcap|small-cap|\bsc\d*$|-sc\b|csc\d*\b",
 #: must not match. `sfbx`/`sfti` are the sans members of the family whose
 #: `cmbx`/`cmti` members `_BOLD_NAME`/`_ITALIC_NAME` already knew.
 #: `TZ`/`TZI` is the semibold: newtxmath sets `\mathbf` with it, and so every ACM paper (1705.09391 p4, 1901.06950 p4)
-_LIBERTINE_ITALIC = re.compile(r"linlibertinet?[bz]?i\d*$", re.I)
-_LIBERTINE_BOLD = re.compile(r"linlibertinet?[bz]i?\d*$", re.I)
+#: Linux Biolinum, Libertine's sans, names its faces the same way
+#: (LinBiolinumTB, LinBiolinumTI): 22 style findings on one held-out page.
+_LIBERTINE_ITALIC = re.compile(r"lin(?:libertine|biolinum)t?[bz]?i\d*$", re.I)
+_LIBERTINE_BOLD = re.compile(r"lin(?:libertine|biolinum)t?[bz]i?\d*$", re.I)
+#: A CAMELCASE `It` CLOSING THE NAME, which the case-blind test above cannot
+#: read without catching ordinary words: AdvCaeciliaIt (630 glyphs on the
+#: judged pages, every one read plain), AdvCaeciliaBdIt.
+#: THE ADVENT TeX FONTS' SUFFIX: Elsevier's hashed `AdvTT<hash>` carries
+#: its face after a dot -- `.I` italic, `.B` bold, `.BI` both -- and the
+#: hash says nothing. pomp_2024 p13 sets its emphasis in AdvTT74b11a14.I
+#: and its headings in AdvTT7ba55b3c.B, and we read every one plain.
+_CASE_ITALIC = re.compile(r"[a-z](?:Bd)?It\d*$|^AdvTT[0-9a-f]+\.B?I$")
+#: txfonts' bold stems: `txbtt` is the bold typewriter (1,785 judged glyphs
+#: the ink sets bold and we set in the regular weight), `txb`, `txbss`, ...
+_CASE_BOLD = re.compile(r"^txb(?:tt|ss|sl|i)?\d*$|^AdvTT[0-9a-f]+\.BI?$")
 _CM_SANS_ITALIC = re.compile(r"sf(ti|sl)\d*", re.I)
 #: cm-super's bold: SFBX, SFBI/SFBO (bold italic/slanted), SFRB, SFSX (sans);
 #: the stem ends there, so CM Bright's regular SFBMR/SFBMO is not bold;
@@ -490,7 +503,7 @@ def _faces(fontname: str) -> tuple:
 def is_italic(fontname: str) -> bool:
     """True if this font is an italic or slanted face."""
     return any(rx.search(b) for b in _faces(fontname)
-               for rx in (_ITALIC_NAME, _LIBERTINE_ITALIC, _CM_SANS_ITALIC))
+               for rx in (_ITALIC_NAME, _LIBERTINE_ITALIC, _CM_SANS_ITALIC, _CASE_ITALIC))
 
 
 #: Computer Modern's and the EC fonts' slanted ROMAN faces: `\textsl`.
@@ -522,6 +535,11 @@ _BOLD_NAME = re.compile(
     r"\b(?:cm|hf)brbx\d*|"            # CM Bright's own bold (cmbrbx, hfbrbx)
     r"\bcmssdc\d*|"                   # CM sans demi condensed
     r"-(bd|bold|semibold|black|heavy)\b|"
+    # ...AND WITH ITS WIDTH OR SLANT AFTER IT: Linotype names a bold
+    # condensed `-BdCn` and its oblique `-BdCnO` (lib:44e3840fd17e p378's
+    # running head, HelveticaNeueLTStd-BdCn, read plain), where `\b` after
+    # `Bd` never holds. A medium (`-MdCn`) is not bold.
+    r"-(bd|bold|black|heavy)(cn|cond|condensed|ex|ext|o|obl|it)+\d*$|"
     # 814 — URW NAMED TIMES' BOLD "MEDIUM". `\textbf` under `times`/`mathptmx`
     # resolves to `ptmb`, which embeds as `NimbusRomNo9L-Medi` — and that is
     # pdfLaTeX's default Times substitute, so it is the commonest bold face in
@@ -562,7 +580,7 @@ def is_sans_serif(fontname: str) -> bool:
 def is_bold(fontname: str) -> bool:
     """True if this font is a bold face."""
     return any(rx.search(b) for b in _faces(fontname)
-               for rx in (_BOLD_NAME, _LIBERTINE_BOLD, _CM_SANS_BOLD))
+               for rx in (_BOLD_NAME, _LIBERTINE_BOLD, _CM_SANS_BOLD, _CASE_BOLD))
 
 
 def emphasis_for(fontnames, glyphnames=(), has_lowercase: bool = True) -> list:
