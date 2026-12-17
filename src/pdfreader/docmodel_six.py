@@ -1552,7 +1552,12 @@ def _spans_of(line: "LineNode") -> list[Span]:
                            rect=(min(r[0] for r in xs), min(r[1] for r in xs),
                                  max(r[2] for r in xs), max(r[3] for r in xs)))
             out = []
-            for sp in _spans(flat):
+            _TURNED[0] += 1
+            try:
+                turned = _spans(flat)
+            finally:
+                _TURNED[0] -= 1
+            for sp in turned:
                 orig = [back[id(c)] for c in sp.glyphs if id(c) in back]
                 if orig:
                     sp = replace(sp, rect=(min(o.rect[0] for o in orig),
@@ -1622,6 +1627,28 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # no base in its span can never be attached, so it defers as a crop. On a
     # dense page that is most of the line.
     dom = _dominant_size(line.glyphs)
+    # ...the line's size is its BASES' size, also where its scripts are the majority: lib:5eaca668d00e p12's axis
+    # label `\mathbb{E}[E_{\min}^{\mathrm{Cliff}} - E_{\min}^{\mathrm{GW}}]` has 11 glyphs at 5.8 pt and 7 at 8.2, and
+    # measured at 5.8 nothing on it was a script. As `_named_functions` takes it: the largest size held by enough
+    # glyphs (three, and 15 %), when maths stands at that size -- a line of small capitals has none at its capitals'.
+    _wide_scripts = False
+    sdom = dom                  # the size the SCRIPT rules below measure against; every other rule keeps `dom`
+    _held = collections.Counter(round(g.size, 1) for g in line.glyphs if (g.text or "").strip())
+    _n = sum(_held.values())
+    _big = max((z for z, c in _held.items() if c >= max(3, 0.15 * _n)), default=0.0)
+    # ...ON A LINE TURNED UPRIGHT: an axis label stacks its scripts as no running line does. Upright, the same test
+    # read a fraction's digits (`\max\frac43` as `\max43`, 2012.05984 p4) and a subscript's own subscripts
+    # (`\otimes_{f^*_{\text{proét}}\ldots}`, 1205.3463 p49) as scripts of the larger size
+    if _TURNED[0] and _big > 1.08 * dom and any(g.is_math and round(g.size, 1) == _big for g in line.glyphs):
+        # ...and only where the many small glyphs stand OFF the bases' baselines, as scripts do. A maths font scaled
+        # larger than the prose round it sets both on one baseline (a board page's 13.1 pt Latin Modern Math in
+        # 10.9 pt prose), and measured at the maths' size its whole prose became scripts.
+        _bb = [g.baseline for g in line.glyphs if round(g.size, 1) == _big and (g.text or "").strip()]
+        _sm = [g for g in line.glyphs if abs(g.size - dom) <= 0.05 * dom and (g.text or "").strip()]
+        _off = sum(1 for g in _sm if min(abs(g.baseline - b) for b in _bb) >= 0.15 * _big)
+        if _sm and _off >= 0.6 * len(_sm):
+            sdom = _big
+            _wide_scripts = True
     ordered = sorted(line.glyphs, key=lambda g: g.rect[0])
     mathish = {id(g) for g in ordered if g.is_math or getattr(g, "limit", False)}
     # 775 -- IS THIS LINE A DISPLAY? The absorption rules below are calibrated
@@ -1872,17 +1899,17 @@ def _spans_of(line: "LineNode") -> list[Span]:
     run_start = 0
     for idx in range(len(ordered) + 1):
         same = (idx < len(ordered)
-                and ordered[idx].size < 0.92 * dom
+                and ordered[idx].size < 0.92 * sdom
                 and (idx == run_start
                      or abs(ordered[idx].size - ordered[run_start].size)
-                     <= 0.05 * dom))
+                     <= 0.05 * sdom))
         if not same:
             for k in range(run_start, idx):
                 small_run[id(ordered[k])] = idx - run_start
             run_start = idx + 1 if idx < len(ordered) else idx
 
     for i, g in enumerate(ordered):
-        if g.size >= 0.92 * dom or not g.text.strip():
+        if g.size >= 0.92 * sdom or not g.text.strip():
             continue
         if small_run.get(id(g), 1) > 3:
             continue                     # a block, not a script
@@ -1937,7 +1964,7 @@ def _spans_of(line: "LineNode") -> list[Span]:
                     _word = "".join((x.text or "").strip() for x in reversed(_w))
                     in_word = (len(_w) >= 2 and (base.text or "").strip().isalpha()
                                and _word.lower() not in _OPSET)
-                if base.size >= 0.92 * dom and not in_word:
+                if base.size >= 0.92 * sdom and not in_word:
                     mathish.add(id(base))
                 break
 
@@ -1947,10 +1974,16 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # three glyphs (a line-number gutter is a block); a run of letters that
     # touch, share one baseline off the line's and hang on a full-size base
     # is one subscript or superscript word.
+    def _word_char(x) -> bool:
+        t = (x.text or "").strip()
+        # ...and, on a line whose scripts outnumber its bases (measured at the bases' size), an index with its comma
+        # and number: lib:7e9f02b4f39f p287's `F_{\text{Id},0}` in a display of `F_{A,b} \circ ..`
+        return t.isalpha() or t == "_" or (_wide_scripts and (t.isalnum() or t in (",", "-", "'")))
+
     k = 0
     while k < len(ordered):
         n = small_run.get(id(ordered[k]), 1)
-        if ordered[k].size >= 0.92 * dom or n < 4 or k == 0:
+        if ordered[k].size >= 0.92 * sdom or n < 4 or k == 0:
             k += 1
             continue
         block = ordered[k:k + n]
@@ -1959,20 +1992,39 @@ def _spans_of(line: "LineNode") -> list[Span]:
         # same base (`X'_{pro\acute et}`: the prime sits among its letters in
         # x-order) is already maths and stays out of the word
         run = [x for x in block if first is not None
-               and abs(x.baseline - first.baseline) <= 0.05 * max(dom, 1.0)]
+               and abs(x.baseline - first.baseline) <= 0.05 * max(sdom, 1.0)]
         rest = [x for x in block if x not in run]
         base = ordered[k - 1]
-        if (first is not None and 3 < len(run) <= 10 and base.size >= 0.92 * dom
+        if (first is not None and 3 < len(run) <= 10 and base.size >= 0.92 * sdom
                 and all(_ismath(x) for x in rest)
-                and run[0].rect[0] - base.rect[2] < 0.2 * max(dom, 1.0)
-                and abs(_base_of_line - first.baseline) >= 0.15 * max(dom, 1.0)
+                and run[0].rect[0] - base.rect[2] < 0.2 * max(sdom, 1.0)
+                and abs(_base_of_line - first.baseline) >= 0.15 * max(sdom, 1.0)
                 and all((x.text or "").strip().isalpha() for x in run[:1])
                 # ...and an underscore inside the word: lib:4333fb33b38b p51 sets `V_{m\_STC}` in Times-Italic, 7 pt
                 # under 10, and its `_` kept the whole script in the prose (`\textit{Vm\_STC}`)
-                and all((x.text or "").strip().isalpha() or (x.text or "").strip() == "_" for x in run)
-                and all(y.rect[0] - x.rect[2] < 0.12 * max(dom, 1.0) for x, y in zip(run, run[1:]))):
+                and all(_word_char(x) for x in run)
+                and all(y.rect[0] - x.rect[2] < 0.12 * max(sdom, 1.0) for x, y in zip(run, run[1:]))):
             mathish.update(id(x) for x in block)
             mathish.add(id(base))
+        elif first is not None and n <= 20 and base.size >= 0.92 * sdom:
+            # ...AND TWO SCRIPTS STACKED ON ONE BASE, a subscript and a superscript word: in x-order their letters
+            # alternate, one small run whose letters stand on two baselines, and neither row alone was a word of
+            # four. lib:5eaca668d00e p12's axis label `E_{\min}^{\mathrm{Cliff}}` read `$E$ mCliinff`. TeX's mark
+            # is the pair itself: each row a touching run from the base's right edge, one above its baseline and
+            # one below, and nothing else in the run.
+            rows: list = []
+            for x in block:
+                row = next((r for r in rows if abs(r[0].baseline - x.baseline) <= 0.05 * max(sdom, 1.0)), None)
+                rows.append([x]) if row is None else row.append(x)
+            if (len(rows) == 2
+                    and (rows[0][0].baseline - base.baseline) * (rows[1][0].baseline - base.baseline) < 0
+                    and all(abs(r[0].baseline - base.baseline) >= 0.15 * max(sdom, 1.0) for r in rows)
+                    and all(r[0].rect[0] - base.rect[2] < 0.2 * max(sdom, 1.0)
+                            and all((x.text or "").strip().isalnum() for x in r)
+                            and all(y.rect[0] - x.rect[2] < 0.12 * max(sdom, 1.0) for x, y in zip(r, r[1:]))
+                            for r in rows)):
+                mathish.update(id(x) for x in block)
+                mathish.add(id(base))
         k += n
 
     if not getattr(line, "ocr", False):          # an OCR layer's faces are no evidence: BH1 p299's `y2 = 31 mit c.3 = ..`
@@ -5842,6 +5894,10 @@ def _to_upright(g: "GlyphNode") -> "GlyphNode":
         rect, org = (-y1, x0, -y0, x1), (-f, e)
     return replace(g, rect=rect, matrix=(1, 0, 0, 1, org[0], org[1]),
                    upright=True, ink=None)
+
+
+#: >0 while `_spans_of` reads a rotated line turned upright (`_to_upright`): the axis-label script rule's gate
+_TURNED = [0]
 
 
 def _group_rotated(glyphs: list["GlyphNode"]) -> list[list["GlyphNode"]]:
