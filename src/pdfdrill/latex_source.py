@@ -648,15 +648,69 @@ def normalize_font_switches(text: str, macros: Optional[dict] = None) -> str:
     return text
 
 
+_MACRO_REF = re.compile(r"\\([A-Za-z@]+)")
+
+#: The recursive names of a macro table, by the table's identity: the table is
+#: built once per document and handed to every fragment.
+_RECURSIVE: dict[int, tuple[dict, frozenset]] = {}
+
+
+def _recursive_macros(macros: dict[str, dict]) -> frozenset:
+    r"""The macros that can reach themselves through their bodies.
+
+    A fixpoint cannot inline one. arxiv.alg-geom_9601011 defines plain TeX's
+    `\Bbb` and `\frak` as `\ifmmode\let\next\Bbb@\else\def\next{
+    \errmessage{Use \string\Bbb ...}}\fi\next`: the body names `\Bbb` and
+    `\next`, whose body names `\Bbb` again. Each round multiplied the text
+    about five times, so one `\frak g` was 60 MB after the eight rounds, and
+    the paper's model reached 9.3 GB; every command that loaded it took 10-16
+    GB (the owner's nightly audit, 2026-12-17). A recursive macro stays as the
+    author wrote it.
+    """
+    hit = _RECURSIVE.get(id(macros))
+    if hit is not None and hit[0] is macros:
+        return hit[1]
+    refs = {n: {r for r in _MACRO_REF.findall(m.get("body") or "") if r in macros}
+            for n, m in macros.items()}
+    rec = set()
+    for start in refs:
+        seen, todo = set(), list(refs[start])
+        while todo:
+            n = todo.pop()
+            if n == start:
+                rec.add(start)
+                break
+            if n in seen:
+                continue
+            seen.add(n)
+            todo.extend(refs.get(n, ()))
+    out = frozenset(rec)
+    _RECURSIVE[id(macros)] = (macros, out)
+    return out
+
+
 def expand_macros(fragment: str, macros: dict[str, dict], max_iter: int = 8) -> str:
     """Inline preamble macros into a fragment by bounded fixpoint, then map the
-    font/alphabet declarations expansion cannot reach."""
+    font/alphabet declarations expansion cannot reach.
+
+    A recursive macro is not inlined (`_recursive_macros`). And whatever a
+    table holds, a round that would take the text past 64 times its input
+    (plus 4 KB) is not kept: notation expands by a few times, a runaway by
+    orders of magnitude."""
     text = fragment
+    skip = _recursive_macros(macros)
+    cap = 64 * len(fragment) + 4096
     for _ in range(max_iter):
         changed = False
+        before = text
         for name, mac in macros.items():
+            if name in skip:
+                continue
             text, ch = _apply_once(text, name, mac)
             changed = changed or ch
+        if len(text) > cap:
+            text = before
+            break
         if not changed:
             break
     return normalize_font_switches(text, macros)

@@ -404,18 +404,29 @@ def network_commands(manifest: dict) -> set:
             if c.get("network")}
 
 
+def _model_objects(model_path: Path):
+    """The model's `objects`, read raw for the cheap planner checks, or None
+    when there is no model, it does not parse, or it is above
+    `model_io.MODEL_SIZE_LIMIT` -- a 9.3 GB model parsed here took `artifacts`
+    to 10-16 GB (the owner's nightly audit, 2026-12-17)."""
+    import json
+    from .model_io import MODEL_SIZE_LIMIT
+    try:
+        if model_path.stat().st_size > MODEL_SIZE_LIMIT:
+            return None
+        with open(model_path, "r", encoding="utf-8") as f:
+            return json.load(f).get("objects") or []
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def _model_has_regions(model_path: Path) -> bool:
     """True if ANY object in the model carries a region. Reads the objects list
     directly (no Document build) so the check stays cheap enough to run on every
     plan; any read error answers False, so a missing capability is never assumed.
     """
-    import json
-    if not model_path.exists():
-        return False
-    try:
-        with open(model_path, "r", encoding="utf-8") as f:
-            objs = json.load(f).get("objects") or []
-    except (OSError, json.JSONDecodeError):
+    objs = _model_objects(model_path)
+    if objs is None:
         return False
     it = objs.values() if isinstance(objs, dict) else objs
     return any((o.get("props") or {}).get("region") for o in it)
@@ -430,13 +441,8 @@ def _model_has_translation(model_path: Path) -> bool:
     translated while showing a single language. Asked of the model, not the
     fact.
     """
-    import json
-    if not model_path.exists():
-        return False
-    try:
-        with open(model_path, "r", encoding="utf-8") as f:
-            objs = json.load(f).get("objects") or []
-    except (OSError, json.JSONDecodeError):
+    objs = _model_objects(model_path)
+    if objs is None:
         return False
     it = list(objs.values()) if isinstance(objs, dict) else objs
     for o in it:
@@ -457,13 +463,8 @@ def _citations_resolved(model_path: Path) -> bool:
     fact stays set — so the machine believed the bibliography existed while
     every citation rendered as a placeholder stub.
     """
-    import json
-    if not model_path.exists():
-        return False
-    try:
-        with open(model_path, "r", encoding="utf-8") as f:
-            objs = json.load(f).get("objects") or []
-    except (OSError, json.JSONDecodeError):
+    objs = _model_objects(model_path)
+    if objs is None:
         return False
     it = list(objs.values()) if isinstance(objs, dict) else objs
     has_cit = has_ref = False

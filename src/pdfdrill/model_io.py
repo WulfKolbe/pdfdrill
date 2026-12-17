@@ -30,6 +30,30 @@ from pathlib import Path
 from . import docpack, jsonio
 
 
+#: THE LARGEST MODEL ANY COMMAND READS OR WRITES, in bytes of JSON. Models are
+#: tens of MB (the library's next-largest was 149 MB). A 20-page paper's model
+#: once reached 9.3 GB through a recursive author macro, and `status`,
+#: `abstract` and `artifacts` each grew to 10-16 GB loading it (the owner's
+#: nightly audit, 2026-12-17) on a loop whose budget is 8 GB. Above this a
+#: model is refused, by name, never parsed. Same bound as `corpusstatus`'s.
+MODEL_SIZE_LIMIT = 500_000_000
+
+
+class ModelTooLarge(Exception):
+    """A model file above `MODEL_SIZE_LIMIT`: not read, not written."""
+
+
+def _check_size(path: Path) -> None:
+    try:
+        n = path.stat().st_size
+    except OSError:
+        return
+    if n > MODEL_SIZE_LIMIT:
+        raise ModelTooLarge(
+            f"{path.name} is {n / 1e9:.1f} GB, above the {MODEL_SIZE_LIMIT / 1e6:.0f} MB "
+            f"a model may be; it is not read. Rebuild it with `pdfdrill model`.")
+
+
 def packed_path(model_path) -> Path:
     """The `.docpack.json` sidecar next to a `model.docmodel.json`."""
     p = Path(model_path)
@@ -52,11 +76,13 @@ def load_model(model_path):
     plain = Path(model_path)
     packed = packed_path(plain)
     if _fresh(packed, plain):
+        _check_size(packed)
         try:
             data = docpack.unpack(json.loads(packed.read_text(encoding="utf-8")))
             return Document.from_dict(data)
         except Exception:
             pass                                   # corrupt sidecar -> fall back
+    _check_size(plain)
     return Document.from_dict(json.loads(plain.read_text(encoding="utf-8")))
 
 
@@ -147,7 +173,12 @@ def save_model(model_path, doc, *, packed: bool = True,
     # stringified` is the guard; passing None explicitly keeps the refusal
     # while still taking jsonio's UTF-8 fallback. Measured: without it that
     # test fails, which is how this line came to exist.
-    _atomic_write(plain, jsonio.dumps(data, indent=2, default=None))
+    _text = jsonio.dumps(data, indent=2, default=None)
+    if len(_text) > MODEL_SIZE_LIMIT:
+        raise ModelTooLarge(
+            f"the model for {plain.parent.name} would be {len(_text) / 1e9:.1f} GB, above "
+            f"the {MODEL_SIZE_LIMIT / 1e6:.0f} MB a model may be; it is not written.")
+    _atomic_write(plain, _text)
     sidecar = packed_path(plain)
     if packed:
         try:
@@ -167,6 +198,8 @@ def load_docgraph(model_path):
     from .docgraph import DocGraph
     packed = packed_path(model_path)
     if _fresh(packed, Path(model_path)):           # mtime-guarded, like load_model
+        _check_size(packed)
         return DocGraph.load(str(packed))
+    _check_size(Path(model_path))
     return DocGraph.load(str(model_path))          # sidecar absent OR stale (e.g.
     #                          a command saved the .docmodel.json via json.dump)

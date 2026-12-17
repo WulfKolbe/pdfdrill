@@ -2792,6 +2792,7 @@ def _record_prior_bibkey(sc, model_path: Path, prior: str) -> None:
     try:
         if not model_path.exists():
             return
+        from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
         data = _json.loads(model_path.read_text(encoding="utf-8"))
         meta = data.setdefault("meta", {})
         hist = [h for h in (meta.get("bibkey_history") or []) if h != prior]
@@ -7644,6 +7645,7 @@ def model_enrichments(model_path: Path) -> dict:
     import json as _json
     out: dict = {}
     try:
+        from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
         m = _json.loads(Path(model_path).read_text(encoding="utf-8",
                                                    errors="replace"))
     except Exception:
@@ -8295,6 +8297,7 @@ def _counts_from_model(model_path: Path):
     """
     import collections
     try:
+        from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
         obj = json.loads(Path(model_path).read_text(encoding="utf-8")).get("objects") or {}
     except Exception:
         return None
@@ -15430,6 +15433,7 @@ def cmd_fontspans(pdf: Path, pages: str | None = None) -> str:
     model_path = _model_path(sc)
     if model_path.exists():
         try:
+            from .model_io import _check_size; _check_size(Path(model_path))   # a model above the limit is not parsed
             with open(model_path, "r", encoding="utf-8") as f:
                 model_dict = json.load(f)
             doc = load_model(model_path)
@@ -19738,6 +19742,8 @@ def _model_status_lines(sc: "Sidecar") -> list[str]:
     try:
         from . import model_io
         g = model_io.load_docgraph(model_path)
+    except model_io.ModelTooLarge as e:
+        return [f"  model not read: {e}"]
     except Exception:                                          # noqa: BLE001
         return []
     lines: list[str] = []
