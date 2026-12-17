@@ -812,6 +812,10 @@ _MATH_SYMBOL = {
     "lessequal": r"\leq", "greaterequal": r"\geq",
     "lessmuch": r"\ll", "greatermuch": r"\gg",
     "similar": r"\sim", "similarequal": r"\simeq", "approxequal": r"\approx",
+    # MnSymbol's name for `\cong` (lib:104845e1e023, lib:4333fb33b38b p51; glyphdrill4-49's census)
+    "congruent": r"\cong",
+    # ...and for the half-em ring: as wide as its `blackcircle` (`\bullet`), 0.48 em at 9.96 pt (lib:104845e1e023 p73)
+    "circle": r"\circ",
     # txfonts' own spellings (txsyc): held-out lib:8ca48a6a4709 p130's
     # `TsF \simeq T0[s]` and `\varepsilon \neq 1` came out U+FFFD
     "simequal": r"\simeq", "nequal": r"\neq",
@@ -1899,6 +1903,9 @@ def _project(family: str, glyphname: str | None,
     if tok.latex is None and tok.kind == "unknown" and family == "math-symbol" and glyphname and re.fullmatch(
             r"(?:paren|bracket|brace)(?:left|right)(?:tp|ex|mid|bt)|braceex", glyphname):
         return _project_name("math-extension", glyphname, cid, fontname)
+    # ...also by their Unicode names, U+23A7..U+23AD (MnSymbol, lib:104845e1e023; glyphdrill4-49's census)
+    if tok.latex is None and tok.kind == "unknown" and glyphname in BRACE_PIECES_UNI:
+        return _project_name("math-extension", BRACE_PIECES_UNI[glyphname], cid, fontname)
     sign = _declared_sign(glyphname, fontname)
     if sign is not None and (tok.latex is None and tok.kind == "unknown" or glyphname == "diamond"):
         return sign
@@ -1907,6 +1914,11 @@ def _project(family: str, glyphname: str | None,
         if ext.latex is not None and ext.kind in ("delimiter", "bigop"):
             return ext
     return tok
+
+
+#: the brace's pieces by their Unicode names: left top, middle, bottom, the extension, right top, middle, bottom
+BRACE_PIECES_UNI = {"uni23A7": "bracelefttp", "uni23A8": "braceleftmid", "uni23A9": "braceleftbt", "uni23AA": "braceex",
+                     "uni23AB": "bracerighttp", "uni23AC": "bracerightmid", "uni23AD": "bracerightbt"}
 
 
 #: the fonts with the layout of msam, msbm, cmsy and cmmi (newtx' and newpx' own names: `txsya`, `txsys`, `txsyc`)
