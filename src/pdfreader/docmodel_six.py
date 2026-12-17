@@ -1076,7 +1076,10 @@ def _drawn_underscores_into_text(spans: list[Span], rules) -> list[Span]:
         sp, g = left
         import dataclasses as _dc
         bar = _dc.replace(g, id=f"{g.id}-us", text="_", glyphname="underscore",
-                          rect=(r.rect[0], r.rect[1] - 0.05 * size, r.rect[2], r.rect[1] + 0.05 * size),
+                          # its cell is the whole gap between the two letters: the stroke itself stands 0.14 em
+                          # off the `N` of lib:3fdd4ba777dc p6's `REGION_LABEL`, and a gap that wide reads as a blank
+                          rect=(min(r.rect[0], g.rect[2]), r.rect[1] - 0.05 * size,
+                                max(r.rect[2], right[1].rect[0]), r.rect[1] + 0.05 * size),
                           tex=TexToken(r"\_", "atom", None, "corpus"))
         bar._from = (id(g),)                # a table cell that holds its letter holds it too (`_in_cell`)
         k = sp.glyphs.index(g)

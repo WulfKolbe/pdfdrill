@@ -45,3 +45,17 @@ def test_whatever_role_the_line_gave_it():
 def test_a_rule_above_the_letters_is_no_underscore():
     # an overline or a strike stands at x-height or above; it is not a character of the word
     assert "\\_" not in _text(_line(rule_y=637.0))
+
+
+def test_a_stroke_set_off_the_letter_leaves_no_blank():
+    # lib:3fdd4ba777dc p6's `REGION_LABEL`: the stroke starts 1.3 pt (0.14 em) right of the `N`
+    xs = [("R", 451.0, 457.6), ("E", 457.6, 463.4), ("G", 463.4, 470.7), ("I", 471.3, 474.9), ("O", 475.5, 482.7),
+          ("N", 482.7, 490.3), ("L", 494.5, 500.9), ("A", 500.9, 508.0), ("B", 508.0, 514.4), ("E", 514.4, 520.2),
+          ("L", 520.2, 526.6)]
+    gs = [dm.GlyphNode(id="h%d" % k, page=1, rect=(x0, 627.2, x1, 636.6), text=t, cid=ord(t), glyphname=t,
+                       fontname="AdvP4C4E51", family="text", size=9.46,
+                       tex=texmap.TexToken(t, "atom", None, "corpus"), matrix=(9.46, 0, 0, 9.46, x0, 629.1))
+          for k, (t, x0, x1) in enumerate(xs)]
+    rule = dm.RuleNode(id="r1", page=1, rect=(491.6, 629.1, 494.5, 629.5), role="overline")
+    line = dm.LineNode(id="m", page=1, rect=(451.0, 627.2, 526.6, 636.6), type="text", glyphs=gs, rules=[rule])
+    assert _text(line) == r"REGION\_LABEL"
