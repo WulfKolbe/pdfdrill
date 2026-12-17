@@ -2746,9 +2746,31 @@ def _listing_rows(page: PageNode) -> dict:
     as undifferentiated prose because nothing carried the fact across.
     """
     rows: dict = {}
+    # A LISTING INSIDE A TABLE IS THE TABLE'S. lib:d68e0271bd4d p334 tabulates
+    # attribute names in CMTT8 beside CMR7 numbers and words, unruled; eight
+    # monospace glyphs on a grid made each block of rows a listing, typed
+    # `code`, and rendered whole in typewriter (judge 7fae71f: 22 glyphs
+    # typewriter where the page is plain). Measured over the page set, every
+    # listing lay wholly inside table regions on that page and on one other
+    # (p1521-yahya p1, triples in monospace columns), and outside one on
+    # every other page.
+    regions = None
     for lst in getattr(page, "listings", None) or []:
         a, b = getattr(lst, "line_start", -1), getattr(lst, "line_end", -1)
         if a < 0 or b < a:
+            continue
+        if regions is None:
+            try:
+                regions = [r["rect"] if isinstance(r, dict) else r.rect
+                           for r in table_regions(page)]
+            except Exception:                            # noqa: BLE001
+                regions = []
+        # Each line inside SOME region: a table's regions are bands cut at its
+        # row breaks, and a block of rows straddles them.
+        if regions and all(any(r[0] - 2 <= ln.rect[0] and ln.rect[2] <= r[2] + 2
+                               and r[1] - 2 <= ln.rect[1] and ln.rect[3] <= r[3] + 2
+                               for r in regions)
+                           for ln in page.lines[a:b + 1]):
             continue
         for i in range(a, b + 1):
             rows[i] = lst

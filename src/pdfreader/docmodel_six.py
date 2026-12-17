@@ -759,9 +759,58 @@ def _cm_maths_marks(glyphs) -> set:
              if cm(g) and len((g.text or "").strip()) == 1
              and not g.text.strip().isalnum()
              and g.text.strip() not in _NOT_MATHS_PUNCT}
+    order = sorted(glyphs, key=lambda g: g.rect[0])
+    # A RUN OF CM DIGITS THAT TOUCHES NO LETTER is maths too: 0864 p4's
+    # "In particular, 15 ..." is the author's `$15$`, CMR10 among Times, and
+    # read as text it is set in Times digits (judge 7fae71f, 29 glyphs). A
+    # run that touches a letter of another face stays prose -- "32x32" --
+    # for the reason above, and so does one that touches a hyphen or dash:
+    # DKT05 p4's "2-form" would take `-form` into maths with it. A run that
+    # reaches no letter of the text face through the line's own spacing is
+    # not in a sentence at all (lib:5eaca668d00e p12: a chart's panel
+    # number, which then joined a legend's `10^4` across 42 pt). The limit
+    # is stable: 1.5, 2 and 3 quads read the 101 changed pages alike.
+    def _touch(a, b) -> bool:
+        return b.rect[0] - a.rect[2] < 0.12 * max(a.size, b.size)
+
+    def _wordish(g) -> bool:
+        t = (g.text or "").strip()
+        return t.isalpha() or t in ("-", "\u2010", "\u2011", "\u2013", "\u2014")
+
+    def _in_sentence(lo, hi) -> bool:
+        # Walk out from the run through the line's own spacing; a gap wider
+        # than a quad ends the sentence (a column, a chart's next label).
+        quad = 2.0 * max(g.size for g in order[lo:hi + 1])
+        for step, start in ((-1, lo), (1, hi)):
+            i = start
+            while 0 <= i + step < len(order):
+                a, b = (order[i + step], order[i]) if step < 0 else (order[i], order[i + step])
+                if b.rect[0] - a.rect[2] >= quad:
+                    break
+                i += step
+                if order[i].family == "text" and (order[i].text or "").strip().isalpha():
+                    return True
+        return False
+    k = 0
+    while k < len(order):
+        if not (cm(order[k]) and (order[k].text or "").strip().isdigit()):
+            k += 1
+            continue
+        j = k
+        while (j + 1 < len(order) and cm(order[j + 1])
+               and (order[j + 1].text or "").strip().isdigit()
+               and _touch(order[j], order[j + 1])):
+            j += 1
+        before = order[k - 1] if k else None
+        after = order[j + 1] if j + 1 < len(order) else None
+        if _in_sentence(k, j) and not any(
+                n is not None and _wordish(n)
+                and (_touch(n, order[k]) if n is before else _touch(order[j], n))
+                for n in (before, after)):
+            marks.update(id(g) for g in order[k:j + 1])
+        k = j + 1
     if not marks:
         return marks
-    order = sorted(glyphs, key=lambda g: g.rect[0])
     grew = True
     while grew:
         grew = False
