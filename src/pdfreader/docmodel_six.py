@@ -44,6 +44,7 @@ from pdfdrill_pdfminer.layout import LTChar, LTCurve, LTImage, LTLine, LTRect
 
 from pdfreader import listings
 from pdfreader import texmap
+from pdfreader import outline_names
 from pdfreader.texmap import (TexToken, family_of, greek_latex, is_drawing, space_class,
                     tex_slot, untrusted_name, names_untrusted,
                     is_italic, is_monospace, measure_monospace, project,
@@ -8752,7 +8753,12 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # deferred, which was correct -- so the fork turned an
                 # abstention into a confident wrong answer.
                 gname = o.glyphname
-                verified = tex_slot(o.fontname, o.cid)
+                # A NAMELESS GLYPH OF A TRUETYPE CM FONT IS NAMED BY ITS OUTLINE (`outline_names`): its code is the
+                # subset's glyph id, so no slot table applies -- lib:7ab38efe8335's CMSY10 code 131 is the minus,
+                # its code 12 the `\Rightarrow` that CMSY's slot 12 called `\odot`.
+                _outlined = (outline_names.glyph_name(path, o.fontname, o.cid)
+                             if not gname and outline_names.is_cm(o.fontname) else None)
+                verified = _outlined or tex_slot(o.fontname, o.cid)
                 if verified:
                     gname = verified
                 # 779 -- AND ASK THE PACKAGE'S OWN DECLARATION FILE.
@@ -8774,10 +8780,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         texmap.mathabx_slot(o.fontname, o.cid))
                     if _mx is not None:
                         gname = _mx
-                elif untrusted_name(o.fontname, gname):
+                elif not _outlined and untrusted_name(o.fontname, gname):
                     gname = None
-                _bakoma = texmap.bakoma_maths_shift(o.fontname, o.cid, gname)
-                if gname and _bakoma:
+                _bakoma = bool(_outlined) or texmap.bakoma_maths_shift(o.fontname, o.cid, gname)
+                if gname and _bakoma and not _outlined:
                     gname = None                       # WinAnsi's `cent` at BaKoMa's moved \Delta
                 if not gname:
                     # A subsetted CM font can arrive with no names at all, and
