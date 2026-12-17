@@ -6514,6 +6514,12 @@ def _built_delimiter(key: str, em: float) -> str:
     r"""One sized delimiter for a column of pieces `em` tall: TeX's \big is 1.2 em, \Big 1.8, \bigg 2.4,
     \Bigg 3.0. Held-out lib:4333fb33b38b p51's (2.11) builds its `[ .. ]` from Symbol's top and bottom
     pieces; a fragment refuses the span, and the line fell back to flat text, `Vm \cong [(u ..`."""
+    # TALLER THAN \Bigg NO FIXED SIZE REACHES: TeX's sizes end at 3.0 em, and a taller column is its extensible
+    # `\left..\right`, the same reading CMEX's pieces get in `merge_fragments`. The cut is halfway to the next step
+    # (0.6 em), like the three above. Held-out lib:2ffb2566c9f4 p78's 3x3 matrices stand in 3.9 em brackets that
+    # Word builds from Symbol's pieces; `\Biggl(` drew them 0.9 em short.
+    if em >= 3.3:
+        return ("\\left" if "left" in key else "\\right") + _BUILT[key]
     size = r"\big" if em < 1.5 else r"\Big" if em < 2.1 else r"\bigg" if em < 2.7 else r"\Bigg"
     return size + ("l" if "left" in key else "r") + _BUILT[key]
 
@@ -6533,11 +6539,12 @@ def _merge_extenders(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
     rest: list[GlyphNode] = []
     for g in glyphs:
         name = (g.glyphname or "").split(".")[0]
-        # only pieces no table knows (Symbol's): CMEX's are `fragment`s, which `structure` builds itself
-        piece = _PIECE_OF.fullmatch(name) if getattr(g.tex, "kind", None) == "unknown" else None
+        # only pieces no table knows (Symbol's): CMEX's go to their row first (`_host_fence_pieces`)
+        kind = getattr(g.tex, "kind", None)
+        piece = _PIECE_OF.fullmatch(name) if kind == "unknown" else None
         if piece is not None:
             by_col.setdefault((round(g.rect[0], 1), piece[1] + piece[2]), []).append(g)
-        elif name in _EXTENDERS:
+        elif name in _EXTENDERS and not (kind == "fragment" and _PIECE_OF.fullmatch(name)):
             by_col.setdefault((round(g.rect[0], 1), name), []).append(g)
         else:
             rest.append(g)
@@ -6553,6 +6560,9 @@ def _merge_extenders(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
             else:
                 runs.append([cur])
         for run in runs:
+            if len(run) == 1 and run[0].tex.kind == "fragment":
+                rest.append(run[0])              # one CMEX piece alone is no stack: left as it was
+                continue
             top = max(g.rect[3] for g in run)
             bot = min(g.rect[1] for g in run)
             head = run[-1]                       # the lowest piece
@@ -8209,6 +8219,10 @@ def _has_word(grp, same_size: bool = False, names_ok: bool = False) -> bool:
     return any(len(r) >= 3 and "".join(r).lower() not in names for r in runs)
 
 
+#: the name endings of a built-up fence's pieces: top, extension, bottom, middle (CMEX and Symbol alike)
+_PIECE_ENDS = ("tp", "ex", "bt", "mid")
+
+
 def _delimited_spans(row, span_pt: float) -> list:
     """(x0, x1, y0, y1) inside each tall delimiter pair of a row, by nesting."""
     out, stack = [], []
@@ -8228,13 +8242,14 @@ def _delimited_spans(row, span_pt: float) -> list:
             if em is not None:
                 ink = (g.rect[0], g.baseline - em * g.size, g.rect[2],
                        g.baseline + 0.05 * g.size)
-            # ...and a fence STACK already folded into one glyph is as tall as its rectangle: Word builds
-            # lib:2ffb2566c9f4 p78's matrix parentheses from Symbol's `parenlefttp`/`ex`/`bt`, named by its bottom piece
-            elif name.endswith(("tp", "ex", "bt")) and "Symbol" in (g.fontname or ""):
+            # ...and a fence STACK already folded into one glyph is as tall as its rectangle, in any font: Word
+            # builds lib:2ffb2566c9f4 p78's matrix parentheses from Symbol's `parenlefttp`/`ex`/`bt`, and CMEX
+            # every bracket taller than \Bigg (2509.12823 p28's 4x4 matrices: their rows stayed lines of their own)
+            elif name.endswith(_PIECE_ENDS):
                 ink = g.rect
             else:
                 continue
-        elif name.endswith(("tp", "ex", "bt")) and "Symbol" in (g.fontname or ""):
+        elif name.endswith(_PIECE_ENDS):
             # its measured ink is the one piece the name gives; the stack is the rectangle
             ink = (min(ink[0], g.rect[0]), min(ink[1], g.rect[1]), max(ink[2], g.rect[2]), max(ink[3], g.rect[3]))
         if ink[3] - ink[1] < 1.8 * span_pt:
@@ -8320,6 +8335,61 @@ def _return_sandwiched_runs(groups: list, span_pt: float, bars=None, in_diagram=
     return len(moves)
 
 
+def _host_fence_pieces(groups: list, span_pt: float) -> None:
+    r"""Put each built-up fence's pieces into the row it stands in, and fold them there into one delimiter.
+
+    CMEX builds every bracket taller than `\Bigg` from a top, extension and bottom piece, and the baseline
+    grouper gave each piece the row its own origin fell in: 2509.12823 p28's `\phi_{5,26} = (..)` had its top
+    piece in the matrix's first row, its extensions as a plain `(`, its bottom piece with `\phi`'s subscripts, and
+    the display read `(\hspace{5.62em})` above three rows of entries. Folding the stack where its lowest piece
+    stood put the fence in a row of fraction parts or of a sum's limits instead (2507.21892 p6, 2109.08935 p6).
+
+    THE ROW IT STANDS IN IS THE ONE THAT REACHES IT FROM OUTSIDE: a full-size glyph on a baseline inside the
+    stack's height, within an em of the column on its left or right (`\phi_{5,26} =` before the fence, `,`
+    after it). A matrix's rows lie inside the column and reach it from inside, so they are never its row."""
+    pieces = [(i, g) for i, grp in enumerate(groups) for g in grp
+              if g.tex.kind == "fragment" and _PIECE_OF.fullmatch((g.glyphname or "").split(".")[0])]
+    cols: list[list] = []
+    for i, g in pieces:
+        for c in cols:
+            if any(min(g.rect[2], h.rect[2]) - max(g.rect[0], h.rect[0]) > 0 for _, h in c):
+                c.append((i, g))
+                break
+        else:
+            cols.append([(i, g)])
+    for c in cols:
+        names = [(g.glyphname or "").split(".")[0] for _, g in c]
+        if len(c) < 2 or not any(n.endswith(("tp", "bt")) for n in names):
+            continue
+        y0 = min(g.rect[1] for _, g in c)
+        y1 = max(g.rect[3] for _, g in c)
+        cx0 = min(g.rect[0] for _, g in c)
+        cx1 = max(g.rect[2] for _, g in c)
+        mid = 0.5 * (y0 + y1)
+        ids = {id(g) for _, g in c}
+        best = None
+        for j, grp in enumerate(groups):
+            for g in grp:
+                if id(g) in ids or g.size < 0.95 * span_pt or not (y0 <= g.baseline <= y1):
+                    continue
+                if 0 <= cx0 - g.rect[2] <= g.size or 0 <= g.rect[0] - cx1 <= g.size:
+                    d = abs(g.baseline - mid)
+                    if best is None or d < best[0]:
+                        best = (d, j)
+        if best is None:
+            continue
+        host = best[1]
+        run = sorted((g for _, g in c), key=lambda g: g.rect[1])
+        head = run[0]                                   # the lowest piece carries the fence
+        for i, g in c:
+            groups[i] = [x for x in groups[i] if x is not g]
+        key = _PIECE_OF.fullmatch(names[0])
+        head.rect = (cx0, y0, cx1, y1)
+        head.tex = TexToken(_built_delimiter(key[1] + key[2], (y1 - y0) / max(head.size, 1.0)),
+                            "delimiter", None, "corpus")
+        groups[host] = groups[host] + [head]
+
+
 def _absorb_delimited(groups: list, span_pt: float, rules=()) -> None:
     r"""Join to a row every word-free row set inside its tall delimiters.
 
@@ -8403,6 +8473,54 @@ def _absorb_delimited(groups: list, span_pt: float, rules=()) -> None:
         for i in take:
             groups[k] = groups[k] + groups[i]
             groups[i] = []
+
+
+def _host_fence_blocks(groups: list, span_pt: float) -> dict[int, int]:
+    r"""A line that is only a fenced block goes to the line that touches the fence from the side.
+
+    A FENCE BUILT FROM PIECES STANDS WHERE ITS LOWEST PIECE STANDS. CMEX hangs a tall matrix from its row rather
+    than centring it: 2509.12823 p28's fence spans 508.1-551.8 pt around a row on 519.0, and the folded stack,
+    on its bottom piece's origin (514.7), was grouped with the matrix's bottom row. Its entries joined it, and the
+    `\phi_{5,26} = ` before it and the `,` after it stayed a line of their own. No baseline from the stack fits
+    every page (centred on the axis: 8.3 pt off there), so the page's own row decides: the one line with a glyph
+    within an em of the pair on its left or right, on a baseline inside the pair's height, and none inside it.
+
+    The stack had stood in the line of `\phi`'s subscripts (its origin 514.7, theirs 515.1, the row's 519.0); the
+    entries joined it there, and `_scripts_to_their_rows` then sent the subscripts home, which left the fence and
+    its entries a line of their own. So this runs after that. Returns {moved row: host row}; rows emptied in place."""
+    moved: dict[int, int] = {}
+    for k, row in enumerate(groups):
+        if not row:
+            continue
+        spans = _delimited_spans(row, span_pt)
+        if not spans:
+            continue
+        hx0 = min(g.rect[0] for g in row)
+        hx1 = max(g.rect[2] for g in row)
+        ylo = min(sp[2] for sp in spans)
+        yhi = max(sp[3] for sp in spans)
+        # the block is the outermost pair and what it holds: its first glyph opens it, its last closes it
+        first = min(row, key=lambda g: g.rect[0])
+        last = max(row, key=lambda g: g.rect[2])
+        if not (first.tex and first.tex.kind == "delimiter" and last.tex and last.tex.kind == "delimiter"
+                and "left" in (first.glyphname or "") and "right" in (last.glyphname or "")):
+            continue
+        size = max(first.size, 1.0)
+        hosts = []
+        for i, grp in enumerate(groups):
+            if i == k or not grp:
+                continue
+            if any(hx0 < 0.5 * (g.rect[0] + g.rect[2]) < hx1 and ylo <= g.baseline <= yhi for g in grp):
+                continue
+            if any(ylo <= g.baseline <= yhi and (0 <= hx0 - g.rect[2] <= size or 0 <= g.rect[0] - hx1 <= size)
+                   for g in grp):
+                hosts.append(i)
+        if len(hosts) == 1:
+            i = hosts[0]
+            groups[i] = groups[i] + row
+            groups[k] = []
+            moved[k] = i
+    return moved
 
 
 def _absorb_band(groups: list, k: int, rule, span_pt: float) -> None:
@@ -9324,6 +9442,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
             if k is not None:
                 _absorb_band(groups, k, r, span_pt)
         _join_nested_fractions(groups, rules, rule_anchor, span_pt)
+        _host_fence_pieces(groups, span_pt)
         _absorb_delimited(groups, span_pt, rules)
         # 730 — REJOIN A ROW SPLIT BY A RAISED ELEMENT.
         #
@@ -10254,6 +10373,9 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         _scripts_to_their_rows(groups)
         _folded = _fold_fence_stacks(groups, span_pt)
         rule_line = {k: _folded.get(v, v) for k, v in rule_line.items()}
+        # ...and a fenced block that stood in its host's script row is now a line of its own: to its host
+        _hosted = _host_fence_blocks(groups, span_pt)
+        rule_line = {k: _hosted.get(v, v) for k, v in rule_line.items()}
         # A BAR FOLLOWS ITS ROW. The passes between the bar assignment and
         # here merge rows (the rejoin sweep empties the row it takes in), and
         # a bar given to an emptied row was dropped by the remap below.

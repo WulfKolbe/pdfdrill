@@ -166,9 +166,13 @@ _ROW_SIZE_RATIO = 0.85
 _ON_BASELINE_EM = 0.1
 
 
-#: T-0154 — the sized delimiter commands `texmap._SIZE_CMD` builds, by side.
-_SIZED_LEFT = (r"\Biggl", r"\biggl", r"\Bigl", r"\bigl")
-_SIZED_RIGHT = (r"\Biggr", r"\biggr", r"\Bigr", r"\bigr")
+#: T-0154 — the sized delimiter commands `texmap._SIZE_CMD` builds, by side...
+#: ...and `\left`/`\right`, which a fence built from pieces reads as (`merge_fragments`): CMEX builds every
+#: bracket taller than `\Bigg` from pieces, so a matrix of three rows and more stands in one. 2509.12823 p28's
+#: 4x4 matrices came out as `(\hspace{5.62em})` with their rows as lines of their own. Every use asks for
+#: kind `delimiter` first, so `\rightarrow` is never read as a `\right`.
+_SIZED_LEFT = (r"\Biggl", r"\biggl", r"\Bigl", r"\bigl", r"\left")
+_SIZED_RIGHT = (r"\Biggr", r"\biggr", r"\Bigr", r"\bigr", r"\right")
 
 
 #: TeX's smallest script size: 5 pt under a 10 pt body, 6 pt under 10.95 and
