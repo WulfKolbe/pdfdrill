@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "c702d4bb51cbb6dfee2e578aad1b0235f59bf9205e7d57ff1138d6dbee1aed99",
+"texmap_sha256": "54801359b41af52dbbf08328c5870683504f1cb1d1bedc35dce113840217397c",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -9548,11 +9548,10 @@ null
 ]
 ],
 [
-"ZapfChancery|URWChanceryL",
+"Chancery|TeXGyreChorus|\\b[puq]zcm",
 "script",
 [
-"urwchanceryl",
-"zapfchancery"
+"chancery"
 ]
 ],
 [
@@ -17645,7 +17644,7 @@ null
 "anonymouspro": "text",
 "anonymouspro-bold": "text",
 "anonymouspro-italic": "text",
-"apple-chancery": "text",
+"apple-chancery": "script",
 "applebraille-outline6dot": "text",
 "applecoloremoji": "text",
 "applemyungjo": "text",
@@ -22057,7 +22056,7 @@ null
 "mfqlwvjmcwhvrgprhjmarvosym": "text",
 "mfthnpbwrdjvzapfdingbats": "text",
 "mfxsypmsbm": "ams-symbol",
-"mgchancerybeautyucpolnormal": "text",
+"mgchancerybeautyucpolnormal": "script",
 "mggchqhelvetica": "text",
 "mggryswdgxbnhpshfwtimes-bold": "text",
 "mghgbwsfsbsmjrmnrpmsbm": "ams-symbol",

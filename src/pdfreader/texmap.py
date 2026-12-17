@@ -101,7 +101,10 @@ FAMILY_RULES = [
     # URWChanceryL-MediItal): held-out lib:81173ff3c8a2 p219's
     # `\chi(\mathcal{H})` read a plain text `H` (MathPix: \mathcal{H}, 106
     # times on the page)
-    (re.compile(r"ZapfChancery|URWChanceryL", re.I), "script"),
+    # ...under any of its names: TeX Gyre's clone is Chorus (`qzc`), and a
+    # font named by its TeX stem is `pzcmi` / `uzcmi`. Every one is the one
+    # Chancery design, and in maths it is `\mathcal`.
+    (re.compile(r"Chancery|TeXGyreChorus|\b[puq]zcm", re.I), "script"),
     # ...and Harman Script, a book's script capitals: held-out lib:45f88c7592a6 p159's `\mathscr{D}`, `\mathscr{O}`
     # read a plain `D` (MathPix: \mathscr; inkdrill-33, 2026-12-15)
     (re.compile(r"Harman-?Script", re.I), "script"),
