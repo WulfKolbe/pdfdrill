@@ -9490,10 +9490,18 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                                and (_rt.isdigit()
                                     or re.fullmatch(r"[ivxlcdm]+", _rt, re.I)
                                     is not None))
+                    # ...and under that exception a covering row must come
+                    # OUT OF THE LEFT SIDE, as a matrix's rows and a display's
+                    # lines do. A row standing wholly inside the gap reaches
+                    # from nothing: lib:6e29eb223a57 p8's next box has its own
+                    # `Select` label right above this one, and a box line
+                    # whose `<|im_end|>` reads as relations took the label
+                    # across 33 pt on the strength of it.
+                    _from_left = any(c0 <= _lo + 1.0 for c0, _c1 in _cover)
                     filler = _hang or _leader or bool(_cover) and (
                         _open <= 1.0 * span_pt
-                        or any(g.is_math for g in a)
-                        or any(g.is_math for g in b))
+                        or _from_left and (any(g.is_math for g in a)
+                                           or any(g.is_math for g in b)))
                     # A filler is needed only when something STANDS IN the
                     # gap -- the raised-operator case this was written for.
                     # Two halves of a row that are merely adjacent have no
