@@ -3,8 +3,9 @@ r"""An operator name glued to a letter is part of a word, even a letter not read
 lib:6f8e6028000c p2 sets `Köln` in a bitmap font without ToUnicode: the `ö` arrives
 as `(cid:246)` and is read only later, so the guard that keeps `supp` and `muslim`
 whole did not see a letter in front of `ln`, and the line read `Kö $\ln$`. The
-guard now asks what the glyph will be read as; an unread glyph glued into a word
-counts as a letter too."""
+guard now asks what the glyph will be read as. A glyph that stays unread (U+FFFD)
+is no letter: lib:091ad0a64004 p129's `ft\textsuperscript{3}\,min^{-1}` has its sign
+unread, and counted a letter it glued `min` into a word (`ft�min ${}^{-1}$`)."""
 import sys
 from pathlib import Path
 
@@ -28,9 +29,10 @@ def test_koeln_keeps_its_ln():
     assert [g.text for g in out] == ["K", "(cid:246)", "l", "n"]
 
 
-def test_an_unread_letter_after_the_name_makes_a_word_too():
-    out = dm._merge_operator_names([_g("l", 0), _g("n", 5), _g("(cid:999)", 10, "x999")])
-    assert [g.text for g in out] == ["l", "n", "(cid:999)"]
+def test_an_unread_sign_before_the_name_makes_no_word():
+    out = dm._merge_operator_names([_g("f", 0), _g("t", 5), _g("(cid:999)", 10, "x999"),
+                                    _g("m", 15), _g("i", 20), _g("n", 25)])
+    assert out[-1].text == r"\min"
 
 
 def test_ln_alone_is_still_the_operator():

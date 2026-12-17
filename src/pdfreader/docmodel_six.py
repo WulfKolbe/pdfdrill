@@ -1031,10 +1031,64 @@ def _spans(line: "LineNode") -> list[Span]:
     line = _word_operators_of(line)
     line = _with_pmod(line)
     out = _drawn_spaces_out_of_maths(_whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules))
+    out = _drawn_underscores_into_text(out, line.rules)
     if getattr(line, "ocr", False):
         for sp in out:
             sp.ocr = True
     return out
+
+
+def _drawn_underscores_into_text(spans: list[Span], rules) -> list[Span]:
+    r"""An underscore the page DRAWS as a rule between two letters of prose is a character of the prose.
+
+    LaTeX's `\_` in OT1 is a rule, not a glyph, and the line keeps it (role `underscore`, `_line_rules`). A maths
+    span writes its rules; a text span has none, so the character was lost and the words on both sides read as
+    two: 2509.22186 p14's table writes `image_caption`, `common_caption`, and ours read `image caption`. The rule
+    goes into the text as `_` (escaped `\_`) after the letter it starts at, where a letter ends at its left edge
+    and another starts at its right edge, both in prose, and no glyph stands over it."""
+    # by its place, whatever role the line gave it: a drawn underscore whose line holds no letter under it was
+    # called `overline` or `unknown` (2509.22186 p14's `image_footnote`, `common_footnote`); the test below is the
+    # underscore's own, on the baseline of the letters it joins (`_rule_role`'s window)
+    unders = [r for r in (rules or ()) if abs(r.rect[3] - r.rect[1]) < 1.0]
+    if not unders:
+        return spans
+    for r in unders:
+        size = None
+        left = right = None
+        for sp in spans:
+            for g in sp.glyphs:
+                if not (g.text or "").strip():
+                    continue
+                gs = max(g.size, 1.0)
+                if abs(g.rect[2] - r.rect[0]) < 0.3 * gs and g.rect[1] - 0.3 * gs <= r.rect[1] <= g.rect[3]:
+                    left = (sp, g)
+                    size = gs
+                elif abs(g.rect[0] - r.rect[2]) < 0.3 * gs and g.rect[1] - 0.3 * gs <= r.rect[1] <= g.rect[3]:
+                    right = (sp, g)
+        if left is None or right is None or left[0].kind != "text" or right[0].kind != "text":
+            continue
+        base = left[1].baseline
+        if not (r.rect[2] - r.rect[0] <= 1.2 * size and base - 0.30 * size <= r.rect[1] <= base + 0.12 * size):
+            continue
+        if any(g.rect[0] < r.rect[2] - 0.5 and g.rect[2] > r.rect[0] + 0.5 and (g.text or "").strip()
+               for sp in spans for g in sp.glyphs):
+            continue
+        sp, g = left
+        import dataclasses as _dc
+        bar = _dc.replace(g, id=f"{g.id}-us", text="_", glyphname="underscore",
+                          rect=(r.rect[0], r.rect[1] - 0.05 * size, r.rect[2], r.rect[1] + 0.05 * size),
+                          tex=TexToken(r"\_", "atom", None, "corpus"))
+        bar._from = (id(g),)                # a table cell that holds its letter holds it too (`_in_cell`)
+        k = sp.glyphs.index(g)
+        sp.glyphs = sp.glyphs[:k + 1] + [bar] + sp.glyphs[k + 1:]
+        # ...and the word after it is the same word: its span joins this one, or the two print with a blank between
+        rsp = right[0]
+        if rsp is not sp and rsp in spans:
+            sp.glyphs = sp.glyphs + rsp.glyphs
+            sp.rect = (min(sp.rect[0], rsp.rect[0]), min(sp.rect[1], rsp.rect[1]),
+                       max(sp.rect[2], rsp.rect[2]), max(sp.rect[3], rsp.rect[3]))
+            spans = [x for x in spans if x is not rsp]
+    return spans
 
 
 def _drawn_space(g) -> bool:
@@ -6753,12 +6807,13 @@ def _reads_as_letter(g: "GlyphNode") -> bool:
     r"""Is this glyph a letter of a word, as the reading will write it?
 
     Its text as `_glyph_text` reads it: a glyph of a font without ToUnicode arrives as `(cid:246)` and is read `ö`
-    only later. One that stays unread (U+FFFD) glued into a word is still a letter of it: what else it is, nobody
-    knows, and an operator is the one thing it surely is not. lib:6f8e6028000c p2's `Köln` read `Kö $\ln$`."""
+    only later. lib:6f8e6028000c p2's `Köln` read `Kö $\ln$`. One that stays unread (U+FFFD) is NOT a letter:
+    lib:091ad0a64004 p129 sets `ft\textsuperscript{3}\,min^{-1}` with the sign unread, and counted a letter it glued
+    the unit `min` to it (`ft�min ${}^{-1}$`)."""
     t = g.text or ""
     if t.startswith("(cid:"):
         t = _glyph_text(g)
-    return len(t) == 1 and (t.isalpha() or t == UNKNOWN_GLYPH_CHAR)
+    return len(t) == 1 and t.isalpha()
 
 
 def _merge_operator_names(glyphs: list["GlyphNode"], _all: list | None = None) -> list["GlyphNode"]:
