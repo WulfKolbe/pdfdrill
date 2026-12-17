@@ -9405,10 +9405,23 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     gap = max(bx0 - ax1, ax0 - bx1)
                     if gap > 5.0 * span_pt:
                         continue
-                    filler = False
+                    _cover: list = []
+                    _hang = False
                     for _k in range(len(groups)):
                         if _k in (_i, _j) or not groups[_k]:
                             continue
+                        # A HANGING LABEL: a short row left of a block of
+                        # PROSE whose other lines start where the right half
+                        # starts. `[ALS21]` and its entry at the
+                        # bibliography's hanging indent (arxiv.2609.30044
+                        # p38). Prose: both lines of 30 glyphs or more. A
+                        # chart's tick value beside its legend has short
+                        # rows on that edge (arxiv.2002.08155 p11, `88.0`).
+                        if (not _hang and len(a) <= 12 and ax1 < bx0
+                                and len(b) >= 30 and len(groups[_k]) >= 30
+                                and abs(min(g.rect[0] for g in groups[_k]) - bx0) <= 1.0
+                                and abs(_bl_at(_k) - _bl_at(_i)) <= 2.5 * span_pt):
+                            _hang = True
                         # The filler must REACH INTO the gap, not begin in
                         # it. Testing where it starts missed every script
                         # band, because a superscript begins back over the
@@ -9430,8 +9443,57 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         if not (kx1 > ax1 and kx0 < bx0):
                             continue
                         if abs(_bl_at(_k) - _bl_at(_i)) <= 2.5 * span_pt:
-                            filler = True
+                            _cover.append((kx0, kx1))
+                    # ...AND TOGETHER THEY MUST BRIDGE THE GAP, not graze
+                    # it. The superscript above bridges 45.9 of 46.4 pt. Rows
+                    # that only poke into the gap stand beside it:
+                    # lib:6e29eb223a57 p8's figure took its `Select` arrow
+                    # label into two text lines of a box, 33 and 48 pt away,
+                    # on the strength of a `Memory` label reaching 2.3 pt
+                    # into the one gap and the box's line above reaching
+                    # 10 pt into the other (ours, judge glyph 5 -> 67).
+                    # THE UNION, NOT EACH ROW ALONE: a matrix's rows and its
+                    # delimiter's pieces bridge the gap to the period after
+                    # it only together (arxiv.1511.08771 p110: no one of
+                    # them leaves less than 18 pt open, all of them 6.9 pt).
+                    # At most one em of the gap may be left open -- WHEN
+                    # BOTH SIDES ARE PROSE. Where maths stands on either
+                    # side a grazing row still counts, as it always did (a
+                    # display keeps its equation number), and the same
+                    # page's `G(D_n) = \frac12 (...)` keeps its closing
+                    # period across a matrix whose rows reach 11 pt into
+                    # the gap and whose delimiter (its baseline at the
+                    # delimiter's foot, out of the band) is not counted.
+                    _lo, _hi = (ax1, bx0) if ax1 <= bx0 else (bx1, ax0)
+                    _open, _at = 0.0, _lo
+                    for _c0, _c1 in sorted(_cover):
+                        if _c1 <= _at:
+                            continue
+                        if _c0 > _at:
+                            _open += min(_c0, _hi) - _at
+                        _at = max(_at, _c1)
+                        if _at >= _hi:
                             break
+                    _open += max(0.0, _hi - _at)
+                    # A DOT LEADER IS ITS OWN BRIDGE. A table of contents
+                    # row ends its title in leader dots and its page number
+                    # stands after them across an open gap; no other row has
+                    # to reach into it (arxiv.1306287 p6 lost every page
+                    # number of its contents to the union test above).
+                    _left, _right = (a, b) if ax1 <= bx0 else (b, a)
+                    _lt = [g.text for g in sorted(_left, key=lambda g: g.rect[0])
+                           if (g.text or "").strip()]
+                    _rt = "".join((g.text or "") for g in _right).strip()
+                    _leader = (len(_lt) >= 3
+                               and all(t == "." for t in _lt[-3:])
+                               and 0 < len(_rt) <= 6
+                               and (_rt.isdigit()
+                                    or re.fullmatch(r"[ivxlcdm]+", _rt, re.I)
+                                    is not None))
+                    filler = _hang or _leader or bool(_cover) and (
+                        _open <= 1.0 * span_pt
+                        or any(g.is_math for g in a)
+                        or any(g.is_math for g in b))
                     # A filler is needed only when something STANDS IN the
                     # gap -- the raised-operator case this was written for.
                     # Two halves of a row that are merely adjacent have no
