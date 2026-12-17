@@ -13936,7 +13936,7 @@ def _small_caps_word(live: list) -> str | None:
     if len(live) < 2:
         return None
     head = live[0]
-    if not (len(head.text) == 1 and head.text.isupper() and head.text.isascii()):
+    if not texmap.latin_capital(head.text):
         return None
     lo, hi = SMALL_CAPS_RATIO
     face = (head.fontname or "").split("+")[-1]
@@ -13944,7 +13944,7 @@ def _small_caps_word(live: list) -> str | None:
     i = 1
     while i < len(live):
         g = live[i]
-        if (len(g.text) == 1 and g.text.isupper() and g.text.isascii()
+        if (texmap.latin_capital(g.text)
                 and (g.fontname or "").split("+")[-1] == face
                 and lo * head.size <= g.size <= hi * head.size
                 and abs(g.baseline - head.baseline) <= 0.05 * head.size

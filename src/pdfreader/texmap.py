@@ -1565,6 +1565,16 @@ CORK_ENCODING = (
 _CODE_NAME = re.compile(r"a(\d{1,3})")
 
 
+def latin_capital(t: str) -> bool:
+    r"""One Latin capital letter, accented or not: `Ö` as well as `O`, never a Greek capital.
+
+    A small-capital word's letters were tested `isascii() and isupper()`, so an umlaut ended it: lib:8dc6142e3c71 p10
+    set `\textsc{Schröder}` and read `SCHRÖDER`. ASCII stood for "Latin": a Greek capital beside smaller ones is a
+    variable with its index, not a word."""
+    import unicodedata
+    return len(t) == 1 and unicodedata.name(t, "").startswith("LATIN CAPITAL LETTER")
+
+
 def cork_glyphname(glyphname: str | None, cid: int) -> str | None:
     """The T1 name of a glyph a font named only after its code (`a252`), or None."""
     m = _CODE_NAME.fullmatch(glyphname or "")

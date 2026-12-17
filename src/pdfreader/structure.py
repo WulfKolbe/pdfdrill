@@ -1858,11 +1858,11 @@ def _merge_small_caps(glyphs: list[GlyphNode]) -> list[GlyphNode]:
     r"""A capital followed by SMALLER capitals on its own baseline, in the same
     face, is one small-capital word: `\textsc{Opus}`. (B2; see the commit.)"""
     from pdfreader.project_mmd import _is_bold
-    from pdfreader.texmap import is_italic
+    from pdfreader.texmap import is_italic, latin_capital
 
     def cap(g: GlyphNode) -> bool:
         return (g.family not in MATH_FAMILIES and not is_italic(g.fontname)
-                and len(g.text) == 1 and g.text.isascii() and g.text.isupper())
+                and latin_capital(g.text))
 
     def face(g: GlyphNode) -> str:
         return (g.fontname or "").split("+")[-1]
