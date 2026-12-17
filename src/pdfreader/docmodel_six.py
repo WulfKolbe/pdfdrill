@@ -1076,7 +1076,10 @@ def _drawn_underscores_into_text(spans: list[Span], rules) -> list[Span]:
         sp, g = left
         import dataclasses as _dc
         bar = _dc.replace(g, id=f"{g.id}-us", text="_", glyphname="underscore",
-                          rect=(r.rect[0], r.rect[1] - 0.05 * size, r.rect[2], r.rect[1] + 0.05 * size),
+                          # its cell is the whole gap between the two letters: the stroke itself stands 0.14 em
+                          # off the `N` of lib:3fdd4ba777dc p6's `REGION_LABEL`, and a gap that wide reads as a blank
+                          rect=(min(r.rect[0], g.rect[2]), r.rect[1] - 0.05 * size,
+                                max(r.rect[2], right[1].rect[0]), r.rect[1] + 0.05 * size),
                           tex=TexToken(r"\_", "atom", None, "corpus"))
         bar._from = (id(g),)                # a table cell that holds its letter holds it too (`_in_cell`)
         k = sp.glyphs.index(g)
@@ -1619,6 +1622,15 @@ def _spans_of(line: "LineNode") -> list[Span]:
     # no base in its span can never be attached, so it defers as a crop. On a
     # dense page that is most of the line.
     dom = _dominant_size(line.glyphs)
+    # ...the line's size is its BASES' size, also where its scripts are the majority: lib:5eaca668d00e p12's axis
+    # label `\mathbb{E}[E_{\min}^{\mathrm{Cliff}} - E_{\min}^{\mathrm{GW}}]` has 11 glyphs at 5.8 pt and 7 at 8.2, and
+    # measured at 5.8 nothing on it was a script. As `_named_functions` takes it: the largest size held by enough
+    # glyphs (three, and 15 %), when maths stands at that size -- a line of small capitals has none at its capitals'.
+    _held = collections.Counter(round(g.size, 1) for g in line.glyphs if (g.text or "").strip())
+    _n = sum(_held.values())
+    _big = max((z for z, c in _held.items() if c >= max(3, 0.15 * _n)), default=0.0)
+    if _big > 1.08 * dom and any(g.is_math and round(g.size, 1) == _big for g in line.glyphs):
+        dom = _big
     ordered = sorted(line.glyphs, key=lambda g: g.rect[0])
     mathish = {id(g) for g in ordered if g.is_math or getattr(g, "limit", False)}
     # 775 -- IS THIS LINE A DISPLAY? The absorption rules below are calibrated
@@ -1970,6 +1982,25 @@ def _spans_of(line: "LineNode") -> list[Span]:
                 and all(y.rect[0] - x.rect[2] < 0.12 * max(dom, 1.0) for x, y in zip(run, run[1:]))):
             mathish.update(id(x) for x in block)
             mathish.add(id(base))
+        elif first is not None and n <= 20 and base.size >= 0.92 * dom:
+            # ...AND TWO SCRIPTS STACKED ON ONE BASE, a subscript and a superscript word: in x-order their letters
+            # alternate, one small run whose letters stand on two baselines, and neither row alone was a word of
+            # four. lib:5eaca668d00e p12's axis label `E_{\min}^{\mathrm{Cliff}}` read `$E$ mCliinff`. TeX's mark
+            # is the pair itself: each row a touching run from the base's right edge, one above its baseline and
+            # one below, and nothing else in the run.
+            rows: list = []
+            for x in block:
+                row = next((r for r in rows if abs(r[0].baseline - x.baseline) <= 0.05 * max(dom, 1.0)), None)
+                rows.append([x]) if row is None else row.append(x)
+            if (len(rows) == 2
+                    and (rows[0][0].baseline - base.baseline) * (rows[1][0].baseline - base.baseline) < 0
+                    and all(abs(r[0].baseline - base.baseline) >= 0.15 * max(dom, 1.0) for r in rows)
+                    and all(r[0].rect[0] - base.rect[2] < 0.2 * max(dom, 1.0)
+                            and all((x.text or "").strip().isalnum() for x in r)
+                            and all(y.rect[0] - x.rect[2] < 0.12 * max(dom, 1.0) for x, y in zip(r, r[1:]))
+                            for r in rows)):
+                mathish.update(id(x) for x in block)
+                mathish.add(id(base))
         k += n
 
     if not getattr(line, "ocr", False):          # an OCR layer's faces are no evidence: BH1 p299's `y2 = 31 mit c.3 = ..`

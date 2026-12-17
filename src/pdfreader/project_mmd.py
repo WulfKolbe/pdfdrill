@@ -3062,7 +3062,8 @@ _CAPTION_LABELS = {
 #: separator. The separator matters: without it `Table 2 shows that …` in
 #: running prose reads as a caption, and a sentence becomes a figure.
 _CAPTION_RE = re.compile(
-    r"^\s*([A-Za-zÄÖÜäöü]+)\s*\.?\s*(\d+(?:[.\-]\d+)*)"
+    # ...or in roman numerals, as REVTeX numbers them: 0802.3344's `TABLE I:` .. `TABLE III:`
+    r"^\s*([A-Za-zÄÖÜäöü]+)\s*\.?\s*(\d+(?:[.\-]\d+)*|[IVXL]+)"
     # a table carried over a page break is captioned `Table 560 (continued)`
     # and nothing else (1511.08771 p2709), so `(cont...)` ends a caption too
     r"\s*(?:[-:.\u2013\u2014)]|\(\s*cont[a-z.]*\s*\)\s*$)",
@@ -3486,12 +3487,77 @@ def table_cells(page: PageNode, t: dict) -> list:
                 last = parts[-1]
                 up = [g for g in last if g.rect[1] >= y]
                 down = [g for g in last if g.rect[3] <= y]
-                if up and down and len(up) + len(down) == len(last):
+                # a glyph whose box reaches over the rule goes by its centre: 0802.3344 p10's CMSY minus has a box
+                # 9 pt tall, and the head line joined to three rows stayed one row
+                over = [g for g in last if g.rect[1] < y < g.rect[3]]
+                if up and down and len(over) <= 0.05 * len(last):
+                    up += [g for g in over if g.rect[1] + g.rect[3] >= 2 * y]
+                    down += [g for g in over if g.rect[1] + g.rect[3] < 2 * y]
                     parts[-1:] = [up, down]
             for part in parts:
                 nrows.append(row)
                 nby.append(part)
         rows, by_row = nrows, nby
+    # ...AND SO DOES A STRIP WHITE ACROSS THE WHOLE ROW, with no bar in it: under its head rule 0802.3344 p10's reader
+    # joined three rows of table III into one line (their `\rho` rows align like a display), and the cell read them
+    # letter by letter interleaved. A fraction's numerator and denominator have white between them too, and their
+    # bar in it.
+    bars = [0.5 * (r[1] + r[3]) for r in (getattr(page, "page_rules", None) or [])
+            if r[2] - r[0] > 3 * max(r[3] - r[1], 0.1) and tx0 <= r[2] and r[0] <= tx1]
+    bars += [0.5 * (r.rect[1] + r.rect[3]) for i in idx for r in page.lines[i].rules]
+    nrows, nby = [], []
+    for row, rg in zip(rows, by_row):
+        cur, low = [], None
+        for g in sorted(rg, key=lambda g: -g.rect[3]):
+            if (cur and low - g.rect[3] >= 0.08 * em
+                    and not any(g.rect[3] - 0.5 <= y <= low + 0.5 for y in bars)):
+                nrows.append(row)
+                nby.append(cur)
+                cur, low = [], None
+            cur.append(g)
+            low = g.rect[1] if low is None else min(low, g.rect[1])
+        if cur:
+            nrows.append(row)
+            nby.append(cur)
+    rows, by_row = nrows, nby
+    # ...AND BY BASELINES, where the scripts of one row reach into the next row's boxes (0802.3344 p10's `\rho_{11}`
+    # over `\rho_{22}`, 10.4 pt apart): full-size glyphs on two baselines an em apart, no bar between them, are two
+    # rows; a script goes with the row it is the script of (a subscript up to half an em under its base's baseline,
+    # a superscript 0.15-0.7 em over it).
+    nrows, nby = [], []
+    for row, rg in zip(rows, by_row):
+        top = max((g.size for g in rg), default=0.0)
+        full = sorted({round(g.baseline, 1) for g in rg if g.size >= 0.9 * top}, reverse=True)
+        lv: list = []
+        for b in full:
+            if lv and lv[-1][-1] - b < 0.6 * em:
+                lv[-1].append(b)
+            else:
+                lv.append([b])
+        base = [sum(v) / len(v) for v in lv]
+        if (len(base) < 2 or any(a - b < 0.8 * em for a, b in zip(base, base[1:]))
+                or any(b + 0.5 < y < a - 0.5 for a, b in zip(base, base[1:]) for y in bars)):
+            nrows.append(row)
+            nby.append(rg)
+            continue
+
+        def _level(g):
+            if g.size >= 0.9 * top:
+                return min(range(len(base)), key=lambda k: abs(base[k] - g.baseline))
+            sub = [k for k in range(len(base)) if 0.0 <= base[k] - g.baseline <= 0.5 * em]
+            sup = [k for k in range(len(base)) if 0.15 * em <= g.baseline - base[k] <= 0.7 * em]
+            for pick in (sub, sup):
+                if pick:
+                    return min(pick, key=lambda k: abs(base[k] - g.baseline))
+            return min(range(len(base)), key=lambda k: abs(base[k] - g.baseline))
+        parts: list = [[] for _ in base]
+        for g in rg:
+            parts[_level(g)].append(g)
+        for part in parts:
+            if part:
+                nrows.append(row)
+                nby.append(part)
+    rows, by_row = nrows, nby
     lo = int(min(g.rect[0] for g in gs))
     hi = int(max(g.rect[2] for g in gs)) + 1
     # THE GUTTERS, MEASURED EXACTLY: how many rows hold ink at x changes only at glyph edges. Sampled at
@@ -3522,6 +3588,11 @@ def table_cells(page: PageNode, t: dict) -> list:
                 cuts.append((start + x) / 2)
             start = None
     cuts = sorted(cuts + [c for c in _aligned_narrow_gutters(by_row, ev, em) if all(abs(c - k) > 1.0 for k in cuts)])
+    # ...UNLESS THE TABLE KNOWS ITS COLUMNS: a head-rule table (`_head_rule_tables`) has them from where its head's
+    # words and its rows start. 0802.3344 p10's gutter is 4.2 pt, a word space; by gutters the cut fell inside
+    # `symmetry | operation`, which `symmetry | along` repeats under it.
+    if t.get("col_starts"):
+        cuts = [x - 0.5 for x in t["col_starts"]]
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):
@@ -3634,7 +3705,95 @@ def table_regions(page: PageNode) -> list:
     out = [t for t in _captioned_table_regions(page)
            if t["rect"][2] - t["rect"][0] >= 0.1 * pw]
     out = out + _uncaptioned_tables(page, [t["rect"] for t in out])
-    return out + _crossed_rule_tables(page, [t["rect"] for t in out])
+    out = out + _crossed_rule_tables(page, [t["rect"] for t in out])
+    return out + _head_rule_tables(page, [t["rect"] for t in out])
+
+
+def _head_rule_tables(page: PageNode, taken: list) -> list:
+    r"""A table whose one rule is the rule under its head, with its caption beside it.
+
+    `head \\ \hline rows` and nothing else, the caption below: 0802.3344's tables I-III. No band of two rules
+    (`_uncaptioned_tables`), no column rule (`_crossed_rule_tables`), and `_captioned_table_regions` looks for a
+    caption's rules BELOW it, so table I's caption took table II's rule and found one, not two: the rows read as
+    prose lines. The rule alone says nothing -- a rule under a heading, a footnote rule. With a head line just above
+    it, two rows at least in one band under it, a table's caption within three leadings of either end and columns
+    through the rows, it is a table."""
+    rules = getattr(page, "page_rules", None) or []
+    caps = [(i, ln, c) for i, ln in enumerate(page.lines)
+            if ln.glyphs and (c := _caption_of(ln)) and c["label"] == "table"]
+    if not caps or not rules:
+        return []
+    lead = _modal_leading(page) or 12.0
+    flat = [r for r in rules if r[2] - r[0] >= 40.0 and r[3] - r[1] <= 1.5]
+    out: list = []
+    for h in sorted(flat, key=lambda r: -r[3]):
+        x0, x1, hy = h[0], h[2], 0.5 * (h[1] + h[3])
+        if any(min(x1, t[2]) - max(x0, t[0]) > 0 and t[1] - 2.0 <= hy <= t[3] + 2.0
+               for t in taken + [o["rect"] for o in out]):
+            continue
+        if any(d[0] - 2 <= x0 and x1 <= d[2] + 2 and d[1] - 2 <= hy <= d[3] + 2 for d in (page.diagrams or [])):
+            continue
+
+        def _within(ln) -> bool:
+            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            return bool(gs) and sum(1 for g in gs if x0 - 6.0 <= g.rect[0] and g.rect[2] <= x1 + 6.0) >= 0.8 * len(gs)
+        lines = sorted((i for i, ln in enumerate(page.lines) if ln.glyphs and _within(ln)),
+                       key=lambda i: -page.lines[i].rect[3])
+        ink = {i: [g for g in page.lines[i].glyphs if (g.text or "").strip()] for i in lines}
+        # by glyphs, not lines: on p10 the reader joined the head and three rows into one line across the rule
+        head = [i for i in lines if any(0.0 <= g.rect[1] - h[3] <= 0.8 * lead for g in ink[i])]
+        if not head:
+            continue
+        rows, undergs, edge = [], [], h[1]
+        for i in lines:
+            under = [g for g in ink[i] if g.rect[3] <= h[1] + 1.0]
+            if not under:
+                continue
+            ln = page.lines[i]
+            if edge - max(g.rect[3] for g in under) > 1.6 * lead or _caption_of(ln):
+                break
+            # another rule under the head makes it a ruled band, the other detectors' case
+            if any(r is not h and r[2] - r[0] >= 40.0 and r[3] - r[1] <= 1.5 and ln.rect[1] <= r[1] <= edge
+                   and min(r[2], x1) - max(r[0], x0) > 0 for r in flat):
+                rows = []
+                break
+            rows.append(i)
+            undergs += under
+            edge = min(g.rect[1] for g in under)
+        # rows are the baselines of full-size glyphs half a leading apart; a script's baseline is none
+        full = sorted({round(g.baseline, 1) for g in undergs
+                       if g.size >= 0.9 * max((x.size for x in undergs), default=0.0)}, reverse=True)
+        if sum(1 for a, b in zip(full, full[1:]) if a - b >= 0.5 * lead) < 1:
+            continue
+        rows = [i for i in rows if i not in head]
+        top, bot = max(page.lines[i].rect[3] for i in head), edge
+        # the nearest caption no table holds yet: table I's caption stands 15 pt over table II's head
+        used = {o["caption_index"] for o in out}
+        near = [(min(d for d in (bot - cln.rect[3], cln.rect[1] - top) if d >= 0), ci, c) for ci, cln, c in caps
+                if ci not in used
+                and min(cln.rect[2], x1) - max(cln.rect[0], x0) > 0.4 * min(x1 - x0, cln.rect[2] - cln.rect[0])
+                and (0 <= bot - cln.rect[3] <= 3 * lead or 0 <= cln.rect[1] - top <= 3 * lead)]
+        cap = min(near, key=lambda t: t[0])[1:] if near else None
+        inner = head + rows
+        if cap is None:
+            continue
+        # COLUMNS: a gutter, or a row that starts in the table's middle where a word of the head starts. REVTeX sets
+        # its columns 4.2 pt apart (0802.3344 p10), half an em, and the gutter test asks for one; but there five rows
+        # start at x 276.0, where `implied conditions` does.
+        hg = sorted((g for i in head for g in ink[i] if 0.0 <= g.rect[1] - h[3] <= 0.8 * lead), key=lambda g: g.rect[0])
+        em = max((g.size for g in hg), default=lead)
+        starts = [g.rect[0] for k, g in enumerate(hg) if k == 0 or g.rect[0] - hg[k - 1].rect[2] > 0.15 * em]
+        left = min(g.rect[0] for g in hg) if hg else x0
+        firsts = [min(g.rect[0] for g in ink[i]) for i in rows if ink[i]]
+        cols = sorted({s0 for s0 in starts if s0 > left + 2 * em and any(abs(f - s0) <= 1.0 for f in firsts)})
+        if not cols and not _column_gutter(page, inner, x0, x1):
+            continue
+        out.append({"rect": (min(x0, min(page.lines[i].rect[0] for i in inner)), bot,
+                             max(x1, max(page.lines[i].rect[2] for i in inner)), top),
+                    "rules": [], "lines": inner, "caption_index": cap[0], "caption": cap[1],
+                    # the columns the head and the rows agree on; a word space is as wide as their gutter
+                    "col_starts": cols})
+    return out
 
 
 def _crossed_rule_tables(page: PageNode, taken: list) -> list:
