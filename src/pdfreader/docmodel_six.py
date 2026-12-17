@@ -3610,6 +3610,16 @@ def _stream_base_beside(g, base, rules: list, span_pt: float) -> bool:
     return gap <= 2.0 * span_pt
 
 
+#: A SCRIPT IS SET WELL BELOW ITS BASE. LaTeX's size table (fontmath.ltx,
+#: `\DeclareMathSizes`) sets the script at 5/6 of the text at most (6 pt ->
+#: 5 pt; 0.67 to 0.75 at the body sizes); only at 5 pt are the two equal,
+#: and there no size can tell them apart. The gate stands halfway between
+#: that largest ratio and equal size, (5/6 + 1) / 2. It stood at 0.95, where
+#: a table head at 8.5 pt under a 9 pt caption (0.94) was taken for the
+#: caption's scripts.
+_SCRIPT_RATIO = (5 / 6 + 1) / 2
+
+
 def _script_beside_its_base(g, dest: list, rules: list,
                             span_pt: float) -> bool:
     r"""Is `g` off the row of `dest` — a script beside its base, or a part the
@@ -3638,11 +3648,8 @@ def _script_beside_its_base(g, dest: list, rules: list,
     there the page drew the evidence itself.
     """
     dsize = _dominant_size(dest) if dest else span_pt
-    # ...AND A SCRIPT IS SET WELL BELOW ITS BASE: TeX's script sizes are 0.7
-    # of the text (0.67 to 0.8 across the size tables), Word's 0.65. The gate
-    # stood at 0.95, and lib:4333fb33b38b p51's table head `w (S)` (8.5 pt
-    # under a 9 pt caption, 0.94) went into the caption as its scripts.
-    if g.size < 0.9 * (dsize or span_pt):
+    # ...AND A SCRIPT IS SET WELL BELOW ITS BASE. See `_SCRIPT_RATIO`.
+    if g.size < _SCRIPT_RATIO * (dsize or span_pt):
         return True
     return _off_row_by_rule(g, rules, span_pt)
 
