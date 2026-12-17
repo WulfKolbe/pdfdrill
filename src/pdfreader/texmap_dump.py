@@ -21,7 +21,8 @@ Sections:
   cid_tables       code position -> glyph name, for fonts that state no names:
                    CM (`CM_ENCODING`), mathabx (`MATHABX`), the render-verified
                    `_TEX_SLOTS`, esint (`_ESINT_CID`, LaTeX directly), and the
-                   MathTime Pro 2 font -> CM encoding map.
+                   MathTime Pro 2 font -> CM encoding map; cork: T1's 256 names
+                   (`CORK_ENCODING`), for a bitmap font's glyph named `a<code>`.
   bakoma_shift     code -> TeX slot, for BaKoMa's TrueType CM (`BAKOMA_SHIFT`):
                    look the slot up in cid_tables.cm.
   family_rules     [regex, family, [literals]] in `texmap.FAMILY_RULES`
@@ -134,6 +135,7 @@ def cid_tables() -> dict:
                            in sorted(T._TEX_SLOTS.items())],
         "esint_latex": {str(c): tex for c, tex in sorted(T._ESINT_CID.items())},
         "mtpro2_encoding": [list(x) for x in T._MTPRO2_ENCODING],
+        "cork": list(T.CORK_ENCODING),
     }
 
 

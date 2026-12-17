@@ -1523,6 +1523,55 @@ for _w, _slots in _CM_PFB_SLOTS.items():
     for _c, _n in _slots.items():
         CM_ENCODING[_w].setdefault(_c, _n)
 
+#: TEX'S CORK ENCODING (T1), slot -> glyph name: the 256 names of `ec.enc` (dvips base, "24feb10"), copied, not
+#: collected. dvips names the glyphs of a bitmap (Type 3) font after their codes, `a0` .. `a255`, and states no
+#: ToUnicode; a reader then takes StandardEncoding as the base, which answers ASCII below 128 and nothing for ü (252),
+#: ä (228), ö (246), ß (255) or the fi ligature (28). A TeX font with a code from 128 is a 256-slot font, and for Latin
+#: text that is T1: Latin-1 would read 255 as ÿ. lib:6f8e6028000c p2 read `Bewertungsschl\ufffdssel`.
+CORK_ENCODING = (
+    'grave', 'acute', 'circumflex', 'tilde', 'dieresis', 'hungarumlaut', 'ring', 'caron',
+    'breve', 'macron', 'dotaccent', 'cedilla', 'ogonek', 'quotesinglbase', 'guilsinglleft', 'guilsinglright',
+    'quotedblleft', 'quotedblright', 'quotedblbase', 'guillemotleft', 'guillemotright', 'endash', 'emdash', 'cwm',
+    'perthousandzero', 'dotlessi', 'dotlessj', 'ff', 'fi', 'fl', 'ffi', 'ffl',
+    'visiblespace', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'percent', 'ampersand', 'quoteright',
+    'parenleft', 'parenright', 'asterisk', 'plus', 'comma', 'hyphen', 'period', 'slash',
+    'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+    'eight', 'nine', 'colon', 'semicolon', 'less', 'equal', 'greater', 'question',
+    'at', 'A', 'B', 'C', 'D', 'E', 'F', 'G',
+    'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O',
+    'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W',
+    'X', 'Y', 'Z', 'bracketleft', 'backslash', 'bracketright', 'asciicircum', 'underscore',
+    'quoteleft', 'a', 'b', 'c', 'd', 'e', 'f', 'g',
+    'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o',
+    'p', 'q', 'r', 's', 't', 'u', 'v', 'w',
+    'x', 'y', 'z', 'braceleft', 'bar', 'braceright', 'asciitilde', 'hyphen',
+    'Abreve', 'Aogonek', 'Cacute', 'Ccaron', 'Dcaron', 'Ecaron', 'Eogonek', 'Gbreve',
+    'Lacute', 'Lcaron', 'Lslash', 'Nacute', 'Ncaron', 'Eng', 'Ohungarumlaut', 'Racute',
+    'Rcaron', 'Sacute', 'Scaron', 'Scedilla', 'Tcaron', 'Tcedilla', 'Uhungarumlaut', 'Uring',
+    'Ydieresis', 'Zacute', 'Zcaron', 'Zdotaccent', 'IJ', 'Idotaccent', 'dcroat', 'section',
+    'abreve', 'aogonek', 'cacute', 'ccaron', 'dcaron', 'ecaron', 'eogonek', 'gbreve',
+    'lacute', 'lcaron', 'lslash', 'nacute', 'ncaron', 'eng', 'ohungarumlaut', 'racute',
+    'rcaron', 'sacute', 'scaron', 'scedilla', 'tcaron', 'tcedilla', 'uhungarumlaut', 'uring',
+    'ydieresis', 'zacute', 'zcaron', 'zdotaccent', 'ij', 'exclamdown', 'questiondown', 'sterling',
+    'Agrave', 'Aacute', 'Acircumflex', 'Atilde', 'Adieresis', 'Aring', 'AE', 'Ccedilla',
+    'Egrave', 'Eacute', 'Ecircumflex', 'Edieresis', 'Igrave', 'Iacute', 'Icircumflex', 'Idieresis',
+    'Eth', 'Ntilde', 'Ograve', 'Oacute', 'Ocircumflex', 'Otilde', 'Odieresis', 'OE',
+    'Oslash', 'Ugrave', 'Uacute', 'Ucircumflex', 'Udieresis', 'Yacute', 'Thorn', 'Germandbls',
+    'agrave', 'aacute', 'acircumflex', 'atilde', 'adieresis', 'aring', 'ae', 'ccedilla',
+    'egrave', 'eacute', 'ecircumflex', 'edieresis', 'igrave', 'iacute', 'icircumflex', 'idieresis',
+    'eth', 'ntilde', 'ograve', 'oacute', 'ocircumflex', 'otilde', 'odieresis', 'oe',
+    'oslash', 'ugrave', 'uacute', 'ucircumflex', 'udieresis', 'yacute', 'thorn', 'germandbls',
+)
+_CODE_NAME = re.compile(r"a(\d{1,3})")
+
+
+def cork_glyphname(glyphname: str | None, cid: int) -> str | None:
+    """The T1 name of a glyph a font named only after its code (`a252`), or None."""
+    m = _CODE_NAME.fullmatch(glyphname or "")
+    if not m or int(m.group(1)) != cid or not 0 <= cid < 256:
+        return None
+    return CORK_ENCODING[cid]
+
 #: BAKOMA'S TRUETYPE CM moves TeX's slots 0-32 out of the control range: 0-9 to 0xA1-0xAA, 10-32 to 0xAD-0xC3
 #: (0xAB, 0xAC skipped). A WinAnsi reading of them is `\xa2` for `\Delta`, `\xa9` for `\Phi`, `\xa1` for CMSY's minus
 #: (lib:7ab38efe8335). A Type 1 CM font has no code from 128, so the shift touches no other CM font.

@@ -12874,6 +12874,14 @@ def _glyph_text(g: GlyphNode) -> str:
     # 116). pdftotext reads them as the whitespace they are.
     if t[5:-1] in ("9", "10", "13") and fam in ("text", "text-cm"):
         return " "
+    # A BITMAP FONT'S GLYPH NAMED AFTER ITS CODE (`a252`) is a TeX font's slot, read through T1
+    # (`texmap.CORK_ENCODING`): lib:6f8e6028000c p2's umlauts came as `(cid:252)` and were written U+FFFD.
+    if not (g.tex and g.tex.latex):
+        name = texmap.cork_glyphname(getattr(g, "glyphname", None), int(t[5:-1]))
+        if name:
+            from pdfdrill_pdfminer.glyphlist import glyphname2unicode
+            if name in glyphname2unicode:
+                return glyphname2unicode[name]
     return g.tex.latex or UNKNOWN_GLYPH_CHAR
 
 
