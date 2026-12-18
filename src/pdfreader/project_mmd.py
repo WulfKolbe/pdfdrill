@@ -3697,14 +3697,14 @@ def table_cells(page: PageNode, t: dict) -> list:
             # ...AS WELL AS ITS GUTTERS: rules may stand between column GROUPS only (2022.coling-1.279 p7, outside
             # page: Type | Benchmark | three models | three models), and the white between the columns of a group
             # still cuts. A gutter is white in every row, so no spanning cell crosses one.
-            # Only a gutter with WHITE: a band 0.45 em wide, within 2.5 em of where the gutters put it, that the ink of
+            # Only a gutter with WHITE: a band 0.9 em wide (ink 0.45 em away on each side), within 2.5 em of where the gutters put it, that the ink of
             # every row but one keeps clear of (the one: a head word wider than its column, `NDCG@20` over
             # `MAP@100`'s gutter, lib:4035298a0439 p7, outside page, which the cut leaves whole). The gutter moves to
             # the band: placed by the gutters it fell between `0.5533` and its `***` (0.39 em). Inside one ruled
             # column, the white between a number and its unit is no such band, nor a word space in a cell (eiii_2011
             # p6's grid: 316 cells, 92 with every white cut); coling's columns within a group have 2 em of it.
             _rows_ink = [[(g.rect[0], g.rect[2]) for g in row if (g.text or "").strip()] for row in by_row]
-            _h = 0.225 * em
+            _h = 0.45 * em
 
             def _band(x):
                 best = None
@@ -3719,7 +3719,11 @@ def table_cells(page: PageNode, t: dict) -> list:
             for x in cuts:
                 if any(abs(x - 0.5 * (c[0] + c[2])) <= 0.6 * em for c in long_):
                     continue
-                y = _band(x)
+                # where no ink at all comes within 0.45 em the gutter stands as it is; only elsewhere it moves. A
+                # narrower band cut a head table of five rows between its words (EMNLP101 p9, outside page: `ECB |
+                # Dataset`, and the cells fell back to whole lines).
+                _clear = not any(a - _h < x < b + _h for ink in _rows_ink for a, b in ink)
+                y = x if _clear else _band(x)
                 # ...and not the white a rule already cuts: ink between it and every rule, in a row the gutter cuts
                 # (eiii p6's one ink between them is its head's `verfügbar`, across the gutter)
                 cut_rows = [ink for ink in _rows_ink if y is not None and not any(a - _h < y < b + _h for a, b in ink)]
