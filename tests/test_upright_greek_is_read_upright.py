@@ -3,7 +3,8 @@ r"""A Greek letter the page sets upright is upgreek's `\upeta`, and the projecti
 A page set its upright Greek in STIX-Regular beside STIX-Italic for its italic Greek, and both read `\eta`. A
 Unicode maths font says upright by code point: the plain Greek block against U+1D6FC ..
 
-Written only once the judge loads upgreek (`texmap.UPGREEK_ON`): until then the letter stays `\eta`."""
+Written only once the judge loads upgreek (`texmap.UPGREEK_ON`): until then the letter stays `\eta`. The judge
+loads it since inkdrill 57715b2, and the switch is on."""
 import sys
 from pathlib import Path
 
@@ -40,3 +41,15 @@ def test_the_latex_projection_loads_upgreek_for_it():
     tex = "\\documentclass{article}\n\\begin{document}\n$\\upeta_{T}$\n\\end{document}\n"
     assert "\\usepackage{upgreek}" in latex._packages_the_body_needs(tex)
     assert "upgreek" not in latex._packages_the_body_needs(tex.replace("\\upeta", "\\eta"))
+
+
+def test_the_switch_is_on_by_default():
+    # the judge defines every name the reading writes; a page's upright eta reads \upeta without a monkeypatch
+    assert texmap.UPGREEK_ON is True
+    assert texmap.project("text", "uni03B7", -1, "ABCDEF+STIX-Regular").latex == r"\upeta"
+
+
+def test_every_name_written_is_one_the_judge_defines():
+    judge = set("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon "
+                "phi chi psi omega varepsilon vartheta varpi varphi varrho varsigma".split())
+    assert texmap._UPGREEK <= judge
