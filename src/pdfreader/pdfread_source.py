@@ -265,7 +265,7 @@ def read(path: str, pages, ink: bool):
     from pdfreader.docmodel_six import LinkNode
 
     pairs, links, bands, crop = [], {}, {}, {}
-    page = seen = recs = stack = None
+    page = seen = recs = stack = nameless = None
     pageno, gi = 0, 0
     for r in _records(path, pages):
         t = r.get("t")
@@ -275,6 +275,7 @@ def read(path: str, pages, ink: bool):
             page = LTPage(pageno, _page_box(r))
             stack = [page]
             seen, recs, gi = {}, ([] if ink else None), 0
+            nameless = None
             from pdfreader.docmodel_six import _crop_in_layout_frame
             cb = r.get("cropbox") or r["mediabox"]
             crop[pno] = _crop_in_layout_frame(cb, r["mediabox"],
@@ -296,6 +297,15 @@ def read(path: str, pages, ink: bool):
             if _hidden_by_clip(r):
                 continue
             c = _char(r)
+            # A CID TRUETYPE FONT WITH NO UNICODE AND NO NAMES is read by the standard glyph order where its widths
+            # allow (`ttf_order`); loaded once per page, and only when such a glyph comes
+            if c._text.startswith("(cid:") and not c.glyphname:
+                if nameless is None:
+                    from pdfreader.ttf_order import page_fonts
+                    nameless = page_fonts(path, pno - 1)
+                u = nameless.get(r["font"], {}).get(c.cid)
+                if u:
+                    c._text = u
             stack[-1].add(c)
             key = (round(c.matrix[4], 1), round(c.matrix[5], 1), c._text)
             if key not in seen:
