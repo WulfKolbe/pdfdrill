@@ -1996,8 +1996,9 @@ _UPGREEK = frozenset({"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta
 
 
 #: WRITE `\upeta` ONLY ONCE THE JUDGE LOADS upgreek (coordinator, 2026-12-18): a judge without the package
-#: renders an unknown command, and every upright letter costs the formula. Switched on with the judge's commit.
-UPGREEK_ON = False
+#: renders an unknown command, and every upright letter costs the formula. Switched on with the judge's commit:
+#: inkdrill 57715b2 defines all of `_UPGREEK` (`\upvarrho`, `\upvarsigma` as `\uprho`, `\upsigma`).
+UPGREEK_ON = True
 
 
 def upright_greek(latex: str | None, family: str, fontname: str | None, cp: int | None) -> str | None:
