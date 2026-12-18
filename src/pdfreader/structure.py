@@ -187,6 +187,11 @@ def _unsized(latex: str, sides) -> "str | None":
     return None
 
 
+#: a matrix between content-sized fences, by its fences
+_FENCED_MATRIX = {("(", ")"): "pmatrix", ("[", "]"): "bmatrix", (r"\{", r"\}"): "Bmatrix",
+                  ("|", "|"): "vmatrix", (r"\|", r"\|"): "Vmatrix"}
+
+
 def _matrix_env(entry_size: float, row_size: float) -> str:
     r"""`smallmatrix` where the page set the matrix at SCRIPT size, else `array`.
 
@@ -376,6 +381,17 @@ def _merge_stacked_delimiters(glyphs: list[GlyphNode], depth: int,
         body = r"%s\begin{%s}%s%s\end{%s}%s" % (
             g.tex.latex, _env, _spec, " \\\\ ".join(parts), _env,
             gs[j].tex.latex)
+        # A FENCE BUILT TALLER THAN \Bigg is the matrix environment's own: no
+        # single glyph reaches it, so TeX built it to the content, which is
+        # what `pmatrix` does. lib:2ffb2566c9f4 p77's rotation matrices stand
+        # in parentheses of ~4.3 em written `\Biggl(` (3.0 em): the rendered
+        # fence stood a line short of the page's. The page's own size (above)
+        # still holds for every fence one glyph draws.
+        _kind = _FENCED_MATRIX.get((_unsized(g.tex.latex or "", _SIZED_LEFT),
+                                    _unsized(gs[j].tex.latex or "", _SIZED_RIGHT)))
+        if (_kind and _env == "matrix" and (g.tex.latex or "").startswith(r"\Bigg")
+                and all(x.rect[3] - x.rect[1] > 3.3 * max(x.size, 1.0) for x in (g, gs[j]))):
+            body = r"\begin{%s}%s\end{%s}" % (_kind, " \\\\ ".join(parts), _kind)
         inner = gs[i:j + 1]
         #: IT SITS ON THE ROW'S BASELINE, NOT THE BRACKET'S. A big delimiter
         #: is drawn raised — p293's `bracketleftbig` has baseline 106.9 in a
@@ -2555,8 +2571,20 @@ _COMPOSED = {"\\neq": "=", "\\ne": "=", "\\mapsto": "\\rightarrow", "\\longmapst
              "\\Longleftrightarrow": "\\Leftarrow\\Rightarrow", "\\models": "="}
 
 
+#: the fences a matrix environment draws (`_FENCED_MATRIX`), as signs
+_MATRIX_FENCES = {"pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("\\{", "\\}"),
+                  "vmatrix": ("|", "|"), "Vmatrix": ("\\|", "\\|")}
+
+
+def _matrix_fences(tex: str) -> str:
+    r"""`\begin{pmatrix}..\end{pmatrix}` -> ` ( .. ) `: the fences the environment draws, as signs"""
+    return re.sub(r"\\(begin|end)\{([pbBvV]matrix)\}", lambda m: " %s " % _MATRIX_FENCES[m[2]][m[1] == "end"], tex)
+
+
 def _signs_in(tex: str) -> Counter:
-    """How often each letter, figure, sign and command stands in a piece of LaTeX, without its spacing and braces."""
+    """How often each letter, figure, sign and command stands in a piece of LaTeX, without its spacing and braces.
+    A `pmatrix` holds its parentheses as `\\left(..\\right)` holds them."""
+    tex = _matrix_fences(tex)
     tex = re.sub(r"\\(?:hspace|vspace|kern|mkern|begin|end)\*?\{[^{}]*\}", " ", tex)
     found = re.findall(r"\\[A-Za-z]+|[A-Za-z0-9]|[^\W\d_]|[+\-=/<>,;!?()\[\]]", re.sub(r"\\[^A-Za-z{}]", " ", tex))
     return Counter(t for t in found if t.lstrip("\\") not in _RESHAPED or t[0] != "\\")
@@ -2573,7 +2601,7 @@ def lost_signs(glyphs, tex: str) -> list[str]:
             if tex_of.startswith("(cid:") or all(unicodedata.category(c) in ("Lm", "Mn", "Sk") for c in tex_of):
                 continue
             want.update(_signs_in(tex_of))
-    whole = re.sub(r"\\[A-Za-z]+", lambda m: m[0] + " " + _COMPOSED.get(m[0], ""), tex)
+    whole = re.sub(r"\\[A-Za-z]+", lambda m: m[0] + " " + _COMPOSED.get(m[0], ""), _matrix_fences(tex))
     return sorted((want - _signs_in(whole)).elements())
 
 

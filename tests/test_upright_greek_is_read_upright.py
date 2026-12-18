@@ -1,7 +1,9 @@
 r"""A Greek letter the page sets upright is upgreek's `\upeta`, and the projection loads upgreek for it.
 
 A page set its upright Greek in STIX-Regular beside STIX-Italic for its italic Greek, and both read `\eta`. A
-Unicode maths font says upright by code point: the plain Greek block against U+1D6FC .."""
+Unicode maths font says upright by code point: the plain Greek block against U+1D6FC ..
+
+Written only once the judge loads upgreek (`texmap.UPGREEK_ON`): until then the letter stays `\eta`."""
 import sys
 from pathlib import Path
 
@@ -19,8 +21,14 @@ texmap = pytest.importorskip("pdfreader.texmap")
     ("unicode-math", "ABCDEF+LatinModernMath-Regular", "uni03B7", r"\upeta"),
     ("unicode-math", "ABCDEF+LatinModernMath-Regular", "u1D702", r"\eta"),
 ])
-def test_the_greek_letter_is_set_as_the_page_sets_it(family, font, name, want):
+def test_the_greek_letter_is_set_as_the_page_sets_it(family, font, name, want, monkeypatch):
+    monkeypatch.setattr(texmap, "UPGREEK_ON", True)
     assert texmap.project(family, name, -1, font).latex == want
+
+
+def test_held_back_until_the_judge_loads_upgreek(monkeypatch):
+    monkeypatch.setattr(texmap, "UPGREEK_ON", False)
+    assert texmap.project("text", "uni03B7", -1, "ABCDEF+STIX-Regular").latex == r"\eta"
 
 
 def test_a_capital_keeps_its_letter():

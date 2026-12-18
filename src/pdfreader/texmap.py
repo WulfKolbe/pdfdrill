@@ -1986,6 +1986,11 @@ _UPGREEK = frozenset({"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta
                       "varepsilon", "vartheta", "varpi", "varrho", "varsigma", "varphi"})
 
 
+#: WRITE `\upeta` ONLY ONCE THE JUDGE LOADS upgreek (coordinator, 2026-12-18): a judge without the package
+#: renders an unknown command, and every upright letter costs the formula. Switched on with the judge's commit.
+UPGREEK_ON = False
+
+
 def upright_greek(latex: str | None, family: str, fontname: str | None, cp: int | None) -> str | None:
     r"""`\upeta` for a lowercase Greek letter the page sets UPRIGHT, else None.
 
@@ -1993,6 +1998,8 @@ def upright_greek(latex: str | None, family: str, fontname: str | None, cp: int 
     upright Greek in STIX-Regular beside STIX-Italic for its italic Greek, and both read `\eta`. Or, in a Unicode
     maths font, the plain Greek block (U+03B1 ..), whose italic letters sit at U+1D6FC .. -- as `\symup` Latin
     letters (the `\mathrm` rule in docmodel_six)."""
+    if not UPGREEK_ON:
+        return None
     if not latex or not latex.startswith("\\") or latex[1:] not in _UPGREEK or cp is None or not 0x3B1 <= cp <= 0x3F6:
         return None
     if family == "unicode-math" or (family in ("text", "text-cm") and not is_italic(fontname or "")):

@@ -3230,6 +3230,33 @@ def _page_rule_bands(page: PageNode) -> list:
                 cur = []
             cur.append(b)
         return parts + [cur]
+    # COLUMN RULES JOIN TWO RULES AT ANY DISTANCE: eiii_2011 p6 (outside page) rules its station list as a grid
+    # whose body rows draw only their column strokes, 16 pt pieces end to end, from the head's rule 650 pt down
+    # to the closing one; the band stopped at the head and the table was its head alone. Two column rules running
+    # unbroken from one rule to the other make them one table's.
+    vert = sorted((r for r in rules if r[2] - r[0] < 1.5 and r[3] - r[1] > 4.0),
+                  key=lambda r: (round(r[0], 1), r[1]))
+    cols: list = []
+    for r in vert:
+        c = cols[-1] if cols else None
+        if c and abs(c[0] - r[0]) < 0.5 and r[1] - c[3] < 1.0:
+            c[3] = max(c[3], r[3])
+        else:
+            cols.append([r[0], r[1], r[2], r[3]])
+
+    # Inner column rules, three at least, with rows of text standing across them: a page frame's own edges, a
+    # side box's two rules (eiii_2011 p47's form) and the frames of two chart panels join rules too, round no rows.
+    def _columned(upper, lower) -> bool:
+        cs = [c for c in cols if upper[0] + 2.0 < c[0] < upper[2] - 2.0
+              and c[1] <= lower[3] + 2.0 and c[3] >= upper[1] - 2.0]
+        if len(cs) < 3:
+            return False
+        inside = [ln for ln in page.lines if ln.glyphs and ln.rect[1] >= lower[3] - 1.0 and ln.rect[3] <= upper[1] + 1.0]
+        across = sum(1 for ln in inside
+                     if any(any(g.rect[2] <= c[0] for g in ln.glyphs if (g.text or "").strip())
+                            and any(g.rect[0] >= c[0] for g in ln.glyphs if (g.text or "").strip()) for c in cs))
+        return across >= max(3, 0.5 * len(inside))
+
     out = []
     for rs in groups.values():
         if len(rs) < 2:
@@ -3238,6 +3265,7 @@ def _page_rule_bands(page: PageNode) -> list:
         cur = [rs[0]]
         for r in rs[1:] + [None]:
             if r is not None and (cur[-1][1] - r[3] < 0.25 * ph
+                                  or _columned(cur[-1], r)
                                   or ((len(cur) == 1 or _holds_only_its_head(cur))
                                       and _captioned(cur[0], r))):
                 cur.append(r)
@@ -3584,20 +3612,97 @@ def table_cells(page: PageNode, t: dict) -> list:
     cuts = []
     n, start = 0, None
     xs = sorted(ev)
+    white: list = []                     # the stretches white in EVERY row
+    w0 = None
     for x in xs:
         n += ev[x]
+        if n == 0 and w0 is None:
+            w0 = x
+        elif n > 0 and w0 is not None:
+            white.append((w0, x))
+            w0 = None
         if n <= allow and start is None:
             start = x
         elif n > allow and start is not None:
             if x - start >= CELL_GUTTER_EM * em - 1e-6 and start > xs[0]:
-                cuts.append((start + x) / 2)
+                # A GUTTER THAT A ROW CROSSES is cut where it is white in every row, if it is anywhere wide enough:
+                # Baker12PhD p51 (outside page) has one array reaching 40 pt into the gutter before its Description
+                # column, and the midpoint fell inside the array
+                inner = [(a, b) for a, b in white if start - 1e-6 <= a and b <= x + 1e-6
+                         and b - a >= CELL_NARROW_EM * em - 1e-6]
+                if inner:
+                    a, b = max(inner, key=lambda w: w[1] - w[0])
+                    cuts.append((a + b) / 2)
+                else:
+                    cuts.append((start + x) / 2)
             start = None
     cuts = sorted(cuts + [c for c in _aligned_narrow_gutters(by_row, ev, em) if all(abs(c - k) > 1.0 for k in cuts)])
+    # A COLUMN THAT ONE ROW ALONE INKS IS THAT ROW'S WORD SPACES, in a table of three rows or more: Baker12PhD p51's
+    # long array `[\cos\theta \sin\theta \sin\theta \cos\theta 0 0]` made two. Of the two cuts round it, the one
+    # where that row's own gap is narrower goes (a header row inks every real column, so a real one has two rows).
+    while len(by_row) >= 3 and cuts:
+        edges0 = [lo] + cuts + [hi + 1]
+        lone = None
+        def _crosses(row, e):
+            # the row runs on over the cut: a glyph across it, or its two sides closer than a cell's gap
+            if any(g.rect[0] < e < g.rect[2] for g in row):
+                return True
+            left = [g.rect[2] for g in row if g.rect[2] <= e]
+            right = [g.rect[0] for g in row if g.rect[0] >= e]
+            return bool(left and right) and min(right) - max(left) < 0.15 * em
+
+        for c in range(1, len(edges0) - 1):
+            who = {r for r, row in enumerate(by_row)
+                   if not _crosses(row, edges0[c])
+                   and any(edges0[c] <= (g.rect[0] + g.rect[2]) / 2 < edges0[c + 1] for g in row)}
+            if len(who) == 1:
+                lone = (c, who.pop())
+                break
+        if lone is None:
+            break
+        c, r = lone
+        row = by_row[r]
+
+        def _gap(e):
+            left = [g.rect[2] for g in row if (g.rect[0] + g.rect[2]) / 2 < e]
+            right = [g.rect[0] for g in row if (g.rect[0] + g.rect[2]) / 2 >= e]
+            return (min(right) - max(left)) if left and right else float("inf")
+        bound = [k for k in (c - 1, c) if 0 <= k < len(cuts)]
+        cuts.pop(min(bound, key=lambda k: _gap(cuts[k])))
     # ...UNLESS THE TABLE KNOWS ITS COLUMNS: a head-rule table (`_head_rule_tables`) has them from where its head's
     # words and its rows start. 0802.3344 p10's gutter is 4.2 pt, a word space; by gutters the cut fell inside
     # `symmetry | operation`, which `symmetry | along` repeats under it.
     if t.get("col_starts"):
         cuts = [x - 0.5 for x in t["col_starts"]]
+    # ...OR ITS COLUMN RULES: a ruled grid draws its columns. eiii_2011 p6 (outside page) has eleven, and four of
+    # them hold a page number in one row of five; their gutters ran together and four columns read as one. Each
+    # rule cuts only the rows it passes: a spanning head cell above the rules stays one cell.
+    span_of: dict = {}
+    if not t.get("col_starts"):
+        rv = sorted((r for r in (getattr(page, "page_rules", None) or [])
+                     if r[2] - r[0] < 1.5 and r[3] - r[1] > 4.0
+                     and t["rect"][0] + 2.0 < 0.5 * (r[0] + r[2]) < t["rect"][2] - 2.0    # not the frame
+                     and t["rect"][1] - 2.0 <= 0.5 * (r[1] + r[3]) <= t["rect"][3] + 2.0),  # nor another table's
+                    key=lambda r: (round(r[0], 1), r[1]))
+        chains: list = []
+        for r in rv:
+            c = chains[-1] if chains else None
+            if c and abs(c[0] - r[0]) < 0.5 and r[1] - c[3] < 1.0:
+                c[3] = max(c[3], r[3])
+            else:
+                chains.append([r[0], r[1], r[2], r[3]])
+        th = t["rect"][3] - t["rect"][1]
+        long_ = [c for c in chains if c[3] - c[1] >= 0.5 * th]
+        if len(long_) >= 2:
+            cuts = []
+            for c in sorted(long_, key=lambda c: c[0]):
+                x = 0.5 * (c[0] + c[2])
+                if not cuts or x - cuts[-1] > 1.0:
+                    cuts.append(x)
+                    span_of[x] = (c[1], c[3])
+                else:
+                    y0, y1 = span_of[cuts[-1]]
+                    span_of[cuts[-1]] = (min(y0, c[1]), max(y1, c[3]))
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):
@@ -3629,7 +3734,10 @@ def table_cells(page: PageNode, t: dict) -> list:
             lr = [[mine[0]]]
             for g in mine[1:]:
                 prev = lr[-1][-1]
-                crosses = any(prev.rect[2] <= e <= g.rect[0] for e in cuts)
+                crosses = any(prev.rect[2] <= e <= g.rect[0]
+                              and (e not in span_of
+                                   or span_of[e][0] - 1.0 <= 0.5 * (g.rect[1] + g.rect[3]) <= span_of[e][1] + 1.0)
+                              for e in cuts)
                 if crosses and g.rect[0] - prev.rect[2] >= 0.15 * em:
                     lr.append([g])
                 else:
@@ -3679,11 +3787,15 @@ def _aligned_narrow_gutters(by_row: list, ev: dict, em: float) -> list:
                         words += len(head) >= 2 and head[:2].isalpha()
                 # ...AND A WORD STARTS THERE: a unit after right-aligned numbers (heldout a66626da9d06 p197's
                 # `85 %`) or an exponent's digit (4333fb33b38b p51's `-7e - 4`) is aligned too, and one cell
+                # ...AND THE ALIGNED EDGE IS THE GUTTER'S OWN: Baker12PhD p51 (outside page) sets one long array
+                # `[\cos\theta \sin\theta ...]` in one row, and each of its word spaces is white in every row; what
+                # stands right of them in the other rows is the next column, 40 pt on, aligned with itself. Cut
+                # there, the array went to five columns and the grid fell under half full: no cells at all.
                 if both >= 3 and words >= 0.8 * both:
-                    def aligned(v):
+                    def aligned(v, at):
                         m = sorted(v)[len(v) // 2]
-                        return sum(abs(a - m) <= 0.6 for a in v) >= 0.8 * len(v)
-                    if aligned(rights) or aligned(lefts):
+                        return sum(abs(a - m) <= 0.6 for a in v) >= 0.8 * len(v) and abs(m - at) <= 0.6
+                    if aligned(rights, x) or aligned(lefts, start):
                         out.append((start + x) / 2)
             start = None
     return out

@@ -1,5 +1,5 @@
-r"""A 3x3 matrix that Word builds from Symbol's paren pieces reads as one matrix: `R_x(\varsigma) = \Biggl(
-\begin{matrix} .. \end{matrix} \Biggr)`. Word sets its middle row on the line's baseline, beside the left-hand side,
+r"""A 3x3 matrix that Word builds from Symbol's paren pieces reads as one matrix: `R_x(\varsigma) =
+\begin{pmatrix} .. \end{pmatrix}` (fences built taller than \Bigg are the content's, as `pmatrix` builds them). Word sets its middle row on the line's baseline, beside the left-hand side,
 and its entries hold `cos` and `sin`; each of these had kept the rows apart."""
 import sys
 from pathlib import Path
@@ -68,7 +68,7 @@ def test_the_matrix_is_built():
     gs = _glyphs()
     line = dm.LineNode(id="l", page=1, rect=(232.2, 174.7, 351.1, 220.6), type="text", glyphs=gs)
     tex = " ".join(dm.span_latex(s) or "" for s in line.spans if s.kind == "math")
-    assert r"\begin{matrix}1 & 0 & 0 \\ 0 & " in tex, tex
+    assert r"\begin{pmatrix}1 & 0 & 0 \\ 0 & " in tex, tex
     assert tex.startswith(r"R_{x}"), tex
 
 

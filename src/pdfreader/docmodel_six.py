@@ -5130,6 +5130,82 @@ def _fold_fence_stacks(groups: list, span_pt: float) -> dict[int, int]:
     return moved
 
 
+def _fold_tall_fence_rows(groups: list, span_pt: float) -> dict[int, int]:
+    r"""Fold a matrix's rows into the row its tall fences stand in.
+
+    lib:2ffb2566c9f4 p79 sets two 3x3 matrices between parentheses built from pieces. The pieces are merged into one
+    tall delimiter glyph before rows are folded (`_fold_fence_stacks` sees no stack), and the baseline grouper keeps
+    each matrix row a row of its own: the fences went with the bottom row and read `$\Biggl(\:i$ 0 0 $\Biggr)$`, the
+    top row stood alone and the middle row in the equation's line. A left delimiter taller than 2.2 lines and the
+    right one of its height beside it enclose the matrix; every other row whose glyphs all stand inside such a pair
+    (the fences counted as inside) is folded into the HOST, the full-size row whose baseline is nearest the pair's
+    middle and which reaches it. The matrix pass (`_holds_a_matrix`) then reads the rows as one array.
+
+    Returns {folded row: host row}; the rows are emptied in place."""
+    tall = [(i, g) for i, grp in enumerate(groups) for g in grp
+            if g.tex.kind == "delimiter" and (g.rect[3] - g.rect[1]) > 2.2 * span_pt]
+    if len(tall) < 2:
+        return {}
+
+    def _side(g) -> "str | None":
+        t = (g.tex.latex or "")
+        return "l" if t.startswith(("\\Biggl", "\\left", "\\biggl", "\\Bigl")) or t in ("(", "[") else \
+            "r" if t.startswith(("\\Biggr", "\\right", "\\biggr", "\\Bigr")) or t in (")", "]") else None
+    pairs = []
+    for _, l in tall:
+        if _side(l) != "l":
+            continue
+        h = l.rect[3] - l.rect[1]
+        rs = [r for _, r in tall if _side(r) == "r" and r.rect[0] > l.rect[2]
+              and abs(r.rect[1] - l.rect[1]) <= 0.2 * h and abs(r.rect[3] - l.rect[3]) <= 0.2 * h]
+        if rs:
+            r = min(rs, key=lambda q: q.rect[0])
+            pairs.append((l.rect[0], max(r.rect[2], l.rect[2]), min(l.rect[1], r.rect[1]), max(l.rect[3], r.rect[3])))
+    if not pairs:
+        return {}
+
+    def _inside(g, p) -> bool:
+        x0, x1, y0, y1 = p
+        return x0 - 0.5 <= g.rect[0] and g.rect[2] <= x1 + 0.5 and y0 - 1.0 <= g.baseline <= y1 + 1.0
+
+    moved: dict[int, int] = {}
+    for p in pairs:
+        x0, x1, y0, y1 = p
+        mid = 0.5 * (y0 + y1)
+        members = [j for j, grp in enumerate(groups) if grp
+                   and all(any(_inside(g, q) for q in pairs) for g in grp)
+                   and any(_inside(g, p) for g in grp)]
+        host, best = None, None
+        for j, grp in enumerate(groups):
+            if not grp:
+                continue
+            full = [g for g in grp if g.size >= 0.95 * span_pt and g.tex.kind != "delimiter"]
+            if not full:
+                continue
+            bl = _dominant_baseline(full)
+            if not (y0 <= bl <= y1):
+                continue
+            if max(g.rect[2] for g in grp) < x0 or min(g.rect[0] for g in grp) > x1:
+                continue
+            d = abs(bl - mid) - (0.5 * span_pt if j not in members else 0.0)   # the equation's own row first
+            if best is None or d < best:
+                host, best = j, d
+        if host is None:
+            continue
+        for j in members:
+            if j != host:
+                moved[j] = host
+    for r, h in moved.items():
+        while h in moved and moved[h] != h:
+            h = moved[h]
+        moved[r] = h
+    for r, h in moved.items():
+        if r != h and groups[r]:
+            groups[h] = groups[h] + groups[r]
+            groups[r] = []
+    return moved
+
+
 # ----------------------------------------------------------------------- U5
 def _is_plain_rule(rect: Rect) -> bool:
     """A thin, axis-aligned bar: a fraction bar, a table rule, an overline."""
@@ -10560,6 +10636,8 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # what the passes above left on a wrong row; before them it took the levels they go by
         _scripts_to_their_rows(groups)
         _folded = _fold_fence_stacks(groups, span_pt)
+        _tall = _fold_tall_fence_rows(groups, span_pt)
+        _folded = {**{k: _tall.get(v, v) for k, v in _folded.items()}, **_tall}
         rule_line = {k: _folded.get(v, v) for k, v in rule_line.items()}
         # A BAR FOLLOWS ITS ROW. The passes between the bar assignment and
         # here merge rows (the rejoin sweep empties the row it takes in), and
@@ -13410,7 +13488,10 @@ def _glyph_text(g: GlyphNode) -> str:
     #: is the literal string `(cid:<number>)`. A string test, not a regex:
     #: this module imports `re` nowhere at the top level.
     if not (t.startswith("(cid:") and t.endswith(")") and t[5:-1].isdigit()):
-        return t
+        # AN ANGLE BRACKET IS THE MATHEMATICAL ONE: the glyph list names `angleleft`/`angleright` U+2329/U+232A, and
+        # fonts map them to the CJK U+3008/U+3009, which set wide with their own spacing; the page draws ⟨ ⟩
+        # (lib:912a9f170ecc, the board's formula sort of state 183)
+        return t.translate(_ANGLE_BRACKETS) if t and t in _ANGLE_BRACKETS_S else t
     # A TEXT FONT'S CONTROL CODE IS WHITESPACE. BH1 p113's OCR layer writes
     # tabs -- code 9 in its WinAnsi Times -- which pdfminer reports as
     # `(cid:9)` and this wrote as U+FFFD, 10 times on the judged page (board
@@ -13426,6 +13507,10 @@ def _glyph_text(g: GlyphNode) -> str:
             if name in glyphname2unicode:
                 return glyphname2unicode[name]
     return g.tex.latex or UNKNOWN_GLYPH_CHAR
+
+
+_ANGLE_BRACKETS = str.maketrans({"\u2329": "\u27e8", "\u232a": "\u27e9", "\u3008": "\u27e8", "\u3009": "\u27e9"})
+_ANGLE_BRACKETS_S = frozenset("\u2329\u232a\u3008\u3009")
 
 
 #: TeX's specials as text-mode characters (`_run_text`): only the ones that
