@@ -3697,15 +3697,35 @@ def table_cells(page: PageNode, t: dict) -> list:
             # ...AS WELL AS ITS GUTTERS: rules may stand between column GROUPS only (2022.coling-1.279 p7, outside
             # page: Type | Benchmark | three models | three models), and the white between the columns of a group
             # still cuts. A gutter is white in every row, so no spanning cell crosses one.
-            # Only a WIDE gutter, ink no nearer than 0.45 em on either side: inside one ruled column the white between
-            # a number and its unit, aligned down the rows, is no column (eiii_2011 p6's grid: 0.16 and 0.31 em; 316
-            # cells, 92 with every white cut); coling's columns within a group stand 0.55 em from their head words.
-            _ink = [g for row in by_row for g in row if (g.text or "").strip()]
-            # ...and none that cuts the white a rule already cuts: no ink between it and the rule
-            _mids = [0.5 * (g.rect[0] + g.rect[2]) for g in _ink]
-            gutters = [x for x in cuts
-                       if all(any(min(x, r) < m < max(x, r) for m in _mids) for r in (0.5 * (c[0] + c[2]) for c in long_))
-                       and not any(g.rect[0] - 0.45 * em < x < g.rect[2] + 0.45 * em for g in _ink)]
+            # Only a gutter with WHITE: a band 0.45 em wide, within 2.5 em of where the gutters put it, that the ink of
+            # every row but one keeps clear of (the one: a head word wider than its column, `NDCG@20` over
+            # `MAP@100`'s gutter, lib:4035298a0439 p7, outside page, which the cut leaves whole). The gutter moves to
+            # the band: placed by the gutters it fell between `0.5533` and its `***` (0.39 em). Inside one ruled
+            # column, the white between a number and its unit is no such band, nor a word space in a cell (eiii_2011
+            # p6's grid: 316 cells, 92 with every white cut); coling's columns within a group have 2 em of it.
+            _rows_ink = [[(g.rect[0], g.rect[2]) for g in row if (g.text or "").strip()] for row in by_row]
+            _h = 0.225 * em
+
+            def _band(x):
+                best = None
+                for k in range(-50, 51):
+                    y = x + k * 0.05 * em
+                    blocked = sum(1 for ink in _rows_ink if any(a - _h < y < b + _h for a, b in ink))
+                    if blocked <= 1 and (best is None or abs(y - x) < abs(best - x)):
+                        best = y
+                return best
+
+            gutters = []
+            for x in cuts:
+                if any(abs(x - 0.5 * (c[0] + c[2])) <= 0.6 * em for c in long_):
+                    continue
+                y = _band(x)
+                # ...and not the white a rule already cuts: ink between it and every rule, in a row the gutter cuts
+                # (eiii p6's one ink between them is its head's `verfügbar`, across the gutter)
+                cut_rows = [ink for ink in _rows_ink if y is not None and not any(a - _h < y < b + _h for a, b in ink)]
+                if y is not None and all(any(min(y, r) < 0.5 * (a + b) < max(y, r) for ink in cut_rows for a, b in ink)
+                                         for r in (0.5 * (c[0] + c[2]) for c in long_)):
+                    gutters.append(y)
             cuts = []
             for c in sorted(long_, key=lambda c: c[0]):
                 x = 0.5 * (c[0] + c[2])

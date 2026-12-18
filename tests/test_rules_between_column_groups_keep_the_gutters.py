@@ -34,9 +34,12 @@ def _line(n, words, base):
                        rect=(gs[0].rect[0], gs[0].rect[1], gs[-1].rect[2], gs[0].rect[3]))
 
 
-def _page():
+def _page(wide_head=False):
     top, y = 700.0, 690.0
-    lines = [_line(0, [("Bench", X[0])] + [("M%d" % k, x) for k, x in enumerate(X[1:])], y)]
+    heads = [("M%d" % k, x) for k, x in enumerate(X[1:])]
+    if wide_head:      # a head word wider than its column, across the gutter to its right: a spanning cell
+        heads[1] = ("NDCGNDCGNDC", X[2])
+    lines = [_line(0, [("Bench", X[0])] + heads, y)]
     head = y - 6.0
     for r in range(10):
         y -= 12.0
@@ -54,5 +57,13 @@ def test_each_column_of_a_group_is_a_column():
     regions = pm.table_regions(page)
     assert regions, "no table"
     t = max(regions, key=lambda t: len(t["lines"]))
+    cells = pm.table_cells(page, t)
+    assert max(c["col"] + c.get("col_span", 1) for c in cells) == 7, sorted({c["col"] for c in cells})
+
+
+def test_a_head_word_across_a_gutter_leaves_it_a_gutter():
+    # `NDCG@20` wider than its column, reaching across the white to `MAP@100`: the rows below still have the white
+    page = _page(wide_head=True)
+    t = max(pm.table_regions(page), key=lambda t: len(t["lines"]))
     cells = pm.table_cells(page, t)
     assert max(c["col"] + c.get("col_span", 1) for c in cells) == 7, sorted({c["col"] for c in cells})
