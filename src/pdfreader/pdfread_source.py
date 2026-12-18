@@ -30,6 +30,7 @@ Tested against pdf2mmd3 bed59ed (TESTED_WITH).
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -173,16 +174,26 @@ def _bbox(o, b):
     o.bbox = (x0, y0, x1, y1)
 
 
+_DVIPS_NAME = re.compile(r"a\d{1,3}")
+
+
 def _char(r):
     from pdfdrill_pdfminer.layout import LTChar, glyphname_reliable
     c = LTChar.__new__(LTChar)
     c.record_n = r.get("n")             # the drawing-order counter: the glyph's id
     c._text = r["text"]
     c.matrix = tuple(r["matrix"])
-    c.fontname = r["font"]
+    # A FONT WHOSE NAME SAYS NOTHING (`F3`, `CIDFont+F1`, a nameless Type 3) is named by its face where the reader
+    # knows it: `font_face` is the embedded name table's "Arial-Bold" or the Computer Modern font whose widths it
+    # follows ("cmbx10"). Absent, the record's own name stands. The glyph name's reliability is still the font's own.
+    c.fontname = r.get("font_face") or r["font"]
     c.cid = r["cid"]
     c.glyphname = r["glyphname"]
-    c.glyphname_reliable = glyphname_reliable(c.glyphname, c.fontname)
+    # ...and dvips names a bitmap Type 3 font's glyphs by their CODE (`a78` is code 78), which no table of the named
+    # face knows: there the code decides (msbm10's 78 is `\mathbb{N}`; lib:f5aefb01ab08 p2's N, Q, R)
+    if r.get("font_face") and c.glyphname and _DVIPS_NAME.fullmatch(c.glyphname) and int(c.glyphname[1:]) == c.cid:
+        c.glyphname = None
+    c.glyphname_reliable = glyphname_reliable(c.glyphname, r["font"])
     # the build's interpreter carries Tr into forms (b9596a58): its
     # LTChar.render_mode is the standard's, which pdfread names _pdf
     c.render_mode = r["render_mode_pdf"]

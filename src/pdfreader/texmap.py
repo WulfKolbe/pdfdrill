@@ -481,7 +481,7 @@ _CM_SANS_BOLD = re.compile(r"sf(bx|b|b[io]|bbx|sx|rb)(?=\d|\b)", re.I)
 #: was set in the body's serif and every glyph of it was flagged on ink.
 _SANS_NAME = re.compile(
     r"sfs[sxio]\d|\bcmss|lmsans|helvetica|nimbussan|arial|heros|"
-    r"dejavusans(?!mono)|sourcesans|opensans|firasans|verdana", re.I)
+    r"dejavusans(?!mono)|sourcesans|opensans|firasans|verdana|biolinum", re.I)
 
 #: A SUBSET TAG WITH NO `+`. Producers are supposed to write `ABCDEF+Name`,
 #: and `split("+")[-1]` handles that. Some write the six letters with no
@@ -650,9 +650,17 @@ def _braces_balance(text: str) -> bool:
     brace and a stray `}` is left at the end, which is malformed LaTeX and
     does not survive a round trip either.
     """
+    # ...and an ESCAPED brace is the page's character, no group: lib:768c5289d419 p8's `titelbildcaption=\{` in
+    # LMMono12 counted one open group and lost its `\texttt`
     depth = 0
+    esc = False
     for ch in text:
-        if ch == "{":
+        if esc:
+            esc = False
+            continue
+        if ch == "\\":
+            esc = True
+        elif ch == "{":
             depth += 1
         elif ch == "}":
             depth -= 1
@@ -1124,6 +1132,11 @@ _WIDE_ACCENT = {
 }
 
 
+#: the capital Greek letters set as the Latin letter of the same shape: LaTeX has no `\Alpha` .. `\Zeta`
+GREEK_CAPITAL_LATIN = {"Alpha": "A", "Beta": "B", "Epsilon": "E", "Zeta": "Z", "Eta": "H", "Iota": "I", "Kappa": "K",
+                       "Mu": "M", "Nu": "N", "Omicron": "O", "Rho": "P", "Tau": "T", "Chi": "X"}
+
+
 def _math_italic(name: str) -> TexToken:
     # The dotless letters live in the MATHS italic font, not the text one:
     # `\hat{\imath}` is a circumflex over CMMI's `dotlessi`. 85 failures on
@@ -1137,6 +1150,10 @@ def _math_italic(name: str) -> TexToken:
     if name in _GREEK:
         cmd = "\\" + name
         return TexToken(cmd, "atom", None, "corpus")
+    # A CAPITAL THAT LOOKS LATIN HAS NO COMMAND: `\Tau`, `\Alpha` .. are undefined in LaTeX (glyphdrill4-49's
+    # pdflatex check of the table's control words), and a page reading one does not compile. TeX sets the Latin letter.
+    if name in GREEK_CAPITAL_LATIN:
+        return TexToken(GREEK_CAPITAL_LATIN[name], "atom", None, "corpus")
     if name.lower() in _GREEK and name[0].isupper():
         return TexToken("\\" + name, "atom", None, "corpus")
     if name in _MATH_ITALIC:
@@ -1963,6 +1980,26 @@ def _declared_sign(glyphname: str | None, fontname: str | None) -> TexToken | No
 _CM_BOLD_SYMBOLS = re.compile(r"(?:^|\+)(?:CMBSY\d*|LMMathSymbols\d*-Bold)")
 
 
+#: upgreek's upright lowercase Greek (owner's ruling through the coordinator, 323dfc80: upright Greek is read as it is set)
+_UPGREEK = frozenset({"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda",
+                      "mu", "nu", "xi", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega",
+                      "varepsilon", "vartheta", "varpi", "varrho", "varsigma", "varphi"})
+
+
+def upright_greek(latex: str | None, family: str, fontname: str | None, cp: int | None) -> str | None:
+    r"""`\upeta` for a lowercase Greek letter the page sets UPRIGHT, else None.
+
+    The page says upright two ways. A text face that is neither italic nor oblique: lib:a5bfafbb1e44 p9 sets its
+    upright Greek in STIX-Regular beside STIX-Italic for its italic Greek, and both read `\eta`. Or, in a Unicode
+    maths font, the plain Greek block (U+03B1 ..), whose italic letters sit at U+1D6FC .. -- as `\symup` Latin
+    letters (the `\mathrm` rule in docmodel_six)."""
+    if not latex or not latex.startswith("\\") or latex[1:] not in _UPGREEK or cp is None or not 0x3B1 <= cp <= 0x3F6:
+        return None
+    if family == "unicode-math" or (family in ("text", "text-cm") and not is_italic(fontname or "")):
+        return "\\up" + latex[1:]
+    return None
+
+
 def _project_name(family: str, glyphname: str | None,
                   cid: int = -1, fontname: str | None = None) -> TexToken:
     """`project` for one spelling of the glyph's name."""
@@ -1983,6 +2020,9 @@ def _project_name(family: str, glyphname: str | None,
             # ...and newtx' integral, `uni222B.dsp` of txexs: an atom, it was a line of its own over 1901.06950's displays
             if family in ("unicode-math", "math-extension") and _u in _UNICODE_BIGOPS:
                 return TexToken(_u, "bigop", None, "unicode")
+            _up = upright_greek(_u, family, fontname, codepoint_of(glyphname))
+            if _up is not None:
+                return TexToken(_up, "atom", "upgreek", "unicode")
             return TexToken(_u, "atom", None, "unicode")
     if not glyphname:
         # One identity survives a missing glyph name: MSBM10's blackboard
