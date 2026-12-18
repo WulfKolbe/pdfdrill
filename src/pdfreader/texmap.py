@@ -1772,11 +1772,20 @@ _VAR_UPPER = frozenset(r"\%s" % n for n in ("Gamma", "Delta", "Theta", "Lambda",
                                                "Sigma", "Upsilon", "Phi", "Psi", "Omega"))
 
 
+def oml_loopy_phi(glyphname: str | None, cid: int) -> bool:
+    r"""OML'S CODE 39 IS THE LOOPY PHI, whatever the font calls it: cmmi names it `phi1`, newtxmath's LinLibertineI
+    `phi` in Unicode's sense (U+03C6). Read by its name it was \phi, the stroked form (lib:422cdaad4c14 p8, 34
+    glyphs; glyphdrill4-49's trace). Code 30, OML's \phi, keeps its name; in T1/OT1 code 39 is the quote, no phi."""
+    return glyphname == "phi" and cid == 39
+
+
 def project(family: str, glyphname: str | None,
             cid: int = -1, fontname: str | None = None) -> TexToken:
     r"""`_project`, with a CM maths italic's capital Greek as `\varGamma`:
     board lib:1a36bfe66b9c p154 sets an italic `Γ` from CMMI10 and our
     `\Gamma` set it upright, its page's last two glyph findings."""
+    if family == "math-italic" and oml_loopy_phi(glyphname, cid):
+        return TexToken(r"\varphi", "atom", None, "corpus")
     if family == "math-italic" and glyphname and glyphname[-1] == "1" and "\\" + glyphname[:-1] in _VAR_UPPER:
         # MathTime's upright capitals: lib:d01eda628d3e p110's `Gamma1` is printed `\Gamma_{ij}`, not slanted
         return _project(family, glyphname[:-1], cid, fontname)

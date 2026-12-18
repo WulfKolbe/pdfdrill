@@ -583,6 +583,15 @@ def _named_symbol(g: "GlyphNode") -> str | None:
     return tex
 
 
+def _inline_frac(text: str) -> str:
+    r"""`\tfrac` is `\frac` inside `$..$`: inline maths is text style already, so the two set the same, and
+    inside a script `\tfrac` forces text style where the page's script fraction is smaller. lib:b5bb54d3f554 p162's
+    `$p = \tfrac{1}{3}$` (MathPix and the source: `\frac`). A display keeps the measured `\tfrac`."""
+    if "\\tfrac" not in text or "$" not in text:
+        return text
+    return re.sub(r"(?<!\\)\$(?:[^$]|\\\$)*?(?<!\\)\$", lambda m: m[0].replace("\\tfrac", "\\frac"), text)
+
+
 def glyph_latex(g: "GlyphNode") -> str | None:
     """LaTeX for one glyph inside a maths span, or None to defer."""
     if g.tex.kind in ("fragment", "overlay", "accent", "rule"):
@@ -601,6 +610,8 @@ def glyph_latex(g: "GlyphNode") -> str | None:
                 and g.tex.kind == "atom"):
             return rf"\mathbf{{{_t}}}" if texmap.is_bold(g.fontname) else rf"\mathrm{{{_t}}}"
         return g.tex.latex
+    if texmap.oml_loopy_phi(g.glyphname, g.cid):
+        return r"\varphi"
     greek = greek_latex(g.glyphname)
     if greek:
         return greek
@@ -1666,7 +1677,15 @@ def _spans_of(line: "LineNode") -> list[Span]:
         # a limit is mathematics in whatever font: 0711.0273 p6 has
         # `\sum_{\text{causal, triangulated} \atop \text{spacetimes }g\in G}`
         own = [g for g in line.glyphs if not getattr(g, "limit", False)]
-        mathy = sum(1 for g in own if g.is_math)
+        # ...AND A SCRIPT IS MATHEMATICS in whatever font: lib:5ff8fa17ee85 p7's (3.2) sets `x_{1}^{2}` and `e_{\infty 1}`
+        # in the text italic, its scripts in text digits, and with only its `+` counted (0.15) the row fell apart into
+        # `\textit{x}\textsuperscript{2}1` pieces
+        # the row's size is its BASES' (letters and signs): (3.2)'s script digits outnumber them
+        _dom = _dominant_size([g for g in own if not (g.text or "").strip().isdigit()] or own) or 0.0
+        _bl = _dominant_baseline([g for g in own if g.size >= 0.95 * _dom] or own) if _dom else 0.0
+        mathy = sum(1 for g in own if g.is_math
+                    or (_dom and g.size < 0.85 * _dom and (g.text or "").strip()
+                        and abs(g.baseline - _bl) > 0.12 * _dom))
         # the letters of an operator name are no prose: lib:2ffb2566c9f4 p78's rotation matrices hold six `cos`/`sin`
         named = _operator_name_letters(own) if _holds_a_matrix(line.glyphs) else set()
         letters = sum(1 for g in own
@@ -11587,7 +11606,7 @@ def to_lines_json(pages: list[PageNode],
                     # SPEED (EXACT): `ln.spans` recomputes `_spans` on every
                     # read, and this record read it five times; once is enough.
                     for sps in (ln.spans,)
-                    for rtext in (_join_faces(_join_span_texts(sps)),)
+                    for rtext in (_inline_frac(_join_faces(_join_span_texts(sps))),)
                     for rtext in (_worded_maths(ln, rtext) if _line_type(p, i, ln)[1].get("worded") else rtext,)
                 ],
             }
@@ -12314,7 +12333,10 @@ def join_aligned_rows(data: dict) -> dict:
                 bx0, by0, bx1, by1 = box(recs[b])
                 lim = min(ay1 - ay0, by1 - by0)
                 gap = by0 - ay1
-                if gap > lim or gap < -0.3 * lim or bx0 >= ax1 or bx1 <= ax0:
+                # A ROW ENDING IN A RELATION CAN ONLY GO ON: lib:5ff8fa17ee85 p7 sets `x_1 \cdot x_2 =` over its two
+                # rows of fractions 22 px apart, against its own 21 px height, and it stood as a display of its own
+                _reach = 1.5 * lim if open_end.search(body_of(recs[group[-1]])) else lim
+                if gap > _reach or gap < -0.3 * lim or bx0 >= ax1 or bx1 <= ax0:
                     break
                 tol = 0.06 * lim
                 rb = relations(recs[b])
@@ -12530,6 +12552,32 @@ def _is_qed(g) -> bool:
     return nm in _QED_GLYPHS or (g.text or "") in _QED_CHARS
 
 
+def _hollow_box(g) -> bool:
+    """an end-of-proof box drawn open: AMS's `square`, U+25A1"""
+    return (g.glyphname or "").split(".")[0] in ("square", "uni25A1", "u25A1", "whitesquare") or (g.text or "").strip() == "\u25a1"
+
+
+_TRAILING_BOX = re.compile(r"(?:\s|\\hspace\{[^{}]*\}|\\q?quad|\\[,;:!]|~)*"
+                           r"(?:\\square|\\blacksquare|\\Box|\u25a1|\u25a0|\u220e)"
+                           r"(?:\s|\\hspace\{[^{}]*\}|\\q?quad|\\[,;:!])*(\$|\\\])?\s*$")
+
+
+def _without_trailing_box(text: str) -> str:
+    r"""A line's text without the end-of-proof box at its end: `.. done. $\square$` -> `.. done.`,
+    `$x = 1\hspace{2em}\square$` -> `$x = 1$`."""
+    m = _TRAILING_BOX.search(text)
+    if not m:
+        return text
+    head, close = text[:m.start()], m.group(1) or ""
+    if close == "$" and head.count("$") % 2 == 1:     # the `$` that opened the box's maths is in the head
+        if head.rstrip().endswith("$"):
+            return head.rstrip()[:-1].rstrip()        # the box was a `$..$` of its own
+        return head.rstrip() + "$"
+    if close == "\\]":
+        return head.rstrip() + " \\]"
+    return head.rstrip()
+
+
 def _split_qed_symbols(out: dict, pages: list["PageNode"], k: float) -> None:
     r"""Make the box that ends a proof its own line, as MathPix does.
 
@@ -12590,7 +12638,9 @@ def _split_qed_symbols(out: dict, pages: list["PageNode"], k: float) -> None:
                 continue
             box = [g for g in ink if _is_qed(g) and g.rect[0] >= ink[-1].rect[0]]
             body = [g for g in ink if id(g) not in {id(b) for b in box}]
-            text = "$\\blacksquare$"
+            # ...AND ITS FILL IS THE GLYPH'S: MSAM10's code 3 `square` is hollow, and written `\blacksquare` it was
+            # the wrong character (lib:26f20cb8f3e8 p44, glyphdrill4-49's trace; 7 of 9 such findings in MSAM10)
+            text = "$\\square$" if all(_hollow_box(g) for g in box) else "$\\blacksquare$"
             if not body:
                 # Already alone on its line: retype in place. There is nothing
                 # to split and an empty host would be worse than the type.
@@ -12616,6 +12666,10 @@ def _split_qed_symbols(out: dict, pages: list["PageNode"], k: float) -> None:
                 qed.pop(key, None)
             # The prose stops where its own ink stops, so a crop of either is
             # right — the same correction the equation-number split makes.
+            # THE BOX LEAVES ITS HOST: kept, the one glyph was read twice, `..\square$` and the box's own line
+            rec["text"] = _without_trailing_box(rec.get("text") or "")
+            if "text_display" in rec:
+                rec["text_display"] = _without_trailing_box(rec.get("text_display") or "")
             rec["region"]["width"] = max(1, round((hostx1 - ln.rect[0]) * k))
             rec["cnt"] = _contour((ln.rect[0], ln.rect[1], hostx1, ln.rect[3]),
                                   p, k)
@@ -14654,30 +14708,44 @@ def _small_caps_word(live: list) -> str | None:
                   and live[k + 1].size < 0.95 * live[k].size), None)
     if start is None:
         return None
+    head = live[start]
+    if not texmap.latin_capital(head.text):
+        return None
+    lo, hi = SMALL_CAPS_RATIO
+    face = (head.fontname or "").split("+")[-1]
+
+    def _full(g) -> bool:
+        return (texmap.latin_capital(g.text) and (g.fontname or "").split("+")[-1] == face
+                and abs(g.size - head.size) <= 0.05 * head.size and abs(g.baseline - head.baseline) <= 0.05 * head.size)
+
+    # FULL CAPITALS OF THE SAME FACE BEFORE IT are the word's: `ICL\textsc{Cite}` read `ICLCITE` (2311.09533)
+    while start > 0 and _full(live[start - 1]):
+        start -= 1
     prefix = "".join(g.text for g in live[:start])
     if any(g.text.isupper() for g in live[:start]):
         return None
     live = live[start:]
     if len(live) < 2:
         return None
-    head = live[0]
-    if not texmap.latin_capital(head.text):
-        return None
-    lo, hi = SMALL_CAPS_RATIO
-    face = (head.fontname or "").split("+")[-1]
-    caps = []
-    i = 1
+    # ...AND AFTER IT, more capitals each with or without its small capitals: `CausalCoT` (2024.emnlp-main.153
+    # p7) read `\textbf{CAUSALCOT}`. In `\textsc` the case carries the size: a capital sets full, a lower-case
+    # letter as a small capital, so the word is written as it is set.
+    word, caps, small = [], [], None
+    i = 0
     while i < len(live):
         g = live[i]
-        if (texmap.latin_capital(g.text)
-                and (g.fontname or "").split("+")[-1] == face
+        if _full(g):
+            word.append(g.text)
+        elif (texmap.latin_capital(g.text) and (g.fontname or "").split("+")[-1] == face
                 and lo * head.size <= g.size <= hi * head.size
                 and abs(g.baseline - head.baseline) <= 0.05 * head.size
-                and (not caps or abs(g.size - caps[0].size) <= 0.05 * caps[0].size)):
+                and (small is None or abs(g.size - small) <= 0.05 * small)):
+            small = g.size
+            word.append(g.text.lower())
             caps.append(g)
-            i += 1
-            continue
-        break
+        else:
+            break
+        i += 1
     if not caps:
         return None
     sub = []
@@ -14692,7 +14760,7 @@ def _small_caps_word(live: list) -> str | None:
     tail = live[i:]
     if any(g.text.isalnum() for g in tail):
         return None
-    word = head.text + "".join(g.text.lower() for g in caps)
+    word = "".join(word)
     body = texmap.wrap_emphasis(r"\textsc{%s}" % word, {head.fontname},
                                 [head.glyphname], True)
     if sub:
