@@ -3694,6 +3694,18 @@ def table_cells(page: PageNode, t: dict) -> list:
         th = t["rect"][3] - t["rect"][1]
         long_ = [c for c in chains if c[3] - c[1] >= 0.5 * th]
         if len(long_) >= 2:
+            # ...AS WELL AS ITS GUTTERS: rules may stand between column GROUPS only (2022.coling-1.279 p7, outside
+            # page: Type | Benchmark | three models | three models), and the white between the columns of a group
+            # still cuts. A gutter is white in every row, so no spanning cell crosses one.
+            # Only a WIDE gutter, ink no nearer than 0.45 em on either side: inside one ruled column the white between
+            # a number and its unit, aligned down the rows, is no column (eiii_2011 p6's grid: 0.16 and 0.31 em; 316
+            # cells, 92 with every white cut); coling's columns within a group stand 0.55 em from their head words.
+            _ink = [g for row in by_row for g in row if (g.text or "").strip()]
+            # ...and none that cuts the white a rule already cuts: no ink between it and the rule
+            _mids = [0.5 * (g.rect[0] + g.rect[2]) for g in _ink]
+            gutters = [x for x in cuts
+                       if all(any(min(x, r) < m < max(x, r) for m in _mids) for r in (0.5 * (c[0] + c[2]) for c in long_))
+                       and not any(g.rect[0] - 0.45 * em < x < g.rect[2] + 0.45 * em for g in _ink)]
             cuts = []
             for c in sorted(long_, key=lambda c: c[0]):
                 x = 0.5 * (c[0] + c[2])
@@ -3703,6 +3715,7 @@ def table_cells(page: PageNode, t: dict) -> list:
                 else:
                     y0, y1 = span_of[cuts[-1]]
                     span_of[cuts[-1]] = (min(y0, c[1]), max(y1, c[3]))
+            cuts = sorted(cuts + gutters)
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):

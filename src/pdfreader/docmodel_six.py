@@ -583,6 +583,21 @@ def _named_symbol(g: "GlyphNode") -> str | None:
     return tex
 
 
+_DOUBLE_SCRIPT = re.compile(r"([\^_])\{((?:[^{}]|\{[^{}]*\})*)\}\1\{((?:[^{}]|\{[^{}]*\})*)\}")
+
+
+def _one_script_each(text: str) -> str:
+    r"""`D^{\prime}^{\prime}` -> `D^{\prime\prime}`: two superscripts (or subscripts) in a row on one base are one,
+    and LaTeX refuses the pair ("Double superscript"). lib:26f20cb8f3e8 p44's diagram row read the pair from its
+    two primes."""
+    if "}^{" not in text and "}_{" not in text:
+        return text
+    prev = None
+    while prev != text:
+        prev, text = text, _DOUBLE_SCRIPT.sub(lambda m: "%s{%s%s}" % (m[1], m[2], m[3]), text)
+    return text
+
+
 def _inline_frac(text: str) -> str:
     r"""`\tfrac` is `\frac` inside `$..$`: inline maths is text style already, so the two set the same, and
     inside a script `\tfrac` forces text style where the page's script fraction is smaller. lib:b5bb54d3f554 p162's
@@ -590,6 +605,15 @@ def _inline_frac(text: str) -> str:
     if "\\tfrac" not in text or "$" not in text:
         return text
     return re.sub(r"(?<!\\)\$(?:[^$]|\\\$)*?(?<!\\)\$", lambda m: m[0].replace("\\tfrac", "\\frac"), text)
+
+
+def _a_stroke(g) -> bool:
+    r"""A DRAWING FONT'S GLYPH WITHOUT A CHARACTER IS A STROKE: Xy-pic's arrow tips and tails (`xyatip10`,
+    `xybtip10`, glyphs `d15` `d47` ..) carry no Unicode, and lib:26f20cb8f3e8 p44's diagrams wrote ten U+FFFD into
+    its lines (pdfdrill drill: DEGRADED, "10 unread characters"). The diagram is cut from their boxes
+    (`texmap.is_drawing`); its text has nothing of them."""
+    t = (g.text or "").strip()
+    return (not t or t == "\ufffd" or t.startswith("(cid:")) and texmap.is_drawing(getattr(g, "fontname", None) or "")
 
 
 def glyph_latex(g: "GlyphNode") -> str | None:
@@ -5210,6 +5234,25 @@ def _fold_tall_fence_rows(groups: list, span_pt: float) -> dict[int, int]:
             if best is None or d < best:
                 host, best = j, d
         if host is None:
+            continue
+        # ONLY WHERE THE ROWS ARE A MATRIX: folded rows that no matrix pass builds read in x order, every row's
+        # glyphs interleaved (`xx1211\boldsymbol{Y}\boldsymbol{Y}` from a block matrix of 1503.00301 p2, whose
+        # entries carry scripts): worse than the rows apart. The glyphs between the fences must build one.
+        inside = sorted((g for j in set(members) | {host} for g in groups[j]
+                         if x0 - 0.5 <= g.rect[0] and g.rect[2] <= x1 + 0.5), key=lambda g: g.rect[0])
+        # ...with the host's nearest glyph on each side, full size: they vote the row's baseline, which the
+        # fences alone (drawn from their bottom piece) put on the matrix's last row
+        _full = [g for g in groups[host] if g.size >= 0.95 * span_pt and (g.text or "").strip()
+                 and g.tex.kind != "delimiter"]
+        _left = max((g for g in _full if g.rect[2] <= x0 + 0.5), key=lambda g: g.rect[2], default=None)
+        _right = min((g for g in _full if g.rect[0] >= x1 - 0.5), key=lambda g: g.rect[0], default=None)
+        inside = sorted(inside + [g for g in (_left, _right) if g is not None], key=lambda g: g.rect[0])
+        try:
+            from pdfreader.structure import to_tex
+            built = to_tex(inside, [])
+        except Exception:
+            built = None
+        if not built or "matrix}" not in built:
             continue
         for j in members:
             if j != host:
@@ -11606,7 +11649,7 @@ def to_lines_json(pages: list[PageNode],
                     # SPEED (EXACT): `ln.spans` recomputes `_spans` on every
                     # read, and this record read it five times; once is enough.
                     for sps in (ln.spans,)
-                    for rtext in (_inline_frac(_join_faces(_join_span_texts(sps))),)
+                    for rtext in (_one_script_each(_join_faces(_join_span_texts(sps))),)
                     for rtext in (_worded_maths(ln, rtext) if _line_type(p, i, ln)[1].get("worded") else rtext,)
                 ],
             }
@@ -11639,9 +11682,10 @@ def _inline_nolimits_out(out: dict) -> None:
     for p in out["pages"]:
         for ln in p["lines"]:
             t = ln.get("text") or ""
-            if "\\nolimits" not in t:
+            if "\\nolimits" not in t and "\\tfrac" not in t:
                 continue
-            u = _INLINE.sub(lambda m: "$" + _NOLIMITS.sub("", m.group(1)) + "$", t)
+            # ...and `\tfrac` is `\frac` there (`_inline_frac`): run here, where a display already reads `\[..\]`
+            u = _inline_frac(_INLINE.sub(lambda m: "$" + _NOLIMITS.sub("", m.group(1)) + "$", t))
             if u != t:
                 ln["text"] = u
                 if "text_display" in ln:
@@ -13499,6 +13543,8 @@ def _glyph_text(g: GlyphNode) -> str:
     which the line's `deferred_glyphs` already names glyph by glyph.
     """
     t = g.text or ""
+    if _a_stroke(g):
+        return ""
     #: A MATHS GLYPH IS WHAT THE FONT DRAWS, NOT WHAT ITS ENCODING CALLS IT.
     #:
     #: TeX-matha12 hands pdfminer StandardEncoding names -- `p` `q` `r` `s`

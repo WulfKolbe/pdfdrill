@@ -21,3 +21,14 @@ def test_a_display_keeps_it():
 
 def test_an_escaped_dollar_is_no_maths():
     assert dm._inline_frac(r"costs \$5 and $\tfrac{a}{b}$") == r"costs \$5 and $\frac{a}{b}$"
+
+
+def test_the_pass_runs_on_finished_lines():
+    # the rewrite runs on the lines as written out, where a display reads `\[..\]`; run on the joined spans it saw
+    # `$..$` in a display too (0210081 p11's `\[ \overline{-1 + \tfrac{m}{x}} \]` became `\frac`)
+    out = {"pages": [{"lines": [{"text": r"\[ \overline{-1 + \tfrac{m}{x}} \]"},
+                                {"text": r"and $\tfrac{1}{x} m$ is defined", "text_display": "x"}]}]}
+    dm._inline_nolimits_out(out)
+    assert out["pages"][0]["lines"][0]["text"] == r"\[ \overline{-1 + \tfrac{m}{x}} \]"
+    assert out["pages"][0]["lines"][1]["text"] == r"and $\frac{1}{x} m$ is defined"
+    assert out["pages"][0]["lines"][1]["text_display"] == r"and $\frac{1}{x} m$ is defined"
