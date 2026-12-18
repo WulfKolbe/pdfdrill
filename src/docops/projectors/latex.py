@@ -284,6 +284,12 @@ _BODY_PACKAGES: "tuple" = (
      "\\usepackage[table]{xcolor}", "xcolor"),
     ((r"\unitfrac", r"\unitone", r"\unit"),
      "\\usepackage{units}", None),
+    # upright Greek as the page sets it (`\upeta`, texmap.upright_greek; the coordinator's ruling 323dfc80)
+    (tuple("\\up" + n for n in ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota",
+                                 "kappa", "lambda", "mu", "nu", "xi", "pi", "rho", "sigma", "tau", "upsilon", "phi",
+                                 "chi", "psi", "omega", "varepsilon", "vartheta", "varpi", "varrho", "varsigma",
+                                 "varphi")),
+     "\\usepackage{upgreek}", None),
 )
 
 

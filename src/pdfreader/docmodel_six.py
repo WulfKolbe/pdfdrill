@@ -592,6 +592,14 @@ def glyph_latex(g: "GlyphNode") -> str | None:
         # crop, because it breaks the renderer rather than the reader.
         return None
     if g.tex.latex is not None:
+        # A UNICODE MATHS FONT'S ASCII LETTER IS UPRIGHT: its italic letters sit at U+1D44E .., and unicode-math
+        # sets `\symup{r}` / `\mathrm{r}` from the plain code point (glyphdrill4-49's xelatex page, Latin Modern
+        # Math: `B_{\symup{rechts}}` read `B_{rechts}`, italic). A run of them becomes one `\mathrm{..}` downstream.
+        # The CHARACTER decides, not the token: the italic `𝐴` projects `A` as well.
+        _t = g.tex.latex
+        if (g.family == "unicode-math" and g.text == _t and len(_t) == 1 and _t.isascii() and _t.isalpha()
+                and g.tex.kind == "atom"):
+            return rf"\mathbf{{{_t}}}" if texmap.is_bold(g.fontname) else rf"\mathrm{{{_t}}}"
         return g.tex.latex
     greek = greek_latex(g.glyphname)
     if greek:
@@ -824,6 +832,15 @@ def _cm_maths_marks(glyphs) -> set:
     return marks
 
 
+def _a_prose_line(row, op) -> bool:
+    r"""Is this row a line of prose rather than a limit of the big operator `op`: it opens with a word, and its
+    letters are set at 0.8 of the operator's size or more? A limit that opens with a word is in script size
+    (`\sum_{\text{causal, ..}}`, 0711.0273 p6, 0.7 of its operator); lib:4db1227ba276 p7's next line of prose is
+    10.9 pt under a 13.1 pt `\sum`."""
+    letters = [g.size for g in row if (g.text or "").strip().isalpha()]
+    return bool(letters) and _has_prose_word(row) and min(letters) >= 0.8 * op.size
+
+
 def _has_prose_word(glyphs) -> bool:
     r"""Does this line OPEN with a word: two or more non-maths letters set
     close together, which is not an operator name (`sin`, `log`, `det`)?
@@ -1032,10 +1049,49 @@ def _spans(line: "LineNode") -> list[Span]:
     line = _with_pmod(line)
     out = _drawn_spaces_out_of_maths(_whole_fractions(_text_punct_out_of_cm_maths(_spans_of(line), line), line.rules))
     out = _drawn_underscores_into_text(out, line.rules)
+    out = _left_operand_into_maths(out)
     if getattr(line, "ocr", False):
         for sp in out:
             sp.ocr = True
     return out
+
+
+_HEAD_OPERATORS = frozenset("+=\u2212<>\u00d7\u00b7\u2264\u2265")
+
+
+def _left_operand_into_maths(spans: list[Span]) -> list[Span]:
+    r"""A maths span that opens with a binary or a relation takes the number before it as its left operand.
+
+    lib:f5aefb01ab08 p2 writes `(3+3+4+4=14 Punkte)` in the text face; the `+` and `=` are maths and the figures
+    are not, so the maths began at the first `+` and its operand stayed in the text: `(3 $+ 3 + 4 + 4 = 14$`. The
+    figures that end the text span before it, set as close to the operator as the operator stands to what follows
+    it, move into the maths."""
+    out = list(spans)
+    for i in range(1, len(out)):
+        sp, prev = out[i], out[i - 1]
+        if sp.kind != "math" or prev.kind != "text" or not sp.glyphs or not prev.glyphs:
+            continue
+        mg = sorted(sp.glyphs, key=lambda g: g.rect[0])
+        if (mg[0].text or "").strip() not in _HEAD_OPERATORS or len(mg) < 2:
+            continue
+        pg = sorted(prev.glyphs, key=lambda g: g.rect[0])
+        k = len(pg)
+        while k and (pg[k - 1].text or "").strip().isdigit() and (
+                k == len(pg) or pg[k].rect[0] - pg[k - 1].rect[2] < 0.1 * max(pg[k - 1].size, 1.0)):
+            k -= 1
+        if k == len(pg):
+            continue
+        left = mg[0].rect[0] - pg[-1].rect[2]
+        right = mg[1].rect[0] - mg[0].rect[2]
+        if not 0.0 <= left <= right + 0.1 * max(mg[0].size, 1.0):
+            continue
+        # ...and the figures are a word of their own or follow an opening bracket: `x3` is no operand of its own
+        if k and (pg[k - 1].text or "").strip() not in ("(", "[", "") and pg[k].rect[0] - pg[k - 1].rect[2] < 0.1 * max(pg[k].size, 1.0):
+            continue
+        moved, kept = pg[k:], pg[:k]
+        out[i] = replace(sp, glyphs=moved + mg, rect=_rect_of(moved + mg))
+        out[i - 1] = replace(prev, glyphs=kept, rect=_rect_of(kept)) if kept else None
+    return [sp for sp in out if sp is not None]
 
 
 def _drawn_underscores_into_text(spans: list[Span], rules) -> list[Span]:
@@ -1183,6 +1239,15 @@ def _join_span_texts(sps) -> str:
                 size = max(max(g.size for g in sp.glyphs), 1.0)
                 glued = gap < 0.25 * size and (
                     t.lstrip()[:1] in ",.;:)]" or out.rstrip()[-1:] in "([")
+                # ...and a hyphen that touches the maths before it: `$\lambda$-fast` (lib:4db1227ba276 p4)
+                glued = glued or (gap < 0.05 * size and prev.kind == "math" and sp.kind == "text"
+                                  and t.lstrip()[:1] in ("-", "\u2010"))
+                # ...and two spans of one monospace face closer than its space: `aspectratio`, `=`, `{169}`
+                # (lib:768c5289d419 p6) are one key=value, cut at gaps under a cell
+                _a = max(prev.glyphs, key=lambda g: g.rect[2])
+                _b = min(sp.glyphs, key=lambda g: g.rect[0])
+                glued = glued or (prev.kind == sp.kind == "text" and gap <= _pair_threshold(_a, _b, 0.0)
+                                  and _pair_threshold(_a, _b, 0.0) > 0.0)
             # A WIDE GAP BETWEEN A CONNECTIVE AND MATHS is the page's: held-out lib:9b9d0d0e9249 p22 sets
             # `or \quad $C = 3R$` under `$C = 3k_B$ per atom`, and with one space the judge put the C 1.66 em to
             # the left. Past an em, what the word space does not cover is written out. Only beside one short
@@ -1898,11 +1963,16 @@ def _spans_of(line: "LineNode") -> list[Span]:
     small_run: dict[int, int] = {}
     run_start = 0
     for idx in range(len(ordered) + 1):
+        # ...and a BLOCK shares a baseline: lib:a5bfafbb1e44 p9 sets `\int_{s=0}^{1}` with its limits beside the
+        # sign, the upper `1` between the lower `=` and `0` in x; counted as one run of four small glyphs it was a
+        # block, the limits stayed prose, and the display came out in pieces (`\int$ \textit{s}=10 $\frac..`)
         same = (idx < len(ordered)
                 and ordered[idx].size < 0.92 * sdom
                 and (idx == run_start
-                     or abs(ordered[idx].size - ordered[run_start].size)
-                     <= 0.05 * sdom))
+                     or (abs(ordered[idx].size - ordered[run_start].size)
+                         <= 0.05 * sdom
+                         and abs(ordered[idx].baseline - ordered[run_start].baseline)
+                         <= 0.3 * max(ordered[run_start].size, 1.0))))
         if not same:
             for k in range(run_start, idx):
                 small_run[id(ordered[k])] = idx - run_start
@@ -1921,6 +1991,14 @@ def _spans_of(line: "LineNode") -> list[Span]:
             if not 0 <= j < len(ordered):
                 continue
             a, b = (ordered[j], g) if j < i else (g, ordered[j])
+            # A SMALL CAPITAL IS NO SCRIPT: it sits on its capital's baseline, in its face, where a script is raised
+            # or lowered. lib:8dc6142e3c71 p9's bibliography sets `De Goes`, `Tong` as faked small capitals, and
+            # each run of three or fewer became maths, `D $E GOES$`, `$\text{\textsc{Tong}}$`.
+            if (texmap.latin_capital((g.text or "").strip()) and not g.is_math and not ordered[j].is_math
+                    and texmap.latin_capital((ordered[j].text or "").strip())
+                    and (g.fontname or "").split("+")[-1] == (ordered[j].fontname or "").split("+")[-1]
+                    and abs(g.baseline - ordered[j].baseline) <= 0.05 * max(ordered[j].size, 1.0)):
+                continue
             if b.rect[0] - a.rect[2] < 0.2 * max(a.size, b.size):
                 mathish.add(id(g))
                 # A marker after a WORD attaches to the word, not to its last
@@ -2471,7 +2549,12 @@ def _spans_of(line: "LineNode") -> list[Span]:
                           and all(g.text.strip().isalpha()
                                   and g.text.isascii() for g in run))
                 # (a run of scripted letters is no prose however long its indices: `x_{123}e_{123}` is 8 glyphs)
-                absorb = (not forced and (_l_ok or _r_ok or _fname)
+                # A HYPHENATED WORD AFTER MATHS IS A COMPOUND: lib:4db1227ba276 p4's `$\lambda$-fast überall` (a text
+                # hyphen, then the word) touched the `\lambda`, passed as a short variable run, and read `$\lambda-fast$`
+                _w = [g.text.strip() for g in run]
+                _compound = (len(_w) >= 3 and _w[0] in ("-", "\u2010") and not run[0].is_math
+                             and all(t.isalpha() for t in _w[1:]))
+                absorb = (not forced and not _compound and (_l_ok or _r_ok or _fname)
                           and (_is_variable_run(run) or _fname or (_scripted and len(run) > 6)))
                 # closers with nothing open to their left are the prose's
                 # own (0864 p4: `(i.e., ... ; Y))`, see the first pass)
@@ -4668,7 +4751,13 @@ def _label_latex(glyphs: list[GlyphNode]) -> str | None:
             words.append(g.text or "")
             prev = g
         t = "".join(words).strip()
-        return (r"\text{%s}" % _TEXT_ESCAPE_RE.sub(lambda m: "\\" + m.group(0), t)) if t else None
+        if not t:
+            return None
+        # ...IN ITS OWN FACE: lib:a9db7ec66ffd p3/p4 set the labels in TimesLTStd-Italic, and `\text{scalar}` was
+        # upright (29 of the row's 30 findings)
+        # (one wrapper per run of one face, so `6 \textit{bivectors}` keeps its upright figure)
+        body = _faced_text(gl, 0.25 * max(gl[0].size, 1.0)).strip()
+        return r"\text{%s}" % body if body else None
     return _group_latex(gl)
 
 
@@ -4789,6 +4878,49 @@ def _join_horizontal_braces(groups: list[list[GlyphNode]]) -> int:
     return joined
 
 
+#: cmex's pieces of a radical built up past `\Bigg`: the top (where the vinculum starts), the extension, the bottom
+_RADICAL_PIECES = frozenset({"radicaltp", "radicalvertex", "radicalbt"})
+
+
+def _built_radicals(glyphs: list[GlyphNode]) -> list[GlyphNode]:
+    r"""A radical TeX builds from pieces is one sign: the top piece, over the stack's height.
+
+    Each piece projects `\sqrt` (texmap), so lib:2d611ad54ec4 p7's tall radical -- `radicaltp`, four
+    `radicalvertex`, `radicalbt` in CMEX7, one column -- read `\sqrt{}\sqrt{}\sqrt{}\sqrt{}\sqrt{}\sqrt..`.
+    The top piece keeps its identity (the vinculum starts at its right edge, `_rule_role`) and takes the union of
+    the column's boxes; the pieces under it go."""
+    pieces = [g for g in glyphs if (g.glyphname or "") in _RADICAL_PIECES]
+    if len(pieces) < 2:
+        return glyphs
+    gone: set = set()
+    out_top: dict = {}
+    for top in sorted((g for g in pieces if g.glyphname == "radicaltp"), key=lambda g: -g.rect[3]):
+        if id(top) in gone:
+            continue
+        col = [g for g in pieces if id(g) not in gone and g is not top
+               and min(g.rect[2], top.rect[2]) - max(g.rect[0], top.rect[0]) > 0.5 * (top.rect[2] - top.rect[0])
+               and g.rect[3] <= top.rect[3] + 0.5]
+        # the column runs down from the top piece while each next piece touches the one above it
+        col.sort(key=lambda g: -g.rect[3])
+        stack, low = [], top.rect[1]
+        for g in col:
+            if g.rect[3] < low - 1.0:
+                break
+            stack.append(g)
+            low = min(low, g.rect[1])
+            if g.glyphname == "radicalbt":
+                break
+        if not stack:
+            continue
+        rects = [top.rect] + [g.rect for g in stack]
+        out_top[id(top)] = replace(top, rect=(min(r[0] for r in rects), min(r[1] for r in rects),
+                                              max(r[2] for r in rects), max(r[3] for r in rects)))
+        gone.update(id(g) for g in stack)
+    if not out_top:
+        return glyphs
+    return [out_top.get(id(g), g) for g in glyphs if id(g) not in gone]
+
+
 def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
     """Collapse extensible-delimiter pieces into one delimiter glyph.
 
@@ -4797,6 +4929,7 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
     is set by the content rather than by a size command.
     """
     glyphs, n_braces = _horizontal_braces(glyphs)
+    glyphs = _built_radicals(glyphs)
     frags = [g for g in glyphs if g.tex.kind == "fragment"]
     if not frags:
         return glyphs, n_braces
@@ -7143,11 +7276,13 @@ def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
     """
     size, base = run[0].size, run[0].baseline
     x0, x1 = run[0].rect[0], run[-1].rect[2]
+    band = _baseline_band(glyphs)
     # The whole row, however far it runs: cut off at some distance from the name, a piece of a text line is centred by
     # chance (lib:a9db7ec66ffd p2's author line over the affiliations, 2310.08579 p4's `Preprint, Under Review`).
-    row = sorted((g for g in glyphs if g.text.strip()
-                  and 0.25 * size <= base - g.baseline <= 1.1 * size),
-                 key=lambda g: g.rect[0])
+    # Taken from the page's glyphs in baseline order (`_baseline_band`), in the page's order within a column of x.
+    row = [g for _, g in sorted(((k, g) for k, g in band(base - 1.1 * size, base - 0.25 * size)
+                                 if g.text.strip() and 0.25 * size <= base - g.baseline <= 1.1 * size),
+                                key=lambda q: (q[1].rect[0], q[0]))]
     groups: list[list] = []
     end = None
     for g in row:
@@ -7175,7 +7310,29 @@ def _limit_under(run: list["GlyphNode"], glyphs: list["GlyphNode"]) -> bool:
         return False
     return not any(g.size > 0.8 * size and 0.1 * size <= low - g.baseline <= 0.9 * size
                    and g.rect[0] <= hi + 0.4 * size and g.rect[2] >= lo - 0.4 * size
-                   for g in glyphs if g.text.strip())
+                   for _, g in band(low - 0.9 * size, low - 0.1 * size) if g.text.strip())
+
+
+#: the last glyph list `_baseline_band` indexed, with its index
+_BAND_CACHE: list = [None, None, None, 0]
+
+
+def _baseline_band(glyphs: list["GlyphNode"]):
+    """A function (lo, hi) -> the (input index, glyph) pairs of `glyphs` whose baseline lies in [lo, hi], widened by a
+    hair so the caller's own test decides the edges.
+
+    `_limit_under` asked every glyph of the page for each run of letters it tried: 767 calls on three born pages,
+    0.40 s of 1.63 s (glyphdrill4-49's profile, T-0210). Sorted once per list by baseline, a band is two bisections.
+    A glyph's baseline is its matrix origin, which no pass here moves; the list is the page's (`_all`), indexed again
+    when another list or another length comes."""
+    if _BAND_CACHE[0] is not glyphs or _BAND_CACHE[3] != len(glyphs):
+        items = sorted(((g.baseline, k, g) for k, g in enumerate(glyphs)), key=lambda q: (q[0], q[1]))
+        _BAND_CACHE[:] = [glyphs, [q[0] for q in items], [(q[1], q[2]) for q in items], len(glyphs)]
+    _, keys, pairs, _ = _BAND_CACHE
+
+    def band(lo: float, hi: float):
+        return pairs[bisect.bisect_left(keys, lo - 1e-6):bisect.bisect_right(keys, hi + 1e-6)]
+    return band
 
 
 def _merge_enclosures(glyphs: list["GlyphNode"]) -> list["GlyphNode"]:
@@ -9247,6 +9404,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
         # side must not have their labels read across (T-0156).
         groups = _split_at_panel_gutters(groups, diagrams)
         groups = _split_figure_labels(groups, diagrams)
+        groups = _merge_latex_logo(groups)
         # THE GUTTER IS EVIDENCE, AND IT OUTRANKS EVERY MERGE BELOW.
         #
         # `_group_lines` separates the columns and hands back rows that each
@@ -9800,6 +9958,13 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # display line that happened to sit under a `\sum` -- a
                     # second equation of the same width -- would be swallowed.
                     if max(g.size for g in other) >= 0.95 * _b.size:
+                        continue
+                    # ...and a LINE OF PROSE is no limit: a word at the text's size. lib:4db1227ba276 p7 sets its
+                    # inline sums in Latin Modern Math at 13.1 pt in 10.9 pt prose; the next line, 29.9 pt down
+                    # (window 32.8) and centred within 7 pt of the first `\sum` by chance, was taken as its lower
+                    # limit, and the two lines became one maths span. A limit that opens with a word is set in
+                    # script size (`\sum_{\text{causal, ..}}`, 0711.0273 p6: 0.7 of its operator).
+                    if _a_prose_line(other, _b):
                         continue
                     groups[_gi] = groups[_gi] + other
                     groups[_j] = []
@@ -10967,7 +11132,7 @@ def attach_ink(path: str, page: "PageNode", recs: "list | None" = None) -> dict:
     for r in recs:
         if r.get("ink"):
             cand.setdefault(
-                _key(r["pdfminer"], r.get("font"), r.get("size") or 0.0),
+                _key(r["pdfminer"], r.get("font_face") or r.get("font"), r.get("size") or 0.0),
                 []).append(tuple(r["ink"]))
     n = hit = ambiguous = nokey = 0
     for ln in page.lines:
@@ -13246,7 +13411,9 @@ def _glyph_text(g: GlyphNode) -> str:
 #: `_` too: bare, it is a subscript outside maths and pdflatex stops
 #: ("Missing $ inserted"): lib:53c1befd6df2 p231's code lines
 #: `proportional_axes=xy,` and `line_width=3,` were not compiled.
-_TEXT_ESCAPE = {"{": r"\{", "}": r"\}", "_": r"\_"}
+#: ...and the page's own BACKSLASH: lib:768c5289d419 p6 documents its macros in LMMono12, and `\footerLink` written
+#: bare was an undefined command
+_TEXT_ESCAPE = {"{": r"\{", "}": r"\}", "_": r"\_", "\\": r"\textbackslash{}"}
 
 
 def _maths_symbol(g: GlyphNode) -> bool:
@@ -13269,6 +13436,42 @@ _TEXT_UNSET_DELIMS = frozenset({r"\langle", r"\rangle", r"\lfloor",
                                 r"\rfloor", r"\lceil", r"\rceil"})
 
 
+def _merge_latex_logo(groups: list) -> list:
+    r"""The LaTeX logo is one word, `\LaTeX{}`: an L, a raised smaller A kerned under it, a T, an E lowered half an ex
+    and an X, all of one face. lib:768c5289d419 p3 sets it in LMSans12 (the A in LMSans8, 2.7 pt up; the E 2.65 pt
+    down); the raised A made a maths span, `$\mathsf{L}^{\mathsf{A}}\!\mathsf{T}$`, and the lowered E fell into a
+    line of its own. The five glyphs become one glyph whose text is the command."""
+    es = [g for grp in groups for g in grp if g.text == "E"]
+    gone: set = set()
+    out_g: dict = {}
+    for grp in groups:
+        row = sorted((g for g in grp if (g.text or "").strip()), key=lambda g: g.rect[0])
+        for i in range(len(row) - 3):
+            L, A, T, X = row[i:i + 4]
+            s = L.size
+            if (L.text, A.text, T.text, X.text) != ("L", "A", "T", "X") or s <= 0:
+                continue
+            if not (0.55 * s <= A.size <= 0.85 * s and 0.1 * s <= A.baseline - L.baseline <= 0.45 * s
+                    and A.rect[0] < L.rect[2] and T.rect[0] < A.rect[2] + 0.1 * s):
+                continue
+            if any(abs(g.size - s) > 0.05 * s or abs(g.baseline - L.baseline) > 0.05 * s for g in (T, X)):
+                continue
+            if not 0.0 <= X.rect[0] - T.rect[2] <= 0.6 * s:
+                continue
+            E = next((e for e in es if abs(e.size - s) <= 0.05 * s and 0.1 * s <= L.baseline - e.baseline <= 0.35 * s
+                      and T.rect[2] - 0.4 * s <= e.rect[0] <= X.rect[0]), None)
+            if E is None:
+                continue
+            parts = (L, A, T, E, X)
+            rect = (L.rect[0], min(g.rect[1] for g in parts), X.rect[2], max(g.rect[3] for g in parts))
+            out_g[id(L)] = replace(L, text="\\LaTeX{}", rect=rect, glyphname=None,
+                                   tex=L.tex._replace(latex="\\LaTeX{}", kind="atom"))
+            gone.update(id(g) for g in (A, T, E, X))
+    if not out_g:
+        return groups
+    return [[out_g.get(id(g), g) for g in grp if id(g) not in gone] for grp in groups if any(id(g) not in gone for g in grp)]
+
+
 def _needs_maths(t: str) -> bool:
     """Is this token LaTeX that only works inside maths mode?"""
     return t.startswith(chr(92)) and t[1:2].isalpha() and t not in _TEXT_COMMANDS
@@ -13278,7 +13481,7 @@ def _needs_maths(t: str) -> bool:
 _TEXT_COMMANDS = frozenset({chr(92) + n for n in
                             ("textbf", "textit", "textsl", "emph", "texttt",
                              "textsc", "textsf",
-                             "ldots", "dots", "%", "&", "_", "#", "$")})
+                             "ldots", "dots", "%", "&", "_", "#", "$", "LaTeX{}")})
 
 
 #: Characters `texmap.unicode_latex` leaves as they are, with the command
@@ -13569,6 +13772,19 @@ def _run_text(glyphs: list[GlyphNode], word_gap: float = 0.0,
     return t
 
 
+def _pair_threshold(a: "GlyphNode", b: "GlyphNode", threshold: float) -> float:
+    r"""The gap that is a word space between `a` and `b`: the run's, or between two glyphs of one monospace face
+    three quarters of its cell. A monospace space is a whole cell: lib:768c5289d419 p8 sets `contentLayout=bauchbinde`
+    in LMMono12 with 3.99 pt either side of the `=` in a 6.16 pt cell, over a run threshold of 0.30 em (3.59 pt), and
+    read `\texttt{contentLayout = bauchbinde}`."""
+    if (a.fontname and a.fontname == b.fontname and texmap.is_monospace(a.fontname)
+            and (a.text or "").strip() and (b.text or "").strip()):
+        cell = a.rect[2] - a.rect[0]
+        if cell > 0.3 * a.size and abs(cell - (b.rect[2] - b.rect[0])) <= 0.05 * cell:
+            return max(threshold, 0.75 * cell)
+    return threshold
+
+
 def _run_text_raw(glyphs: list[GlyphNode], word_gap: float = 0.0,
                   maths_mode: bool = False) -> str:
     """Text of a glyph run, with word breaks reconstructed from geometry.
@@ -13584,7 +13800,7 @@ def _run_text_raw(glyphs: list[GlyphNode], word_gap: float = 0.0,
     for g in glyphs:
         if prev is not None:
             gap = g.rect[0] - prev.rect[2]
-            if gap > threshold and not out[-1].endswith(" "):
+            if gap > _pair_threshold(prev, g, threshold) and not out[-1].endswith(" "):
                 out.append(" ")
         t = _glyph_text(g)
         is_delim = False
@@ -14231,6 +14447,31 @@ _SAME_FACE = _re.compile(
     r"((?:\\text(?:bf|it|sl|tt|sc|sf)\{)+)([^{}$]*)(\}+) \1([^{}$]*)\3")
 
 
+#: two upright letter groups that touch: `\mathrm{r}\mathrm{e}` is one `\mathrm{re}`, and sets the same ink
+_UPRIGHT_PAIR = _re.compile(r"\\mathrm\{([A-Za-z]+)\}\\mathrm\{([A-Za-z]+)\}")
+
+
+#: two touching `\texttt{..}` (their bodies may hold escaped braces): one key=value, `\texttt{aspectratio=\{169\}}`
+_MONO_PAIR = _re.compile(r"\\texttt\{((?:[^{}\\]|\\.)*)\}\\texttt\{")
+
+
+def _join_upright(text: str) -> str:
+    r"""Touching `\mathrm` letters are one word: a unicode-math `\symup{rechts}` arrives letter by letter
+    (`\mathrm{r}\mathrm{e}..`, glyphdrill4-49's xelatex page) and reads as one `\mathrm{rechts}`."""
+    while "\\texttt{" in text:
+        new = _MONO_PAIR.sub(lambda m: "\\texttt{" + m.group(1), text)
+        if new == text:
+            break
+        text = new
+    if "\\mathrm{" not in text:
+        return text
+    while True:
+        new = _UPRIGHT_PAIR.sub(lambda m: r"\mathrm{%s%s}" % (m.group(1), m.group(2)), text)
+        if new == text:
+            return text
+        text = new
+
+
 def _join_faces(text: str) -> str:
     r"""Neighbouring words in the same face, under ONE wrapper.
 
@@ -14240,6 +14481,7 @@ def _join_faces(text: str) -> str:
     wrote one `\emph{...}`. Joined only across a single space and only when
     the whole wrapper chain is the same on both sides.
     """
+    text = _join_upright(text)
     if "\\text" not in text:
         return text
     while True:
@@ -14249,6 +14491,37 @@ def _join_faces(text: str) -> str:
         if new == text:
             return text
         text = new
+
+
+def _all_small_caps_word(live: list, line: list, line_size: float = 0.0) -> str | None:
+    r"""`\textsc{daliberator}` for a word set wholly in reduced capitals, with no full capital to open it.
+
+    lib:8dc6142e3c71 p9's bibliography sets its labels' words as capitals of the text face at 0.8 of its size;
+    `_small_caps_word` measures the small capitals against the word's own first capital, and a word with none read
+    as eleven full-size capitals. Here the measure is the span's text in the same face, or, where the span is the
+    word alone, the line's size; full-size punctuation after it must share its baseline. It stays outside."""
+    from pdfreader.structure import SMALL_CAPS_RATIO
+    k = len(live)
+    while k and not (live[k - 1].text or "").isalnum():
+        k -= 1
+    caps, tail = live[:k], live[k:]
+    if len(caps) < 2 or not all(texmap.latin_capital(g.text) for g in caps):
+        return None
+    face = (caps[0].fontname or "").split("+")[-1]
+    size = caps[0].size
+    if any((g.fontname or "").split("+")[-1] != face or abs(g.size - size) > 0.05 * size for g in caps):
+        return None
+    if any(abs(g.baseline - caps[0].baseline) > 0.05 * size for g in caps + tail):
+        return None
+    full = [g.size for g in line if (g.fontname or "").split("+")[-1] == face and (g.text or "").isalpha()
+            and g.size > 1.05 * size]
+    ref = sorted(full)[len(full) // 2] if len(full) >= 3 else line_size
+    lo, hi = SMALL_CAPS_RATIO
+    if not ref or not (lo * ref <= size <= hi * ref):
+        return None
+    body = texmap.wrap_emphasis(r"\textsc{%s}" % "".join(g.text.lower() for g in caps), {caps[0].fontname},
+                                [caps[0].glyphname], True)
+    return body + "".join(g.text for g in tail)
 
 
 def _small_caps_word(live: list) -> str | None:
@@ -14643,6 +14916,7 @@ def span_reading_text(sp: Span) -> str:
             else:
                 words.append([g])
         sc = [_small_caps_word([g for g in w if (g.text or "").strip()])
+              or _all_small_caps_word([g for g in w if (g.text or "").strip()], sp.glyphs, sp.line_size)
               for w in words]
         if not any(sc):
             # AN OCR WORD'S SIZE IS THE ENGINE'S FIT TO ITS WIDTH, and its

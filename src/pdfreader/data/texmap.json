@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "35437c696be9315300299c0365f02c19fa1f2a8fb7bd44787098e91ae0b1f0f3",
+"texmap_sha256": "e91f33e762d60dfc3acea2515b080a57bd8d3fe31d86a0370c94ef7b5987975c",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -3626,7 +3626,7 @@ null
 null
 ],
 "Alpha": [
-"\\Alpha",
+"A",
 "atom",
 null
 ],
@@ -3636,7 +3636,7 @@ null
 null
 ],
 "Beta": [
-"\\Beta",
+"B",
 "atom",
 null
 ],
@@ -3646,7 +3646,7 @@ null
 null
 ],
 "Chi": [
-"\\Chi",
+"X",
 "atom",
 null
 ],
@@ -3666,12 +3666,12 @@ null
 null
 ],
 "Epsilon": [
-"\\Epsilon",
+"E",
 "atom",
 null
 ],
 "Eta": [
-"\\Eta",
+"H",
 "atom",
 null
 ],
@@ -3701,7 +3701,7 @@ null
 null
 ],
 "Iota": [
-"\\Iota",
+"I",
 "atom",
 null
 ],
@@ -3716,7 +3716,7 @@ null
 null
 ],
 "Kappa": [
-"\\Kappa",
+"K",
 "atom",
 null
 ],
@@ -3736,7 +3736,7 @@ null
 null
 ],
 "Mu": [
-"\\Mu",
+"M",
 "atom",
 null
 ],
@@ -3746,7 +3746,7 @@ null
 null
 ],
 "Nu": [
-"\\Nu",
+"N",
 "atom",
 null
 ],
@@ -3757,6 +3757,11 @@ null
 ],
 "Omega": [
 "\\Omega",
+"atom",
+null
+],
+"Omicron": [
+"O",
 "atom",
 null
 ],
@@ -3791,7 +3796,7 @@ null
 null
 ],
 "Rho": [
-"\\Rho",
+"P",
 "atom",
 null
 ],
@@ -3811,7 +3816,7 @@ null
 null
 ],
 "Tau": [
-"\\Tau",
+"T",
 "atom",
 null
 ],
@@ -3866,7 +3871,7 @@ null
 null
 ],
 "Zeta": [
-"\\Zeta",
+"Z",
 "atom",
 null
 ],
