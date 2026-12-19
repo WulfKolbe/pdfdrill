@@ -52,6 +52,21 @@ PREAMBLE = (
     "\\documentclass[border=3pt]{standalone}\n"
     "\\usepackage{amsmath}\n\\usepackage{amssymb}\n"
     "\\usepackage{mathrsfs}\n\\usepackage{stmaryrd}\n"
+    # The report preamble's corpus-census math block (report_tex 482/484),
+    # mirrored here so a value that renders in the report also renders alone.
+    # NO new symbol-font package (yhmath/STIX2): amssymb+mathrsfs+stmaryrd
+    # already spend TeX's 16 math families, so \overparen/\oiint are
+    # \providecommand, exactly as the report does. \providecommand, not
+    # \newcommand: an injected author preamble that defines one wins.
+    "\\usepackage{bm}\n\\usepackage{mathtools}\n"
+    "\\usepackage{extarrows}\n\\usepackage{cancel}\n"
+    "\\providecommand{\\Perp}{\\mathrel{\\perp\\!\\!\\!\\perp}}\n"
+    "\\providecommand{\\overparen}[1]{\\overset{\\frown}{#1}}\n"
+    "\\providecommand{\\oiint}{\\oint\\!\\!\\!\\oint}\n"
+    "\\providecommand{\\longdiv}[1]{\\overline{\\smash{\\raise.4ex\\hbox{$)$}}\\,#1}}\n"
+    # MathPix writes \text{pos_dist}: a bare _ in text mode is "Missing $".
+    # underscore makes _ printable in text and keeps it a subscript in math.
+    "\\IfFileExists{underscore.sty}{\\usepackage{underscore}}{}\n"
     # Guarded exactly as the report preamble guards its fallback fonts (221):
     # an unguarded \usepackage for a package this machine lacks aborts the
     # compile and produces nothing, which is worse than the row it would set.
@@ -60,6 +75,17 @@ PREAMBLE = (
     "\\IfFileExists{pgfplots.sty}{\\usepackage{pgfplots}}{}\n"
     "\\IfFileExists{listings.sty}{\\usepackage{listings}}{}\n"
     "\\IfFileExists{array.sty}{\\usepackage{array}}{}\n"
+)
+
+#: arydshln supplies \hdashline and the ':' dashed column, but it patches math
+#: spacing GLOBALLY (measured: 3/60 already-clean equations shift). Load it only
+#: for a body that actually uses one, AFTER array, so every other value keeps
+#: its exact pixels.
+_NEEDS_ARYDSHLN = re.compile(
+    r"\\hdashline|\\begin\{(?:array|tabular)\*?\}\{[^}]*:")
+_ARYDSHLN = (
+    "\\IfFileExists{array.sty}{\\usepackage{array}}{}\n"
+    "\\IfFileExists{arydshln.sty}{\\usepackage{arydshln}}{}\n"
 )
 
 
@@ -99,6 +125,8 @@ def document(latex: str, unicode_decls: str = "",
         head = author_preamble.rstrip() + "\n" + _GUARDED_PKGS
     else:
         head = PREAMBLE
+    if _NEEDS_ARYDSHLN.search(body):
+        head += _ARYDSHLN
     return (head + gpath + unicode_decls + "\\begin{document}\n"
             + inner + "\n\\end{document}\n")
 
