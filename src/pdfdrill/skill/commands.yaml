@@ -259,6 +259,12 @@ commands:
     help: 'what --self-taught did before audit A07: a teacher reading already in the
       sidecar still teaches (nothing is read for it), and otherwise or when its dictionary
       was refused `gd3-learn self` does; no model is called'
+  - name: overlay
+    flag: --overlay
+    type: flag
+    help: 'a scan with its own OCR layer: `gd3-overlay read`, the layer teaching gd3 (T-0171). Without it such a
+      scan is read as with --no-dict, as the board reads it: pdfbench measured the overlay worse on 18 outside
+      OCR-layer pages (acc 0.9637 -> 0.9597, insertions 123 -> 240, inline maths 345/410 -> 126/410)'
 
   typed: true
   done_when: file:{stem}.lines.json

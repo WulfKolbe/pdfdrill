@@ -448,7 +448,8 @@ def _no_teacher(out: list, why: str, how: str) -> None:
 @_writes("glyphscan")
 def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                   math: bool = False, pages: str = "",
-                  self_taught: bool = False, hybrid: bool = False) -> str:
+                  self_taught: bool = False, hybrid: bool = False,
+                  overlay: bool = False) -> str:
     """Read a SCAN's words from its pixels with GLYPHDRILL3 — free, no GPU.
 
     THE LANE THIS FILLS. A scan with no text layer and no author's source had,
@@ -480,7 +481,8 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     from .cli import Report
     sc = Sidecar(pdf)
     if not force and (kept := _bought_reading_kept(
-            pdf, "glyphscan" + (" --self-taught" if self_taught else " --hybrid" if hybrid else ""))):
+            pdf, "glyphscan" + (" --self-taught" if self_taught else " --hybrid" if hybrid
+                                else " --overlay" if overlay else ""))):
         return Report(kept, 1)
     if not _gd3.available():
         return Report(f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}", 1)
@@ -513,12 +515,21 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # 0.1869. Refused (exit 3) or absent, today's route reads the page and
     # the reading says why, as `reader_fallback` does for pdfread.
     overlay_fallback = None
-    if not no_dict and _scan_with_ocr_layer(pdf, text_layer):
+    has_layer = _scan_with_ocr_layer(pdf, text_layer)
+    if has_layer and not overlay and not (self_taught or hybrid):
+        # ...ONLY BY ITS FLAG (coordinator, 2026-12-20). pdfbench, 18 outside OCR-layer pages, plain glyphscan
+        # (overlay) against --no-dict: acc 0.9637 -> 0.9597, insertions 123 -> 240, inline maths 345/410 ->
+        # 126/410. The default reads as the board does: the compiled-in fonts, the layer unused.
+        no_dict = True
+        print("glyphscan: this scan's own OCR layer is not used (`--overlay` reads with it).", file=sys.stderr)
+    if overlay and not no_dict and has_layer:
         if pages:
             overlay_fallback = ("gd3-overlay reads every page; --pages "
                                 "asked for a selection")
         else:
             t_ov = time.monotonic()
+            print("glyphscan: route: gd3-overlay, taught by this scan's own OCR layer (--overlay).",
+                  file=sys.stderr)
             state, doc, msg = _gd3.overlay_read(pdf, _gd3.doc_dir(sc.blob_dir))
             secs_ov = time.monotonic() - t_ov
             if state == "read":
@@ -640,6 +651,8 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         refs = strict_refs
     else:
         refs = trees if trees.is_file() and not no_dict else None
+    print(f"glyphscan: route: gd3 {_gd3.version() or _gd3.identity()[:12]}, "
+          + (f"dictionary {refs.name}" if refs else "compiled-in fonts") + ".", file=sys.stderr)
     t0 = time.monotonic()
     try:
         doc = _gd3.lines(pdf, refs=refs, pages=pages or None,

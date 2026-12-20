@@ -275,7 +275,8 @@ def test_a_handwritten_page_is_written_with_its_marked_boxes(monkeypatch, tmp_pa
     assert lines[1]["text"] == "" and lines[1]["text_unverified"] == "ui -n ka"
     assert "HANDWRITING: 2 lines" in out and getattr(out, "exit_code", 0) == 0
     err = capsys.readouterr().err
-    assert err.count("glyphscan:") == 1 and "2 of 3 lines have no text, only text_unverified" in err
+    assert err.count("text_unverified") == 1 and "2 of 3 lines have no text, only text_unverified" in err
+    assert "glyphscan: route: gd3" in err and "compiled-in fonts" in err
     # ...and `drill --hybrid` still looks for a reader of its words
     assert C.Sidecar(pdf).get_evidence("glyphscan_lines") == 0
 

@@ -1035,7 +1035,7 @@ def _do_glyphscan(args):
                          no_dict="--no-dict" in args, math="--math" in args,
                          pages=pages or "",
                          self_taught="--self-taught" in args,
-                         hybrid="--hybrid" in args)
+                         hybrid="--hybrid" in args, overlay="--overlay" in args)
 
 
 def _do_profile(args):
