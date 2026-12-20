@@ -3693,6 +3693,7 @@ def table_cells(page: PageNode, t: dict) -> list:
                 chains.append([r[0], r[1], r[2], r[3]])
         th = t["rect"][3] - t["rect"][1]
         long_ = [c for c in chains if c[3] - c[1] >= 0.5 * th]
+        _white = list(cuts)                    # the white gutters, through every row
         if len(long_) >= 2:
             # ...AS WELL AS ITS GUTTERS: rules may stand between column GROUPS only (2022.coling-1.279 p7, outside
             # page: Type | Benchmark | three models | three models), and the white between the columns of a group
@@ -3733,13 +3734,22 @@ def table_cells(page: PageNode, t: dict) -> list:
             cuts = []
             for c in sorted(long_, key=lambda c: c[0]):
                 x = 0.5 * (c[0] + c[2])
-                if not cuts or x - cuts[-1] > 1.0:
+                # a DOUBLE rule is one cut: its two strokes 2 pt apart made an empty column in every row (lib:2023a78eb00d
+                # p263, outside page: `dimensions || subquotients`)
+                if not cuts or x - cuts[-1] > 0.6 * em:
                     cuts.append(x)
                     span_of[x] = (c[1], c[3])
                 else:
                     y0, y1 = span_of[cuts[-1]]
                     span_of[cuts[-1]] = (min(y0, c[1]), max(y1, c[3]))
             cuts = sorted(cuts + gutters)
+            # ...AND A RULE CUTS A ROW ABOVE OR BELOW IT where the white is a gutter through that row too: a head row
+            # set over vertical rules that start under it (lib:2023a78eb00d p263, outside page: `Abelian inner ideals |
+            # dimensions | subquotients | TKK algebras` read as one cell). A head cell spanning the columns crosses
+            # that white, and stays one cell.
+            for x in list(span_of):
+                if any(abs(w - x) <= 0.6 * em for w in _white):
+                    del span_of[x]
     edges = [lo] + cuts + [hi + 1]
 
     def col_of(v):
