@@ -49,7 +49,9 @@ def test_the_default_reads_with_the_compiled_in_fonts(tmp_path, monkeypatch, cap
     pdf, seen = _layer_scan(tmp_path, monkeypatch)
     out = C.cmd_glyphscan(pdf)
     assert seen == {"lines": None}, seen                       # no overlay, no dictionary
-    assert "a word" in Path(C._gr_lines_target(pdf)).read_text()
+    got = json.loads(Path(C._gr_lines_target(pdf)).read_text())
+    assert "a word" in json.dumps(got)
+    assert got["gd3"]["mode"] == "compiled-in" and got["gd3"]["dictionary"] is False
     assert getattr(out, "exit_code", 0) == 0
     err = capsys.readouterr().err
     assert "OCR layer is not used" in err and "--overlay" in err

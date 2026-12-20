@@ -670,8 +670,10 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                   "refs": refs.name if refs else "",
                   "dictionary": bool(refs), "math": bool(math),
                   "self_taught": bool(refs) and _gd3.is_self_taught(refs),
+                  # the route asked for; with no flag, what actually read: a teacher's dictionary, or the
+                  # compiled-in fonts ("teacher" was written on compiled-in readings too, 2026-12-20)
                   "mode": ("self-taught" if self_taught else
-                           "hybrid" if hybrid else "teacher"),
+                           "hybrid" if hybrid else "teacher" if refs else "compiled-in"),
                   # A23 -- the cold learning cost (once per document; 0 when
                   # the dictionary or the refusal was already on disk) apart
                   # from the reading, which is paid per page.

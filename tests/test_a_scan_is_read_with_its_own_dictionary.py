@@ -216,7 +216,8 @@ def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path, capsys):
     assert "PAID" in out and "pdfdrill mathpix" in out
     assert "local host" in out
     assert seen == {"refs": None}                       # the compiled-in fonts
-    assert "a word" in Path(C._gr_lines_target(pdf)).read_text()
+    got = json.loads(Path(C._gr_lines_target(pdf)).read_text())
+    assert "a word" in json.dumps(got) and got["gd3"]["mode"] == "compiled-in"
     assert getattr(out, "exit_code", 0) == 0
     assert "the compiled-in fonts read it, as --no-dict does" in capsys.readouterr().err
 
@@ -319,3 +320,24 @@ def test_teacher_pages_that_cannot_be_read_leave_the_compiled_in_fonts(monkeypat
     err = capsys.readouterr().err
     assert "teacher pages could not be read" in err and "as --no-dict does" in err
     assert not GD3.rejected_path(C.Sidecar(pdf).blob_dir, pdf).exists()    # a later teacher still teaches
+
+
+def test_a_reading_with_a_teachers_dictionary_says_teacher(monkeypatch, tmp_path):
+    """gd3.mode names what read: "teacher" only where a teacher's dictionary did (9ed4691a wrote it on a
+    compiled-in reading too, and readers of the file trust it)."""
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    monkeypatch.setattr(GD3, "available", lambda: True)
+    monkeypatch.setattr(PROBES, "ensure", lambda p, sc: None)
+    sc = C.Sidecar(pdf)
+    sc.set_evidence("text_layer", False)
+    sc.set_evidence("pages", 3)
+    sc.save()
+    trees = GD3.trees_path(sc.blob_dir, pdf)
+    trees.parent.mkdir(parents=True, exist_ok=True)
+    trees.write_text("T\n")
+    monkeypatch.setattr(GD3, "lines", lambda p, refs=None, **k:
+                        {"pages": [{"page": 1, "lines": [{"text": "a word", "type": "text"}]}]})
+    C.cmd_glyphscan(pdf)
+    prov = json.loads(Path(C._gr_lines_target(pdf)).read_text())["gd3"]
+    assert prov["mode"] == "teacher" and prov["dictionary"] is True
