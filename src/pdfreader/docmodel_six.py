@@ -13260,8 +13260,14 @@ def _table_cell_records(p: "PageNode", t: dict, tid: str, by_index: dict,
                     # its maths is read again on the cell's own glyphs: a
                     # maths span the line drew across two cells built its
                     # structure across them (lib:4035298a0439 p6)
+                    # ...with ITS LINE'S rules only: the cell carries every line's, and a fraction bar of the
+                    # line below, which this line's glyphs do not stand around, made the structure pass refuse
+                    # (arxiv.2407.03203 p21's `\tfrac{d}{dx} \int_{a}^{x}` read `ddx \int ax` in a cell of a
+                    # paragraph with two fractions)
+                    own = {id(r) for r in p.lines[i].rules}
                     cut.extend(_dc.replace(
-                        ln, glyphs=sorted(sub, key=lambda g: g.rect[0])).spans)
+                        ln, glyphs=sorted(sub, key=lambda g: g.rect[0]),
+                        rules=[r for r in rules if id(r) in own]).spans)
                 elif sub:
                     cut.append(_dc.replace(
                         sp, glyphs=sub,
