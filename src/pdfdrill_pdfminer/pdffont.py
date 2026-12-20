@@ -1139,6 +1139,16 @@ class PDFType1Font(PDFSimpleFont):
         try:
             (descriptor, int_widths) = FontMetricsDB.get_metrics(self.basefont)
             widths = cast(dict[str | int, float], int_widths)  # implicit int->float
+            # A STANDARD-14 NAME WITH ITS OWN /Widths KEEPS THEM (PDF 32000-1 9.6.2.1: the built-in metrics are the
+            # fallback when /Widths is absent). lib:58b03e9a7cdb embeds a font named /Symbol whose /Differences put
+            # /mu at 181 with /Widths 576; the AFM, keyed by Symbol's own encoding, had no entry for the remapped
+            # code, so mu advanced 0, its box shrank to its slant (1.66 pt for 5.74) and the reader wrote
+            # `D_{\mu\hspace{0.48em},z_{0}}` for the gap that was mu itself. The code's own width is looked up first
+            # (`char_width`), so the AFM still answers every code the font does not declare.
+            if "Widths" in spec:
+                firstchar = int_value(spec.get("FirstChar", 0))
+                widths = {**widths, **{i + firstchar: resolve1(w)
+                                       for (i, w) in enumerate(list_value(spec["Widths"]))}}
         except KeyError:
             descriptor = dict_value(spec.get("FontDescriptor", {}))
             firstchar = int_value(spec.get("FirstChar", 0))
