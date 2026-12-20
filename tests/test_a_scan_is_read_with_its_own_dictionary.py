@@ -158,10 +158,12 @@ def test_a_born_digital_document_is_sent_to_its_own_glyphs(monkeypatch, tmp_path
     assert out.exit_code == 1
 
 
-def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path):
+def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path, capsys):
     """No command buys a reading unasked. With no free reader and no teacher on
     disk it names the pages, the paid command that would read them, and the
-    free way to get a host."""
+    free way to get a host -- and reads the scan with the compiled-in fonts, as
+    --no-dict does, because the loop runs free (pdfbench, state 185: keyless,
+    15 of 29 outside scan pages ended with nothing written)."""
     pdf = tmp_path / "scan.pdf"
     pdf.write_bytes(b"%PDF-1.4\n")
     monkeypatch.setattr(GD3, "available", lambda: True)
@@ -171,13 +173,23 @@ def test_it_does_not_buy_a_reading_to_learn_from(monkeypatch, tmp_path):
     sc.set_evidence("text_layer", False)
     sc.set_evidence("pages", 20)
     sc.save()
-    from pdfdrill import vision_router as VR
+    from pdfdrill import vision_router as VR, gemma_reader as GR
     monkeypatch.setattr(VR, "cost_of", lambda task: ("makora", "metered"))
+    monkeypatch.setattr(GR, "fetch_gemma", lambda *a, **k: pytest.fail("a reading was bought"))
+    seen = {}
+
+    def read(p, refs=None, **k):
+        seen["refs"] = refs
+        return {"pages": [{"page": 1, "lines": [{"text": "a word", "type": "text"}]}]}
+    monkeypatch.setattr(GD3, "lines", read)
     out = C.cmd_glyphscan(pdf)
     assert "1,7,13" in out
     assert "PAID" in out and "pdfdrill mathpix" in out
     assert "local host" in out
-    assert out.exit_code == 1
+    assert seen == {"refs": None}                       # the compiled-in fonts
+    assert "a word" in Path(C._gr_lines_target(pdf)).read_text()
+    assert getattr(out, "exit_code", 0) == 0
+    assert "the compiled-in fonts read it, as --no-dict does" in capsys.readouterr().err
 
 
 def test_boxes_without_words_are_not_written_as_the_reading(monkeypatch, tmp_path):
@@ -260,9 +272,10 @@ def test_a_gd3_that_fails_does_not_exit_0(monkeypatch, tmp_path):
     assert "glyphscan failed" in out and out.exit_code == 1
 
 
-def test_teacher_pages_that_cannot_be_read_do_not_exit_0(monkeypatch, tmp_path):
-    """the real `pdfdrill glyphscan` on lib:165201c48ce8 p21 without a model:
-    "nothing was written", exit 0"""
+def test_teacher_pages_that_cannot_be_read_leave_the_compiled_in_fonts(monkeypatch, tmp_path, capsys):
+    """the real `pdfdrill glyphscan` on lib:165201c48ce8 p21 without a model said
+    "nothing was written" and exited 0; then it exited 1 with nothing written.
+    The loop runs free: the compiled-in fonts read the page, and it says so."""
     pdf, _ = _hand_scan(monkeypatch, tmp_path)
     from pdfdrill import gemma_reader as GR, vision_router as VR
     monkeypatch.setattr(GD3, "pick_pages", lambda p, n=5: [1, 2, 3])
@@ -270,5 +283,9 @@ def test_teacher_pages_that_cannot_be_read_do_not_exit_0(monkeypatch, tmp_path):
     def refused(*a, **k):
         raise RuntimeError("every part was refused")
     monkeypatch.setattr(GR, "fetch_gemma", refused)
+    monkeypatch.setattr(GD3, "learn", lambda *a: pytest.fail("learned with no teacher"))
     out = C.cmd_glyphscan(pdf)
-    assert "nothing was written" in out.replace("\n", " ") and out.exit_code == 1
+    assert "every part was refused" in out and "HANDWRITING" in out
+    err = capsys.readouterr().err
+    assert "teacher pages could not be read" in err and "as --no-dict does" in err
+    assert not GD3.rejected_path(C.Sidecar(pdf).blob_dir, pdf).exists()    # a later teacher still teaches

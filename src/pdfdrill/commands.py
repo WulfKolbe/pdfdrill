@@ -436,6 +436,15 @@ def cmd_gemmaocr(pdf: Path, force: bool = False, strips: int = 6,
     return "\n".join(out)
 
 
+def _no_teacher(out: list, why: str, how: str) -> None:
+    """No teacher answered: the compiled-in fonts read the scan, as --no-dict does. Said on stderr and in the
+    report. Nothing is remembered, so a teacher that answers later still teaches (with --force)."""
+    note = f"{why}: the compiled-in fonts read it, as --no-dict does."
+    print(f"glyphscan: {note}", file=sys.stderr)
+    out.append(note)
+    out.append(how)
+
+
 @_writes("glyphscan")
 def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
                   math: bool = False, pages: str = "",
@@ -587,37 +596,40 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
         else:
             from . import gemma_reader as _gr, vision_router as _vr
             provider, cost = _vr.cost_of(_gr.TASK)
+            taught = False
             if provider is None or cost != "free":
-                return Report("\n".join(out) + ("\n" if out else "") +
-                        f"glyphscan needs pages {','.join(map(str, want))} of "
-                        f"{pdf.name} read to learn this document's "
-                        f"dictionary, and NO FREE READER is available"
-                        + (f" (the routed one is `{provider}`, {cost})" if provider else "")
-                        + ".\n"
-                        f"  Declare a local host (`pdfdrill doctor` says how) "
-                        f"and run this again — free,\n"
-                        f"  or buy a reading of the whole document, which needs no glyphscan:\n"
-                        f"    pdfdrill mathpix {pdf.name}   (PAID)", 1)
-            out.append(f"learning this document's dictionary from pages "
-                       f"{','.join(map(str, want))}, read by {provider} "
-                       f"({cost}) into {teacher.parent.name}/.")
-            try:
-                _gr.fetch_gemma(pdf, pages=want, force=force,
-                                blob_dir=sc.blob_dir,
-                                out_dir=_gd3.doc_dir(sc.blob_dir))
-            except Exception as e:                            # noqa: BLE001
-                return Report("\n".join(out) + f"\nThe five pages could not be "
-                              f"read: {e}\nNothing was learned and nothing was "
-                              f"written.", 1)
-            state, msg = _gd3.learn(pdf, teacher, trees)
-            out.append(f"  gd3-learn: {_gd3.tidy(msg, trees) or state}")
-            if state == "rejected":
-                rejected.write_text(msg + "\n", encoding="utf-8")
-                out.append("  so the compiled-in fonts read it — and this is "
-                           "remembered, so the five pages are not read again "
-                           "for the same answer.")
-            elif state == "failed":
-                return Report("\n".join(out) + "\nglyphscan stopped: gd3-learn failed.", 1)
+                # THE LOOP RUNS FREE (group rule 1): with no free teacher the compiled-in fonts read
+                # the scan, as --no-dict does, and the reading says so. It used to stop here, and
+                # keyless 15 of 29 outside scan pages ended with nothing written (pdfbench, state 185).
+                _no_teacher(out, f"pages {','.join(map(str, want))} of {pdf.name} would teach this "
+                            f"document's dictionary, and NO FREE READER is available"
+                            + (f" (the routed one is `{provider}`, {cost})" if provider else ""),
+                            f"  For a dictionary: declare a local host (`pdfdrill doctor` says how) "
+                            f"and run this again with --force — free,\n"
+                            f"  or buy a reading of the whole document, which needs no glyphscan:\n"
+                            f"    pdfdrill mathpix {pdf.name}   (PAID)")
+            else:
+                out.append(f"learning this document's dictionary from pages "
+                           f"{','.join(map(str, want))}, read by {provider} "
+                           f"({cost}) into {teacher.parent.name}/.")
+                try:
+                    _gr.fetch_gemma(pdf, pages=want, force=force,
+                                    blob_dir=sc.blob_dir,
+                                    out_dir=_gd3.doc_dir(sc.blob_dir))
+                    taught = True
+                except Exception as e:                            # noqa: BLE001
+                    _no_teacher(out, f"the teacher pages could not be read: {e}",
+                                "  For a dictionary: run this again with --force once the reader answers.")
+            if taught:
+                state, msg = _gd3.learn(pdf, teacher, trees)
+                out.append(f"  gd3-learn: {_gd3.tidy(msg, trees) or state}")
+                if state == "rejected":
+                    rejected.write_text(msg + "\n", encoding="utf-8")
+                    out.append("  so the compiled-in fonts read it — and this is "
+                               "remembered, so the five pages are not read again "
+                               "for the same answer.")
+                elif state == "failed":
+                    return Report("\n".join(out) + "\nglyphscan stopped: gd3-learn failed.", 1)
 
     secs_learn = time.monotonic() - t_learn
     if self_taught:

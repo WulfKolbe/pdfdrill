@@ -218,7 +218,7 @@ def test_without_the_flag_nothing_changes(monkeypatch, tmp_path):
     from pdfdrill import vision_router as VR
     monkeypatch.setattr(VR, "cost_of", lambda task: ("makora", "metered"))
     out = C.cmd_glyphscan(pdf)
-    assert "NO FREE READER" in out
+    assert "NO FREE READER" in out and seen["refs"] is None
 
 
 def test_status_does_not_advise_boxes_over_a_gd3_reading(monkeypatch, tmp_path):

@@ -207,7 +207,9 @@ commands:
     dictionary beside it, keyed by the PDF''s sha256, and a dictionary whose labels are
     too weak (its own gate: label rate 0.40, leave-one-page-out 0.85) is REMEMBERED so
     the pages are not read again for the same answer; then `gd3 --refs` reads every page.
-    Every path is explicit, so GLYPHDRILL3''s own cache is never touched and nothing is
+    With no free teacher (keyless, or the reader does not answer) the compiled-in fonts
+    read it, as --no-dict does, and it says so on stderr: nothing is bought, and nothing
+    is remembered, so a teacher that answers later teaches with --force. Every path is explicit, so GLYPHDRILL3''s own cache is never touched and nothing is
     written into that tree. Needs that tree declared: `glyphdrill3` on PATH or
     `glyphdrill3_home` in `pdfdrill config` — there is no default path, because a tool
     found at a guessed location makes a lane''s availability an accident of the machine.'
