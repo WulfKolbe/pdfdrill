@@ -92,3 +92,17 @@ def test_without_the_evidence_the_fonts_say_there_is_text(monkeypatch):
     assert commands._scan_with_ocr_layer("x.pdf", None)
     monkeypatch.setattr(ocr_router, "font_names_for", lambda pdf: [])
     assert not commands._scan_with_ocr_layer("x.pdf", None)
+
+
+def test_the_overlay_reading_names_the_tree_that_read_it(tmp_path, monkeypatch):
+    """79f5fbd2 named the tree in the gd3 route's reading (gd3.home, gd3.found_by); the overlay route wrote
+    neither, so a reading of lib:6ae3b9a1c24f p11 by the undeclared ~/GLYPHDRILL3 could not say which tree."""
+    import json
+    from pdfdrill import commands as C
+    t = _tree(tmp_path, "exit 0\n")
+    monkeypatch.setenv("PDFDRILL_GLYPHDRILL3", str(t))
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    C._write_overlay_reading(pdf, C.Sidecar(pdf), json.loads(json.dumps(_DOC)), "", 1.0)
+    prov = json.loads(Path(C._gr_lines_target(pdf)).read_text())["gd3"]
+    assert prov["home"] == str(t) and prov["found_by"] == "declared"

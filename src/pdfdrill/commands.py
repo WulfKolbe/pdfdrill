@@ -883,6 +883,7 @@ def _write_overlay_reading(pdf: Path, sc, doc: dict, msg: str,
     """lines.json from `gd3-overlay read`, with what read it."""
     from . import gd3 as _gd3
     doc["gd3"] = {"version": _gd3.version(), "identity": _gd3.identity(),
+                  "home": str(_gd3.home()), "found_by": _gd3.found_by(),
                   "mode": "overlay", "route": "gd3-overlay read",
                   "dictionary": True, "self_taught": False,
                   "seconds_read": round(secs, 2),
