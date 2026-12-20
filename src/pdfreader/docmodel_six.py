@@ -977,12 +977,22 @@ def _with_pmod(line: "LineNode") -> "LineNode":
     return replace(line, glyphs=out) if hit else line
 
 
+#: how much larger than its body a script face may be set and still be the body's letter: mathptmx's Zapf
+#: Chancery is scaled 1.124; a larger letter on the baseline is a display initial, not a `\mathcal`
+_SCRIPT_FACE_SCALE = 1.15
+
+
 def _script_face_on_its_baseline(line: "LineNode") -> "LineNode":
     r"""A capital of a SCRIPT FACE on the line's own baseline is no script, however small its type.
 
     held-out lib:45f88c7592a6 p159 sets its `\mathscr{O}`, `\mathscr{D}` in Harman-Script at 7.97 pt beside a
     9.96 pt body, on the body's baseline. Read as maths at its own size it was a superscript of nothing,
     `{}^{\mathscr{O}}`. On the body's baseline it takes the body's size; a raised or lowered one keeps its own.
+
+    ...and a LARGER one too, up to `_SCRIPT_FACE_SCALE`: mathptmx loads Zapf Chancery as `\mathcal` scaled 1.124,
+    so lib:81173ff3c8a2 p220's `R(\mathcal{H})` sets its H at 12.26 pt beside a 10.91 pt body. At its own size
+    the structure pass refused every formula holding one beside a bracket, and the flat fallback wrote `R(H )`
+    with the face and the scripts of the whole formula gone.
     """
     gs = line.glyphs
     if not any(g.family == "script" for g in gs):
@@ -992,7 +1002,8 @@ def _script_face_on_its_baseline(line: "LineNode") -> "LineNode":
     if not base:
         return line
     base = base[len(base) // 2]
-    out = [_standing_for(replace(g, size=body), (g,)) if (g.family == "script" and g.size < body
+    out = [_standing_for(replace(g, size=body), (g,)) if (g.family == "script" and g.size != body
+                                                          and g.size <= _SCRIPT_FACE_SCALE * body
                                                           and abs(g.baseline - base) <= 0.05 * body) else g for g in gs]
     return replace(line, glyphs=out)
 
