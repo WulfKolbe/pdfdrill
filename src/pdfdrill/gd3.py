@@ -75,7 +75,31 @@ def home() -> "Path | None":
     if cfg:
         p = Path(cfg).expanduser()
         return p if p.is_dir() else None
-    return None
+    # ...THEN A SIBLING TREE THAT IS BUILT (coordinator, 2026-12-20: a plain `pdfdrill glyphscan` must not need
+    # a variable on a machine that has one). It replaces "no default path" (2026-11-25), whose worry -- a lane
+    # whose availability is an accident of the machine -- is answered by saying so: `found_by()` names the
+    # sibling, glyphscan reports it, and the reading carries that tree's version and identity.
+    p = Path.home() / SIBLING
+    return p if _built(p) else None
+
+
+#: the one place looked at when nothing is declared: `~/GLYPHDRILL3`, used only when `build/gd3` is built
+SIBLING = "GLYPHDRILL3"
+
+
+def _built(p: Path) -> bool:
+    b = p / "build" / "gd3"
+    return b.is_file() and os.access(b, os.X_OK)
+
+
+def found_by() -> str:
+    """How `home()` found its tree: "declared" (variable, PATH, config), "sibling" (~/GLYPHDRILL3), or ""."""
+    h = home()
+    if h is None:
+        return ""
+    declared = (get("PDFDRILL_GLYPHDRILL3", "") or shutil.which("glyphdrill3")
+                or str(config.get("glyphdrill3_home", "") or ""))
+    return "declared" if declared else "sibling"
 
 
 def binary() -> "Path | None":
@@ -184,11 +208,9 @@ def why_unavailable() -> str:
     """Grounded absence: what was looked for and where."""
     h = home()
     if h is None:
-        return ("GLYPHDRILL3 is not declared: put `glyphdrill3` on PATH, or set "
-                "`glyphdrill3_home` with `pdfdrill config` (or "
-                "PDFDRILL_GLYPHDRILL3 for one run). There is no default path on "
-                "purpose — a tool found at a guessed location makes a lane's "
-                "availability an accident of the machine.")
+        return (f"GLYPHDRILL3 not found: none declared and no built ~/{SIBLING}/build/gd3. Setup: build it "
+                f"(`make` in that tree) as ~/{SIBLING}, or name a built tree as `glyphdrill3_home` in "
+                f"~/.config/pdfdrill/config.json.")
     if binary() is None:
         return (f"{h}/build/gd3 is missing or not executable — run `make` in "
                 f"that tree (one Makefile in the root, DESIGN D-6).")

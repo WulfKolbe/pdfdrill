@@ -53,3 +53,18 @@ import os  # noqa: E402
 if not os.environ.get("PDFDRILL_PRIVATE_LIST") and not any(
         (up / "work/private-ids.txt").is_file() for up in Path(__file__).resolve().parents):
     os.environ["PDFDRILL_PRIVATE_LIST"] = str(Path(__file__).resolve().parent / "data" / "nothing-is-private.txt")
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_glyphdrill3_sibling_from_this_machine(monkeypatch):
+    """`gd3.home()` falls back to a built ~/GLYPHDRILL3 (2026-12-20). A suite that passes or fails by what the
+    machine running it has built is the accident that fallback was refused for until then: every test sees
+    no sibling unless it builds one under its own tmp_path."""
+    try:
+        from pdfdrill import gd3
+    except Exception:                                  # noqa: BLE001 -- an install without it skips elsewhere
+        return
+    monkeypatch.setattr(gd3, "SIBLING", "GLYPHDRILL3-not-on-this-machine")

@@ -210,9 +210,9 @@ commands:
     With no free teacher (keyless, or the reader does not answer) the compiled-in fonts
     read it, as --no-dict does, and it says so on stderr: nothing is bought, and nothing
     is remembered, so a teacher that answers later teaches with --force. Every path is explicit, so GLYPHDRILL3''s own cache is never touched and nothing is
-    written into that tree. Needs that tree declared: `glyphdrill3` on PATH or
-    `glyphdrill3_home` in `pdfdrill config` — there is no default path, because a tool
-    found at a guessed location makes a lane''s availability an accident of the machine.'
+    written into that tree. Needs that tree: declared (`glyphdrill3` on PATH,
+    `glyphdrill3_home` in ~/.config/pdfdrill/config.json, or PDFDRILL_GLYPHDRILL3), else a
+    BUILT ~/GLYPHDRILL3, which it names on stderr and in the reading (gd3.home, gd3.found_by).'
   slow: 'the five pages are minutes on a local model; `gd3` itself is about 1 s/page
     (measured 0.8 s/page over a 3-page extract); with --self-taught no model runs, and
     `gd3-learn self` adds one band pass per sampled page (not yet measured)'

@@ -485,6 +485,10 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     if not _gd3.available():
         return Report(f"glyphscan NOT run for {pdf.name}: {_gd3.why_unavailable()}", 1)
 
+    if _gd3.found_by() == "sibling":
+        # not declared: say which tree reads, since it is whatever that working tree holds now
+        print(f"glyphscan: GLYPHDRILL3 not declared; using the built sibling {_gd3.home()} "
+              f"({_gd3.version() or _gd3.identity()[:12]}).", file=sys.stderr)
     probes.ensure(pdf, sc)
     # THIS READER IS FOR A SCAN. It can read a born-digital page from its
     # pixels too, and that is a worse reading of it than the glyphs the page
@@ -649,6 +653,7 @@ def cmd_glyphscan(pdf: Path, force: bool = False, no_dict: bool = False,
     # had the document's dictionary, because a reading nobody can attribute
     # cannot be compared with itself later.
     doc["gd3"] = {"version": _gd3.version(), "identity": _gd3.identity(),
+                  "home": str(_gd3.home()), "found_by": _gd3.found_by(),
                   "refs": refs.name if refs else "",
                   "dictionary": bool(refs), "math": bool(math),
                   "self_taught": bool(refs) and _gd3.is_self_taught(refs),

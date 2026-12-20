@@ -29,18 +29,47 @@ from pdfdrill import probes as PROBES
 from pdfdrill.gemma_reader import expected_outputs
 
 
-def test_there_is_no_default_path(monkeypatch):
-    """THE OLLAMA LESSON (6c41432d), applied before it could cost anything: a
-    tool found at a guessed location makes a lane's availability — and every
-    measurement that depends on it — an accident of the machine. `~/GLYPHDRILL3`
-    exists on the owner's machine and is still not consulted."""
+def _undeclared(monkeypatch, home):
     monkeypatch.delenv("PDFDRILL_GLYPHDRILL3", raising=False)
     monkeypatch.setattr(GD3.shutil, "which", lambda name: None)
     monkeypatch.setattr(GD3.config, "get", lambda k, d=None: "")
-    assert GD3.home() is None
-    assert GD3.available() is False
+    monkeypatch.setattr(GD3.Path, "home", classmethod(lambda cls: home))
+
+
+def _tree(root):
+    (root / "build").mkdir(parents=True)
+    (root / "tools").mkdir()
+    b = root / "build" / "gd3"
+    b.write_text("#!/bin/sh\n", encoding="utf-8")
+    b.chmod(0o755)
+    (root / "tools" / "gd3-learn").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    return root
+
+
+def test_an_undeclared_built_sibling_is_used_and_named(monkeypatch, tmp_path):
+    """Coordinator, 2026-12-20: plain `pdfdrill glyphscan x.pdf` exited 1 ("GLYPHDRILL3 is not declared") on a
+    machine with a built ~/GLYPHDRILL3. It replaces "no default path" (the Ollama lesson, 6c41432d): the
+    sibling is used only when built, and it is named -- found_by, and the reading's home."""
+    _undeclared(monkeypatch, tmp_path)
+    t = _tree(tmp_path / GD3.SIBLING)
+    assert GD3.home() == t and GD3.available() is True
+    assert GD3.found_by() == "sibling"
+
+
+def test_with_nothing_built_one_line_names_the_setup(monkeypatch, tmp_path):
+    _undeclared(monkeypatch, tmp_path)
+    (tmp_path / GD3.SIBLING / "build").mkdir(parents=True)        # a tree, not built
+    assert GD3.home() is None and GD3.available() is False and GD3.found_by() == ""
     why = GD3.why_unavailable()
-    assert "not declared" in why and "no default path" in why
+    assert "\n" not in why and "make" in why and "glyphdrill3_home" in why and "config.json" in why
+
+
+def test_a_declared_tree_wins_over_the_sibling(monkeypatch, tmp_path):
+    _undeclared(monkeypatch, tmp_path)
+    _tree(tmp_path / GD3.SIBLING)
+    mine = _tree(tmp_path / "pinned")
+    monkeypatch.setenv("PDFDRILL_GLYPHDRILL3", str(mine))
+    assert GD3.home() == mine and GD3.found_by() == "declared"
 
 
 def test_a_declared_tree_is_used(monkeypatch, tmp_path):

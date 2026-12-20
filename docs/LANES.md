@@ -67,9 +67,12 @@ the answer never depends on who asked.
    on one page of a board scan: 0 of 44 lines carry text without it, 42 of 44
    with it. It is 3b and not 3 because the five pages have to come from
    somewhere, and it is above `mathpix` because free comes before paid. It
-   needs the tree DECLARED (`glyphdrill3` on PATH, or `glyphdrill3_home` in
-   `pdfdrill config`); there is no default path, for the reason given under
-   lane 3.
+   needs the tree: declared (`PDFDRILL_GLYPHDRILL3`, `glyphdrill3` on PATH, or
+   `glyphdrill3_home` in `~/.config/pdfdrill/config.json`), else a BUILT
+   `~/GLYPHDRILL3` beside it (2026-12-20; until then there was no default path,
+   for the reason given under lane 3). The sibling is named on stderr and in
+   the reading's `gd3.home` / `gd3.found_by`, so which tree read a page is
+   never an accident nobody can see.
 
    **`choose_route` DOES NOT PICK IT YET, and that is deliberate.** For a scan
    with a local host, lane 3 and lane 3b are both free and they are not the
