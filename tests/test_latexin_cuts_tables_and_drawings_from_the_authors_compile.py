@@ -75,3 +75,64 @@ Some prose after the table closes the page.
     tables = [l for l in page["lines"] if l.get("type") == "table"]
     if tables:
         assert tables[0].get("crop") == rec["file"]
+
+
+def _png(path, w=64, h=64):
+    """A small RGB PNG written with the standard library."""
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + bytes(v for x in range(w) for v in (x * 4 % 256, y * 4 % 256, 128)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.skipif(not (shutil.which("pdflatex") and shutil.which("gs")), reason="no pdflatex or gs")
+def test_a_crop_keeps_the_image_it_shows_and_drops_the_one_it_does_not(tmp_path):
+    import pypdf
+    from pdfdrill import pdf_reading
+    src = tmp_path / "src"
+    src.mkdir()
+    _png(src / "photo.png")
+    (src / "paper.tex").write_text(r"""\documentclass{article}
+\usepackage{graphicx}
+\pagestyle{empty}
+\begin{document}
+\includegraphics[width=5cm]{photo}
+
+\begin{tabular}{|l|c|}
+\hline
+Icon & \includegraphics[width=8mm]{photo} \\ \hline
+Plain & 42 \\ \hline
+\end{tabular}
+
+\begin{tabular}{|l|r|}
+\hline
+Model & 71.2 \\ \hline
+Ours & 83.5 \\ \hline
+\end{tabular}
+\end{document}
+""")
+    c = reading.compile_source(str(src), str(tmp_path / "build"))
+    lj = reading.to_lines_json(c)
+    tex = open(c.tex).read()
+
+    def images(f):
+        xo = (pypdf.PdfReader(str(f)).pages[0].get("/Resources") or {}).get("/XObject") or {}
+        return sum(xo[k].get_object().get("/Subtype") == "/Image" for k in xo)
+    kept = {}
+    for a, b, name, scaled in merge.environments(tex):
+        bx = [merge._box(l) for l in lj["pages"][0]["lines"] if a < l["source_line"] <= b]
+        sc = lj["pages"][0]["page_width"] / float(pypdf.PdfReader(c.pdf).pages[0].mediabox.width)
+        box = (min(x[0] for x in bx) / sc - 4, min(x[1] for x in bx) / sc - 4,
+               max(x[2] for x in bx) / sc + 4, max(x[3] for x in bx) / sc + 4)
+        f = tmp_path / f"l{a}.pdf"
+        merge._crop_pdf(c.pdf, 1, box, f)
+        kept[a] = images(f)
+    assert images(Path(c.pdf)) >= 1 and len(kept) == 2, kept
+    icon, plain = sorted(kept)
+    assert kept[icon] >= 1, "the image a table shows must stay"
+    assert kept[plain] == 0, "an image the box does not show must go"
+    assert pdf_reading.gs_binary()

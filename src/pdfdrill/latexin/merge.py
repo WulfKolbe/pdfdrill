@@ -254,10 +254,39 @@ def _crop_pdf(src: str, page: int, box: tuple, out: Path) -> tuple:
         done = r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0
     if done:
         whole.unlink()
+        _drop_hidden_images(gs, tmp)
     else:
         whole.replace(tmp)
     tmp.replace(out)
     return l, b, rt, t, H
+
+
+def _drop_hidden_images(gs: str, pdf: Path) -> None:
+    """Ghostscript keeps every IMAGE of the page in a crop, drawn or not: measured, a table's crop carried the page's
+    figures (713 KB, one image at 1991 ppi) for a box that shows none of them. Where the crop holds an image, it is
+    written again without images, and that copy replaces it only when it prints exactly the same ink at 400 dpi --
+    an icon in a table cell stays."""
+    import pypdf
+    try:
+        res = pypdf.PdfReader(str(pdf)).pages[0].get("/Resources") or {}
+        xo = res.get("/XObject") or {}
+        if not any((xo[k].get_object().get("/Subtype") == "/Image") for k in xo):
+            return
+    except Exception:                                          # noqa: BLE001 - an unreadable crop is kept as it is
+        return
+    bare = pdf.with_name(pdf.name + ".noimg")
+    r = subprocess.run([gs, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dFILTERIMAGE",
+                        "-o", str(bare), str(pdf)], capture_output=True, timeout=120)
+    try:
+        if r.returncode == 0 and bare.exists() and bare.stat().st_size < pdf.stat().st_size:
+            with tempfile.TemporaryDirectory() as d:
+                a = _raster(str(pdf), 1, Path(d) / "a")
+                b = _raster(str(bare), 1, Path(d) / "b")
+            if a.shape == b.shape and not (a != b).any():
+                bare.replace(pdf)
+    finally:
+        if bare.exists():
+            bare.unlink()
 
 
 def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster: np.ndarray,

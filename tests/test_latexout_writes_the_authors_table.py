@@ -24,7 +24,8 @@ def test_the_authors_tabular_is_written_in_a_float_with_its_packages():
 \end{tabular}"""
     tex = _project({"page": 1, "latex_tabular": tab, "caption": "Table 2: Results.", "raw_text": "x"})
     body = tex[tex.index("\\begin{document}"):]
-    assert tab in body and "\\begin{table}" in body and "\\caption{Table 2: Results.}" in body
+    assert tab in body and "\\begin{table}" in body and "\\caption{Results.}" in body
+    assert "\\setcounter{table}{1}" in body               # LaTeX prints the page's "Table 2", once
     head = tex[:tex.index("\\begin{document}")]
     for pkg in ("array", "makecell", "bbding"):
         assert "\\usepackage{%s}" % pkg in head, pkg

@@ -1276,8 +1276,15 @@ class LaTeXProjector(BaseProjector):
                "  \\sbox0{%", tab + "}%",
                "  \\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}"
                "\\else\\usebox0\\fi"]
-        cap = _escape_text((p.get("caption") or "").strip())
+        # THE PAGE'S OWN NUMBER, ONCE: the reader's caption carries the printed `Table 3:`, and `\caption` numbers
+        # again -- measured on an outside page, "Table 1: Table 3: Comparison ...". The body goes to `\caption`,
+        # and the counter is set so LaTeX prints the number the page prints.
+        from docmodel.modules._captions import parse_caption
+        _kind, num, body = parse_caption((p.get("caption") or "").strip())
+        cap = _escape_text(body)
         if cap:
+            if num and num.isdigit():
+                out.append(f"  \\setcounter{{table}}{{{int(num) - 1}}}")
             out.append(f"  \\caption{{{cap}}}")
         out += [f"  \\label{{{self._figure_label(obj)}}}", "\\end{table}"]
         return "\n".join(out)
