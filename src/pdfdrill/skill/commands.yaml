@@ -200,7 +200,10 @@ commands:
     and each inline formula the author''s formula set in its line when they read alike (a token the PDF
     read that the source lacks refuses; at most two misread tokens),
     macros expanded, the page''s equation number kept; rows the reader split off one display are folded
-    into it and kept for audit. On a page of other ink (other fonts, another build) no box holds:
+    into it and kept for audit.
+    A table takes the author''s cells from the tabular set in its box: the same grid keeps the reader''s
+    cell regions; another grid (a cell split over two rows) is rebuilt from the author''s cells, each
+    placed over the reader cells its text holds; the normalised tabular is kept as latex_tabular. On a page of other ink (other fonts, another build) no box holds:
     a formula takes the author''s only when it reads exactly alike, by text, with the source set on
     the compile''s page and its neighbours.
     Prose is untouched. Free, keyless, offline. T-0214; the board''s "merged" column.'

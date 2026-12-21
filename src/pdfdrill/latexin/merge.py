@@ -387,6 +387,195 @@ def merge_displays_by_text(page: dict, window: set, tex: str, macros: dict) -> i
     return merged
 
 
+_TABULAR = re.compile(r"\\begin\{(tabular\*?|tabularx|tabulary)\}")
+
+
+def tabulars(tex: str) -> list[tuple[int, int, str]]:
+    """[(first line, last line, the environment's text)] of every outermost tabular of the source."""
+    import bisect
+    starts = [0] + [i + 1 for i, ch in enumerate(tex) if ch == "\n"]
+    out, last = [], -1
+    for m in _TABULAR.finditer(tex):
+        if m.start() < last:
+            continue                                     # nested in the one before
+        end = tex.find("\\end{%s}" % m.group(1), m.end())
+        if end < 0:
+            continue
+        end += len("\\end{%s}" % m.group(1))
+        out.append((bisect.bisect_right(starts, m.start()), bisect.bisect_right(starts, end - 1), tex[m.start():end]))
+        last = end
+    return out
+
+
+def tabular_grid(env: str, macros: dict) -> list[dict]:
+    r"""The author's cells: [{row, col, row_span, col_span, text}], the text kept as LaTeX with the author's macros
+    expanded; rules dropped; `\multicolumn`/`\multirow` give their span and their content."""
+    from docops.projectors.markdown import _RULE_CMDS, _split_depth0, _strip_tabular
+    # the compile keeps the author's comments (latexin needs the source's line numbers): a cell does not
+    env = "\n".join(_COMMENT.sub("", ln) for ln in env.split("\n"))
+    body = latex_source.expand_math(_strip_tabular(env), macros)
+    cells, r = [], 0
+    for raw in _split_depth0(body, "\\\\"):
+        raw = re.sub(r"^\s*\[[^\]]*\]", "", raw)          # `\\[2pt]`: the space after a row
+        # a rule and its thickness (`\toprule[1.0pt]`)
+        raw = re.sub(r"(%s)\s*(\[[^\]]*\])?" % _RULE_CMDS.pattern, " ", raw.replace("\\tabularnewline", ""))
+        parts = _split_depth0(raw, "&")
+        if not "".join(parts).strip():
+            continue
+        c = 0
+        for part in parts:
+            t, cs, rs = part.strip(), 1, 1
+            for cmd in ("multicolumn", "multirow"):
+                m = re.match(r"\\%s\s*(?:\[[^\]]*\])?\s*\{\s*([^{}]*)\}\s*\{[^{}]*\}\s*\{(.*)\}\s*$" % cmd, t, re.S)
+                if m:
+                    n = int(m.group(1)) if m.group(1).strip().lstrip("-").isdigit() else 1
+                    t = m.group(2).strip()
+                    if cmd == "multicolumn":
+                        cs = max(1, n)
+                    else:
+                        rs = max(1, abs(n))
+            t = re.sub(r"\s+\}", "}", re.sub(r"(?<!\\)\{\s+", "{", " ".join(t.split())))
+            cells.append({"row": r, "col": c, "row_span": rs, "col_span": cs, "text": t})
+            c += cs
+        r += 1
+    return cells
+
+
+def _letters(t: str) -> str:
+    """A cell's text as the letters and digits it prints: commands, braces and spacing left out."""
+    t = re.sub(r"\\[A-Za-z]+\*?", " ", t or "")
+    return re.sub(r"[^0-9A-Za-z\u00C0-\u024F\u0370-\u03FF]", "", t).lower()
+
+
+def _regrid(src: list, mine: list) -> list | None:
+    """[(author cell, region or None)] when every reader cell with text lies in one author cell's text; else None.
+
+    A text two author cells hold (`sentences` closes two split heads) goes to the one that continues the reader
+    cell above it in the same column, else to the first in a row not above the last one taken. An author cell no
+    reader cell reaches (a head row the reader read as prose above the table) keeps no region: the grid has its
+    text, and nothing is drawn twice."""
+    owner: dict[int, list] = {}
+    keys = [_letters(c["text"]) for c in src]
+    above: dict = {}                                     # reader column -> author cell last given there
+    last_row = -1
+    for m in sorted(mine, key=lambda m: (m.get("cell_row") or 0, m.get("cell_column") or 0)):
+        k = _letters(m.get("text"))
+        if not k:
+            continue
+        hits = [i for i, sk in enumerate(keys) if sk and k in sk]
+        if not hits:
+            return None
+        col = m.get("cell_column")
+        if len(hits) > 1:
+            if above.get(col) in hits:
+                hits = [above[col]]
+            else:
+                later = [i for i in hits if src[i]["row"] >= last_row]
+                hits = later[:1] or hits[:1]
+        i = hits[0]
+        owner.setdefault(i, []).append(m)
+        above[col] = i
+        last_row = max(last_row, src[i]["row"])
+    out = []
+    for i, c in enumerate(src):
+        if i not in owner:
+            out.append((c, None))
+            continue
+        bx = [_box(m) for m in owner[i]]
+        x0, y0, x1, y1 = min(b[0] for b in bx), min(b[1] for b in bx), max(b[2] for b in bx), max(b[3] for b in bx)
+        out.append((c, {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}))
+    return out
+
+
+def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
+    """A table of the PDF reading takes the author's cells from the tabular set in its box (SyncTeX), when the two
+    grids have the same rows and columns: each cell keeps its region (the judge draws a cell where the reader
+    measured it; the source has no box per cell) and takes the author's text, the reader's kept as text_pdf; the
+    table line keeps the author's tabular, normalised, as `latex_tabular`. A grid of another shape is left as read,
+    with the reason on the table line. Returns the number of tables merged."""
+    tall = 0.6 * src_page.get("page_height", 2750)
+    envs = []
+    for a, b, env in tabulars(tex):
+        bx = [_box(sl) for sl in src_page["lines"] if a < sl.get("source_line", 0) <= b]
+        bx = [x for x in bx if x[3] - x[1] <= tall]
+        if bx:
+            envs.append(((min(x[0] for x in bx), min(x[1] for x in bx), max(x[2] for x in bx), max(x[3] for x in bx)),
+                         env))
+    if not envs:
+        return 0
+    lines = page["lines"]
+    merged, used = 0, set()
+    for t in [l for l in lines if l.get("type") == "table"]:
+        x0, y0, x1, y1 = _box(t)
+        best, cover = None, 0.0
+        for k, ((a0, b0, a1, b1), env) in enumerate(envs):
+            v, h = min(y1, b1) - max(y0, b0), min(x1, a1) - max(x0, a0)
+            c = v / max(min(y1 - y0, b1 - b0), 1)
+            # EACH COVERS HALF OF THE OTHER'S WIDTH: two tables set side by side (measured: one tabular's box spanned
+            # both, and each took its 89 cells) match no single one
+            if v > 0 and h > 0 and h / max(x1 - x0, a1 - a0, 1) >= 0.5 and c > cover:
+                best, cover = k, c
+        if best is None or cover < 0.5 or best in used:
+            continue
+        used.add(best)
+        best = envs[best][1]
+        src = tabular_grid(best, macros)
+        mine = {(c.get("cell_row"), c.get("cell_column")): c for c in lines
+                if c.get("parent_id") == t.get("id") and c.get("type") in ("simple_cell", "complex_cell")}
+        if not src or not mine:
+            continue
+        shape = lambda cs: (1 + max(r + rs - 1 for r, _, rs, _ in cs), 1 + max(c + k - 1 for _, c, _, k in cs))
+        s_shape = shape([(c["row"], c["col"], c["row_span"], c["col_span"]) for c in src])
+        m_shape = shape([(r, k, int(c.get("cell_row_span") or 1), int(c.get("cell_col_span") or 1))
+                         for (r, k), c in mine.items()])
+        t["latex_tabular"] = latex_source.expand_math(best, macros)
+        if s_shape != m_shape:
+            # ANOTHER GRID: the reader split a cell over two rows (a \parbox, a p-column) or joined two. Each of its
+            # cells is given to the author's cell whose text holds it; an author cell's region is the union of its
+            # reader cells. Only when every reader cell with text finds one, and every author cell with text gets
+            # one; else the table stays as read.
+            regrid = _regrid(src, list(mine.values()))
+            if regrid is None:
+                t.setdefault("drill", {})["merge_refused"] = \
+                    f"grid {m_shape[0]}x{m_shape[1]}, source {s_shape[0]}x{s_shape[1]}, cells not matched by text"
+                continue
+            old = {id(c) for c in mine.values()}
+            at = min(i for i, l in enumerate(lines) if id(l) in old)
+            new = []
+            for k, (c, region) in enumerate(regrid):
+                if not c["text"]:
+                    continue
+                new.append({"id": f"{t.get('id')}-s{c['row']}-{c['col']}", "type": "simple_cell",
+                            "parent_id": t.get("id"), "cell_row": c["row"], "cell_column": c["col"],
+                            "cell_row_span": c["row_span"], "cell_col_span": c["col_span"], "text": c["text"],
+                            "drill": {"merged": "latexin table cell"}})
+                if region is not None:
+                    new[-1]["region"] = region          # else no key: the cell is in the grid, drawn nowhere
+            rest = [l for l in lines if id(l) not in old]
+            at = sum(1 for l in lines[:at] if id(l) not in old)
+            lines[:] = rest[:at] + new + rest[at:]
+            t["children_ids"] = [c["id"] for c in new]
+            t.setdefault("drill", {})["merged"] = \
+                f"latexin table, regridded {m_shape[0]}x{m_shape[1]} -> {s_shape[0]}x{s_shape[1]}"
+            t["cells_pdf"] = [{"row": c.get("cell_row"), "col": c.get("cell_column"), "text": c.get("text")}
+                              for c in mine.values()]
+            merged += 1
+            continue
+        n = 0
+        for c in src:
+            cell = mine.get((c["row"], c["col"]))
+            if cell is None:
+                continue
+            if cell.get("text") != c["text"]:
+                cell.setdefault("text_pdf", cell.get("text"))
+                cell["text"] = c["text"]
+                n += 1
+            cell["cell_row_span"], cell["cell_col_span"] = c["row_span"], c["col_span"]
+        t.setdefault("drill", {})["merged"] = f"latexin table, {n} cells"
+        merged += 1
+    return merged
+
+
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
           page_map: dict[int, int] | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
@@ -411,5 +600,6 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
             continue
         n = merge_page(p, src[cp], tex, macros)
         k = merge_inline(p, src[cp], tex, macros, formulas)
-        p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k}
+        t = merge_tables(p, src[cp], tex, macros)
+        p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k, "tables": t}
     return reading
