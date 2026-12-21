@@ -68,6 +68,7 @@ Some prose after the table closes the page.
     assert rec["ink"] >= merge.CROP_AGREE and rec["box"] == "SyncTeX"
     f = tmp_path / rec["file"]
     assert f.exists() and f.read_bytes().startswith(b"%PDF")
+    assert f.stat().st_size < 12_000, f.stat().st_size   # what the box shows: the whole page made 19,913 bytes
     import pypdf
     h = float(pypdf.PdfReader(str(f)).pages[0].mediabox.height)
     assert 30 < h < 75, h                     # three rows and their rules; not the caption, not the prose

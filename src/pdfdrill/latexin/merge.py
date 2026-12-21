@@ -12,6 +12,7 @@ Kept on a merged line: the PDF's text as `text_pdf`, the source lines as `source
 from __future__ import annotations
 
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -237,9 +238,24 @@ def _crop_pdf(src: str, page: int, box: tuple, out: Path) -> tuple:
     pg.cropbox = rect
     w = pypdf.PdfWriter()
     w.add_page(pg)
-    tmp = out.with_name(out.name + ".part")
-    with open(tmp, "wb") as fh:
+    whole = out.with_name(out.name + ".page.part")
+    with open(whole, "wb") as fh:
         w.write(fh)
+    # A CROP BOX HIDES THE PAGE, IT DOES NOT DROP IT: the file still carried the whole page's content and its 14
+    # fonts (268 KB a table). Ghostscript writes again only what the box shows (4 fonts, 28 KB; 136 pixels of
+    # 945,000 differ at 400 dpi, anti-aliasing).
+    from pdfdrill import pdf_reading
+    tmp = out.with_name(out.name + ".part")
+    gs = pdf_reading.gs_binary()
+    done = False
+    if gs:
+        r = subprocess.run([gs, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dUseCropBox",
+                            "-o", str(tmp), str(whole)], capture_output=True, timeout=120)
+        done = r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0
+    if done:
+        whole.unlink()
+    else:
+        whole.replace(tmp)
     tmp.replace(out)
     return l, b, rt, t, H
 
