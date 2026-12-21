@@ -1345,7 +1345,9 @@ def _font_glyph_names(pdf: Path) -> dict:
             for key in fonts:
                 try:
                     f = fonts[key].get_object()
-                    base = str(f.get("/BaseFont", "")).split("+")[-1]
+                    # pypdf's name keeps its "/": an untagged `/CMBX10` was keyed "/CMBX10" while the lookup asks
+                    # for the font as pdfplumber names it, "CMBX10" -- every untagged font's (cid:N) stayed unresolved
+                    base = str(f.get("/BaseFont", "")).lstrip("/").split("+")[-1]
                     if not base or base in out:
                         continue
                     enc = f.get("/Encoding")
