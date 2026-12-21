@@ -2205,6 +2205,12 @@ def _merge_radicals(glyphs: list[GlyphNode], rules: list[RuleNode], depth: int):
     for i, g in enumerate(glyphs):
         if i in consumed or not (g.glyphname or "").startswith("radical"):
             continue
+        # A root that DRAWS its vinculum is `_merge_overlines`'s, which hands the fraction under the bar down to the
+        # radicand. Paired here with that fraction's bar instead, the vinculum was left over and the span refused:
+        # arxiv.2605.12061 p27's `\sqrt{\frac{d_{full}}{n_G}}`, a vinculum at 556.4 from the sign's edge at 242.7.
+        if any(q.role == "overline" and abs(q.rect[0] - g.rect[2]) <= 0.6 * size
+               and g.rect[1] - size <= 0.5 * (q.rect[1] + q.rect[3]) <= g.rect[3] + size for q in rules):
+            continue
         for ri, r in enumerate(rules):
             if r.role != "fraction" or ri in used:
                 continue
@@ -2383,6 +2389,17 @@ def _merge_overlines(glyphs: list[GlyphNode],
             full = 0.9 * max(glyphs[k].size for k in idxs)
             base = next((glyphs[k] for k in idxs if glyphs[k].size >= full and glyphs[k].tex.kind != "bigop"
                          and glyphs[k].family != "math-extension"), glyphs[idxs[0]])
+            matrix, size_ = base.matrix, base.size
+            # ...and a root over a FRACTION has no glyph on the row: its first full-size glyph is the numerator's, and
+            # the root hung as a script of what stood before it (arxiv.2306.03667 p10's `4\pi^{\sqrt{\dfrac{K_\Phi}
+            # {\delta}}}`). TeX centres the bar on the maths axis, a quarter em over the row's baseline.
+            if cmd.startswith(r"\sqrt") and below[bi]:
+                row = min(0.5 * (q.rect[1] + q.rect[3]) for q in below[bi]) - 0.25 * base.size
+                if not any(glyphs[k].size >= full and abs(glyphs[k].baseline - row) < 0.15 * base.size for k in idxs):
+                    matrix = tuple(matrix[:5]) + (row,) + tuple(matrix[6:])
+                    # ...in the SIGN's size: a text-style fraction's numerator is a script size, and the root read as
+                    # a script of the `\pi` before it all the same
+                    size_ = max(size_, glyphs[i].size)
             # the box takes in the radical sign and its index too (glyph i is the group's leftmost)
             whole = list(idxs) + list(roots.get(i, [])) + [i]
             bar = bars[bi].rect   # and the bar: it overhangs the letters it covers
@@ -2393,9 +2410,9 @@ def _merge_overlines(glyphs: list[GlyphNode],
                       max([glyphs[k].rect[2] for k in whole] + [bar[2]]),
                       max(glyphs[k].rect[3] for k in whole)),
                 text=base.text, cid=-1, glyphname=base.glyphname,
-                fontname=base.fontname, family=base.family, size=base.size,
+                fontname=base.fontname, family=base.family, size=size_,
                 tex=TexToken(rf"{cmd}{{{inner}}}", "atom", None, "corpus"),
-                matrix=base.matrix, upright=base.upright,
+                matrix=matrix, upright=base.upright,
                 stream=min((glyphs[k].stream for k in idxs
                             if glyphs[k].stream >= 0), default=-1)))
             continue

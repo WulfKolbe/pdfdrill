@@ -2678,7 +2678,11 @@ def _spans_of(line: "LineNode") -> list[Span]:
             for r_i, r in enumerate(runs):
                 if not (r[0].is_math or id(r[0]) in mathish):
                     continue
-                d = min(abs(orph.rect[0] - x.rect[2]) for x in r)
+                # ...on either side of it: a radical stands BEFORE its radicand, its right edge on the first
+                # glyph's left (lib:477e5c4130b0 p405's `\sqrt{-P\widetilde{Q}}`, 146.3 to 146.3). Measured from its
+                # left edge only, it was 18.5pt from the run, stayed alone, and read `\overline{-P\widetilde{Q}}`
+                # with a `\sqrt{}` at the end of the line
+                d = min(min(abs(orph.rect[0] - x.rect[2]), abs(x.rect[0] - orph.rect[2])) for x in r)
                 if best_d is None or d < best_d:
                     best, best_d = r_i, d
             # ... but only to a run it genuinely ABUTS. A radical belonging
