@@ -27,6 +27,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Optional
+from . import pdfreader_info
 
 
 # ---------------------------------------------------------------------------
@@ -341,8 +342,7 @@ def _gs_base(gs: str, dpi: int, ext: str, *, gray: bool = False,
 def _page_count(pdf: Path) -> int:
     """Page count via pdfinfo; 0 when it cannot be determined (caller returns [])."""
     try:
-        out = subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                             text=True, timeout=60).stdout
+        out = (pdfreader_info.answer(["pdfinfo", str(pdf)]) or "")
     except (OSError, subprocess.SubprocessError):
         return 0
     for line in (out or "").splitlines():

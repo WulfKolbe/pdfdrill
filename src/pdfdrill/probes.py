@@ -95,6 +95,14 @@ def _run(cmd: list[str], timeout: float = 120.0) -> Optional[str]:
     return p.stdout if p.returncode == 0 else None
 
 
+def _declared(cmd: list[str]) -> Optional[str]:
+    """What `pdfinfo`, `pdffonts` and `pdfimages -list` printed, answered from one `pdfreader --info` reading
+    (T-0211, DESIGN D-13: pdfreader replaces pdfdrill's own PDF reading). None when pdfreader is missing or cannot
+    read the file, as a missing Poppler was."""
+    from . import pdfreader_info
+    return pdfreader_info.answer(cmd)
+
+
 def probe_document(pdf: Path, page_limit: "int | None" = -1) -> dict[str, Any]:
     """Run the probes. Every key is present; a failed probe is None, not absent
     — "we asked and got nothing" and "we never asked" are different, and only
@@ -106,7 +114,7 @@ def probe_document(pdf: Path, page_limit: "int | None" = -1) -> dict[str, Any]:
     """
     pdf = Path(pdf)
     limit = PROBE_PAGE_LIMIT if page_limit == -1 else page_limit
-    info_raw = _run(["pdfinfo", str(pdf)])
+    info_raw = _declared(["pdfinfo", str(pdf)])
     fields = parse_pdfinfo(info_raw) if info_raw is not None else None
 
     pages = None
@@ -123,8 +131,8 @@ def probe_document(pdf: Path, page_limit: "int | None" = -1) -> dict[str, Any]:
         text_raw = None
         fonts_raw = None
     else:
-        fonts_raw = _run(["pdffonts", str(pdf)])
-        images_raw = _run(["pdfimages", "-list", str(pdf)])
+        fonts_raw = _declared(["pdffonts", str(pdf)])
+        images_raw = _declared(["pdfimages", "-list", str(pdf)])
         text_raw = _run(["pdftotext", str(pdf), "-"])
     pages_text = split_pages(text_raw) if text_raw is not None else None
     return {

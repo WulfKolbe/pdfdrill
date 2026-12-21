@@ -106,7 +106,7 @@ def _classify_font_family(name: str) -> tuple[str, bool, bool, bool]:
 
 def fetch_fonts(pdf: Path) -> list[dict[str, Any]]:
     """Parse `pdffonts <pdf>` output into structured records."""
-    out = _run(["pdffonts", str(pdf)])
+    out = _declared(["pdffonts", str(pdf)])
     return _parse_pdffonts(out)
 
 
@@ -198,7 +198,7 @@ def fetch_pdfimages_list(pdf: Path, first: int | None = None,
     """Parse `pdfimages -list <pdf>` into records keyed by (page, obj_id);
     pages `first`..`last` only when given."""
     rng = (["-f", str(first)] if first else []) + (["-l", str(last)] if last else [])
-    out = _run(["pdfimages", "-list", *rng, str(pdf)], timeout=60)
+    out = _declared(["pdfimages", "-list", *rng, str(pdf)])
     return _parse_pdfimages_list(out)
 
 
@@ -489,6 +489,13 @@ def pix2latex_candidate_rects(
 # ---------------------------------------------------------------------------
 # Subprocess wrapper
 # ---------------------------------------------------------------------------
+
+def _declared(cmd: list[str]) -> str:
+    """The text `cmd` printed under Poppler, answered from `pdfreader --info` (T-0211); "" when it cannot, as a
+    missing tool was."""
+    from . import pdfreader_info
+    return pdfreader_info.answer(cmd) or ""
+
 
 def _run(cmd: list[str], timeout: int = 30) -> str:
     try:

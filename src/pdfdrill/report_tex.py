@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 from .text_escapes import CJK_TEXT_MACROS, text_spans
+from . import pdfreader_info
 
 _ESC = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$",
         "&": r"\&", "#": r"\#", "_": r"\_", "%": r"\%",
@@ -2881,8 +2882,7 @@ def page_height_bp(pdf: Path) -> float:
     options — 605's consumer needs the number the page actually has."""
     import subprocess
     try:
-        out = subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                             text=True).stdout
+        out = (pdfreader_info.answer(["pdfinfo", str(pdf)]) or "")
         m = re.search(r"Page size:\s+([\d.]+) x ([\d.]+) pts", out)
         return float(m.group(2)) if m else 0.0
     except Exception:
@@ -3042,8 +3042,7 @@ def auto_px2mm(pdf: Path) -> float | None:
     try:
         d = json.loads(lines.read_text(errors="replace"))
         px = d["pages"][0]["page_width"]
-        out = subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                             text=True, timeout=30).stdout
+        out = (pdfreader_info.answer(["pdfinfo", str(pdf)]) or "")
         m = _re.search(r"Page size:\s+([\d.]+) x ", out)
         return round(float(m.group(1)) * 25.4 / 72 / px, 5) if m else None
     except Exception:
@@ -4289,8 +4288,7 @@ def build_stamp(pdf_out: Path, findings: bool | None = None) -> dict:
     st = pdf_out.stat()
     pages = None
     try:
-        out = subprocess.run(["pdfinfo", str(pdf_out)], capture_output=True,
-                             text=True, timeout=60).stdout
+        out = (pdfreader_info.answer(["pdfinfo", str(pdf_out)]) or "")
         m = re.search(r"Pages:\s+(\d+)", out)
         pages = int(m.group(1)) if m else None
     except Exception:

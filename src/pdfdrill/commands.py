@@ -27,6 +27,7 @@ from .sidecar import Sidecar
 from .model_io import load_model, save_model
 from . import prompts
 from . import private
+from . import pdfreader_info
 
 
 # ---------------------------------------------------------------------------
@@ -1331,6 +1332,28 @@ def _font_glyph_names(pdf: Path) -> dict:
     Returns {} on any failure: an unresolved `(cid:N)` is a visible defect, a
     guessed glyph is a silent corruption.
     """
+    # T-0211: the fonts and their /Differences come from `pdfreader --info`, every font object once, as pdffonts lists
+    # them; the subset tag is cut off, so the key is the name pdfplumber gives the font.
+    inf = pdfreader_info.info(pdf)
+    if inf is None:
+        pdfreader_info.say_fallback(pdfreader_info.why_unavailable().split(":")[0] if pdfreader_info.binary() is None
+                                    else "pdfreader could not read a PDF")
+        return _font_glyph_names_pypdf(pdf)
+    out: dict[str, dict[int, str]] = {}
+    for f in (inf or {}).get("fonts") or []:
+        base = str(f.get("name") or "").lstrip("/").split("+")[-1]
+        if not base or base in out or not f.get("differences"):
+            continue
+        try:
+            out[base] = {int(k): str(v) for k, v in f["differences"].items()}
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+
+def _font_glyph_names_pypdf(pdf: Path) -> dict:
+    """The same from pypdf: the fallback while T-0211 runs, when pdfreader is missing or cannot read the file."""
     try:
         from pypdf import PdfReader
     except Exception:                                # noqa: BLE001
@@ -1368,8 +1391,6 @@ def _font_glyph_names(pdf: Path) -> dict:
     except Exception:                                # noqa: BLE001
         return {}
     return out
-
-
 
 def _pdfminer_char_dump(pdf: Path) -> dict:
     """Extract a born-digital CHARACTER dump with **pdfminer.six** in the shape
@@ -2881,8 +2902,7 @@ def bibkey_from_metadata(pdf: Path) -> str:
         info = {}
     if not info:
         try:
-            out = subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                                 text=True, timeout=20, errors="replace").stdout
+            out = (pdfreader_info.answer(["pdfinfo", str(pdf)]) or "")
         except Exception:                                   # noqa: BLE001
             return ""
         info = dict(
@@ -3161,6 +3181,13 @@ def cmd_doctor() -> str:
                         if ok_gd3 else _gd3.why_unavailable().split(".")[0]))
     except Exception as exc:                            # pragma: no cover
         lines.append(f"  [n/a] GLYPHDRILL3 — {exc}")
+
+    # T-0211: what a PDF declares (metadata, page sizes, destinations, fonts, images) comes from `pdfreader --info`
+    _pr = pdfreader_info.binary()
+    lines.append(f"  [{'OK ' if _pr else 'MISSING'}] pdfreader --info (pdfinfo/pdffonts/pdfimages -list; "
+                 f"measured at trunk {pdfreader_info.PINNED}) — "
+                 + (str(_pr) if _pr else pdfreader_info.why_unavailable().split(".")[0]
+                    + "; FALLING BACK to Poppler (pdfinfo, pdffonts, pdfimages) and pypdf"))
 
     lines.append("")
     lines.append("External detectors:")
@@ -18597,9 +18624,7 @@ def _probe_text_layer(pdf: Path, sc: "Sidecar | None" = None) -> tuple[bool, int
     n_fonts = probes.font_count(sc) if sc is not None else None
     if n_fonts is None:
         try:
-            fout = subprocess.run(["pdffonts", str(pdf)], capture_output=True,
-                                  text=True, timeout=30)
-            rows = fout.stdout.strip().splitlines()
+            rows = (pdfreader_info.answer(["pdffonts", str(pdf)]) or "").strip().splitlines()
             n_fonts = max(0, len(rows) - 2)  # minus the 2 header rows
         except Exception:
             n_fonts = 0
@@ -19187,9 +19212,7 @@ def cmd_fonts(pdf: Path, force: bool = False) -> str:
     probes.ensure(pdf, sc)                 # acquisition ran this; older docs
     listing = probes.pdffonts_list(sc)
     if listing is None:                    # deferred (huge doc) or no probe
-        listing = subprocess.run(
-            ["pdffonts", str(pdf)], capture_output=True, text=True, timeout=60,
-        ).stdout
+        listing = (pdfreader_info.answer(["pdffonts", str(pdf)]) or "")
 
     fonts = []
     lines = listing.strip().splitlines()

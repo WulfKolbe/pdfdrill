@@ -106,6 +106,13 @@ def _parse_pdfinfo_kv(stdout: str) -> dict[str, str]:
 # Subprocess wrappers
 # ---------------------------------------------------------------------------
 
+def _declared(cmd: list[str]) -> str:
+    """The text `cmd` printed under Poppler, answered from `pdfreader --info` (T-0211); "" when it cannot, as a
+    missing tool was."""
+    from . import pdfreader_info
+    return pdfreader_info.answer(cmd) or ""
+
+
 def _run(cmd: list[str], timeout: int = 30) -> str:
     """Run a subprocess command and return stdout (empty on failure)."""
     try:
@@ -124,7 +131,7 @@ def fetch_pdfinfo_struct(pdf: Path) -> dict[str, Any]:
     info = _empty_pdfinfo()
     info["size_in_bytes"] = pdf.stat().st_size
 
-    base = _parse_pdfinfo_kv(_run(["pdfinfo", "-isodates", str(pdf)]))
+    base = _parse_pdfinfo_kv(_declared(["pdfinfo", "-isodates", str(pdf)]))
     custom = _parse_pdfinfo_kv(_run(["pdfinfo", "-custom", "-isodates", str(pdf)]))
 
     merged: dict[str, str] = {}
@@ -277,7 +284,7 @@ def fetch_dests(pdf: Path) -> list[dict[str, Any]]:
 
     Output format:  `   1 [ XYZ   78  714 null      ] "Doc-Start"`
     """
-    out = _run(["pdfinfo", "-dests", str(pdf)], timeout=60)
+    out = _declared(["pdfinfo", "-dests", str(pdf)])
     dests: list[dict[str, Any]] = []
     for line in out.splitlines():
         m = _DEST_LINE_RE.match(line)

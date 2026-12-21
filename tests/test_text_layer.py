@@ -1,6 +1,6 @@
 """
 Tests for the text-layer / OCR-mandatory detection in `pdfdrill size`
-(_probe_text_layer + _format_size). Subprocess calls (pdffonts/pdftotext) are
+(_probe_text_layer + _format_size). Subprocess calls (pdffonts via pdfreader, pdftotext) are
 monkeypatched so no real PDF is needed.
 """
 import sys
@@ -33,6 +33,8 @@ def _patch(monkeypatch, *, fonts_rows: int, page1_text: str,
             return _Run(page1_text if last == "1" else sampled)
         return _Run("")
     monkeypatch.setattr(commands.subprocess, "run", fake_run)
+    # pdffonts' table comes from `pdfreader --info` (T-0211)
+    monkeypatch.setattr(commands.pdfreader_info, "answer", lambda cmd, **kw: fake_run(cmd).stdout)
 
 
 def test_scan_no_text_no_fonts_needs_ocr(monkeypatch):

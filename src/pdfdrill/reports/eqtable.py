@@ -51,6 +51,7 @@ from pathlib import Path
 from .. import eqlist as _el
 from .. import report_tex as rt
 from . import tex as T
+from .. import pdfreader_info
 
 
 def _rect_cell(r: dict) -> str:
@@ -150,8 +151,7 @@ def _crops_for(data: dict, out_dir: Path, dpi: int = 400, *,
         sizes = (refs.get(doc) or {}).get("page_sizes") or {}
         wpt = hpt = None
         try:
-            info = subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                                  text=True, timeout=60).stdout
+            info = (pdfreader_info.answer(["pdfinfo", str(pdf)]) or "")
             size = [l for l in info.splitlines() if l.startswith("Page size")][0]
             wpt, hpt = float(size.split()[2]), float(size.split()[4])
         except Exception:                                    # noqa: BLE001

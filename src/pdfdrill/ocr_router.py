@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional
+from . import pdfreader_info
 
 # Lane names, in contract order. The tuple IS the order — a reader deciding
 # whether a lane is "above" another must not have to read the function.
@@ -502,8 +503,7 @@ def font_names_for(pdf) -> list:
     """Embedded font names, from poppler's `pdffonts`."""
     import subprocess
     try:
-        out = subprocess.run(["pdffonts", str(pdf)], capture_output=True,
-                             text=True, timeout=60).stdout
+        out = (pdfreader_info.answer(["pdffonts", str(pdf)]) or "")
     except Exception:                                        # noqa: BLE001
         return []
     return [l.split()[0] for l in out.splitlines()[2:] if l.split()]

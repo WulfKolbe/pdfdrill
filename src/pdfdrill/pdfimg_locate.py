@@ -68,22 +68,20 @@ def _which(name: str) -> Optional[str]:
 
 
 def run_pdfinfo(pdf_path: str) -> str:
-    """Return per-page `pdfinfo` text (forces per-page Page/rot lines)."""
-    n = 1
-    try:
-        head = subprocess.run(["pdfinfo", pdf_path], capture_output=True,
-                              text=True, check=True).stdout
-        m = re.search(r"^Pages:\s+(\d+)", head, re.M)
-        if m:
-            n = int(m.group(1))
-    except Exception:
-        pass
-    out = subprocess.run(["pdfinfo", "-f", "1", "-l", str(n), pdf_path],
-                         capture_output=True, text=True, check=True)
-    return out.stdout
+    """Return per-page `pdfinfo` text (forces per-page Page/rot lines), answered by `pdfreader --info` (T-0211)."""
+    from . import pdfreader_info
+    head = pdfreader_info.answer(["pdfinfo", pdf_path]) or ""
+    m = re.search(r"^Pages:\s+(\d+)", head, re.M)
+    n = int(m.group(1)) if m else 1
+    out = pdfreader_info.answer(["pdfinfo", "-f", "1", "-l", str(n), pdf_path])
+    if out is None:
+        raise RuntimeError(pdfreader_info.why_unavailable() or f"pdfreader could not read {pdf_path}")
+    return out
 
 
 def run_pdfimages_list(pdf_path: str) -> str:
+    # Stays with Poppler while the extraction below does (T-0211, open): the files it writes are named by this list's
+    # `num`, which counts the inline images and soft masks `pdfreader --info` does not list.
     out = subprocess.run(["pdfimages", "-list", pdf_path],
                          capture_output=True, text=True, check=True)
     return out.stdout

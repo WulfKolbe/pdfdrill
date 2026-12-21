@@ -20,6 +20,13 @@ from pdfdrill import probes
 
 
 # ------------------------------------------------------------- page splitting
+
+def _fake_tools(monkeypatch, fake):
+    """Every tool the probe calls answers from `fake`: pdftotext through `_run`, the declared data (pdfinfo, pdffonts,
+    pdfimages -list) through `_declared`, which pdfreader answers (T-0211)."""
+    monkeypatch.setattr(probes, "_run", fake)
+    monkeypatch.setattr(probes, "_declared", lambda cmd: fake(cmd))
+
 def test_a_form_feed_terminates_a_page_it_does_not_separate_them():
     """pdftotext ends every page with \\f, including the last — so a naive
     split reports one page too many on every document."""
@@ -186,7 +193,7 @@ def test_ensure_probes_once_and_is_then_a_sidecar_read(tmp_path, monkeypatch):
     sc = _SC(blob_dir=tmp_path / 'blob')
     assert probes.ensure(pdf, sc) is True
     calls = []
-    monkeypatch.setattr(probes, "_run", lambda *a, **k: calls.append(a) or None)
+    _fake_tools(monkeypatch, lambda *a, **k: calls.append(a) or None)
     assert probes.ensure(pdf, sc) is False         # already probed
     assert calls == []                             # and no subprocess was run
 
@@ -286,7 +293,7 @@ def test_a_huge_document_still_gets_pdfinfo_but_defers_the_linear_probes(monkeyp
         seen.append(cmd[0])
         return "Pages: 11232\n" if cmd[0] == "pdfinfo" else "x"
 
-    monkeypatch.setattr(probes, "_run", fake_run)
+    _fake_tools(monkeypatch, fake_run)
     p = probes.probe_document(Path("big.pdf"))
     assert seen == ["pdfinfo"]                       # the linear ones never ran
     assert p["pdfinfo"]["Pages"] == "11232"
@@ -297,7 +304,7 @@ def test_a_huge_document_still_gets_pdfinfo_but_defers_the_linear_probes(monkeyp
 def test_deferred_is_not_the_same_as_failed(monkeypatch, tmp_path):
     """A deferred probe must stay askable. Recording it as a failure would make
     it indistinguishable from "pdftotext is broken here" and nothing would retry."""
-    monkeypatch.setattr(probes, "_run", lambda cmd, timeout=120.0:
+    _fake_tools(monkeypatch, lambda cmd, timeout=120.0:
                         "Pages: 11232\n" if cmd[0] == "pdfinfo" else "x")
     sc = _SC(blob_dir=tmp_path)
     probes.store(sc, probes.probe_document(Path("big.pdf")))
@@ -314,14 +321,14 @@ def test_a_document_under_the_cap_is_probed_in_full(monkeypatch):
         seen.append(cmd[0])
         return "Pages: 110\n" if cmd[0] == "pdfinfo" else "a\fb\f"
 
-    monkeypatch.setattr(probes, "_run", fake_run)
+    _fake_tools(monkeypatch, fake_run)
     p = probes.probe_document(Path("ok.pdf"))
     assert seen == ["pdfinfo", "pdffonts", "pdfimages", "pdftotext"]
     assert p["page_text"] == ["a", "b"] and p["deferred"] == []
 
 
 def test_the_cap_is_settable_for_a_caller_that_wants_the_whole_thing(monkeypatch):
-    monkeypatch.setattr(probes, "_run", lambda cmd, timeout=120.0:
+    _fake_tools(monkeypatch, lambda cmd, timeout=120.0:
                         "Pages: 900\n" if cmd[0] == "pdfinfo" else "a\f")
     assert probes.probe_document(Path("b.pdf"))["deferred"] != []
     assert probes.probe_document(Path("b.pdf"), page_limit=None)["deferred"] == []
@@ -358,14 +365,14 @@ def test_pdffonts_runs_with_the_others_under_the_cap(monkeypatch):
         seen.append(cmd[0])
         return "Pages: 110\n" if cmd[0] == "pdfinfo" else "name type\n---\nCMR10 Type1\n"
 
-    monkeypatch.setattr(probes, "_run", fake_run)
+    _fake_tools(monkeypatch, fake_run)
     p = probes.probe_document(Path("ok.pdf"))
     assert "pdffonts" in seen
     assert p["pdffonts_raw"].startswith("name type")
 
 
 def test_pdffonts_defers_with_the_other_linear_probes(monkeypatch):
-    monkeypatch.setattr(probes, "_run", lambda cmd, timeout=120.0:
+    _fake_tools(monkeypatch, lambda cmd, timeout=120.0:
                         "Pages: 11232\n" if cmd[0] == "pdfinfo" else "x")
     p = probes.probe_document(Path("big.pdf"))
     assert p["pdffonts_raw"] is None
