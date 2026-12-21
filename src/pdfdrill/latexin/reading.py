@@ -1,0 +1,143 @@
+r"""The author's LaTeX source as a lines.json reading: each source line with the page and box the engine put it on.
+
+T-0214 (DESIGN D-14). The source is copied into a private build folder (never written where it lies), its \input and
+\include files are inlined into one file (so one numbering of lines serves the source layer), and that file is
+compiled twice with `-synctex=1`: pdflatex, else xelatex. SyncTeX then says, for each source line, on which page and in
+which rectangle its material was set. A source line whose material falls on two pages gives one line per page.
+
+The reading is in the drill's lines.json shape and space (pixels at PX_PER_PT, top-left origin) so the docmodel can
+merge it with the PDF reading by box. Whether a page of the compile matches the library PDF's page is NOT decided
+here: the merge checks that by ink (measured on 10 documents: 7 compile to the same ink, 3 differ by fonts or build
+path; TEN-LINES in the task).
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+
+from pdfdrill import latex_source
+from pdfdrill.latexin import synctex
+
+#: the drill's lines.json scale (250 dpi)
+PX_PER_PT = 250 / 72
+ENGINES = ("pdflatex", "xelatex")
+_DISPLAY = re.compile(r"\\begin\{(equation|align|gather|multline|eqnarray|displaymath|alignat|flalign)\*?\}"
+                      r"|\\\[|^\s*\$\$")
+_DISPLAY_END = re.compile(r"\\end\{(equation|align|gather|multline|eqnarray|displaymath|alignat|flalign)\*?\}"
+                          r"|\\\]|\$\$\s*$")
+_HEAD = re.compile(r"^\s*\\(part|chapter|section|subsection|subsubsection|paragraph)\*?[\[{]")
+_CAPTION = re.compile(r"^\s*\\caption[\[{]")
+
+
+@dataclass
+class Compiled:
+    tex: str                 #: the expanded source, as compiled
+    pdf: str                 #: the compile's PDF
+    engine: str
+    synctex: str
+
+
+class CompileFailed(RuntimeError):
+    pass
+
+
+def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeout: int = 600) -> Compiled:
+    """Copy `src_dir` to `build_dir`, inline its inputs and compile with SyncTeX. Raises CompileFailed with the
+    engine's first error line."""
+    build_dir = os.path.abspath(build_dir)
+    if os.path.exists(build_dir):
+        shutil.rmtree(build_dir)
+    shutil.copytree(src_dir, build_dir)
+    if main is None:
+        texs = {}
+        for dp, _, fs in os.walk(build_dir):
+            for f in fs:
+                if f.endswith(".tex"):
+                    p = os.path.join(dp, f)
+                    texs[os.path.relpath(p, build_dir)] = open(p, encoding="utf-8", errors="replace").read()
+        main = latex_source.main_tex_from_readme(build_dir) or latex_source.find_main_tex(texs)
+        if main is None:
+            raise CompileFailed("no main .tex")
+    main_path = main if os.path.isabs(main) or os.path.exists(main) else os.path.join(build_dir, main)
+    main_path = os.path.abspath(main_path)
+    base = os.path.dirname(main_path)
+    text = latex_source.expand_inputs(main_path, base, keep_comments=True)
+    out = os.path.join(base, "latexin-main.tex")
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    # the author's bibliography is named after the author's main file; the compile is named latexin-main
+    bbl = os.path.splitext(main_path)[0] + ".bbl"
+    if os.path.exists(bbl):
+        shutil.copyfile(bbl, os.path.join(base, "latexin-main.bbl"))
+    err = ""
+    for eng in ENGINES:
+        ok = True
+        for _ in range(2):                                   # twice: references and page breaks settle
+            r = subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "-halt-on-error", "latexin-main.tex"],
+                               cwd=base, capture_output=True, timeout=timeout)
+            ok = r.returncode == 0
+            if not ok:
+                break
+        if ok:
+            return Compiled(out, os.path.join(base, "latexin-main.pdf"), eng,
+                            os.path.join(base, "latexin-main.synctex.gz"))
+        log = os.path.join(base, "latexin-main.log")
+        if os.path.exists(log):
+            err = next((l for l in open(log, errors="replace") if l.startswith("!")), err).strip()
+    raise CompileFailed(err or "compile failed")
+
+
+def _types(lines: list[str]) -> list[str]:
+    """A type per source line: math inside a display, section_header, caption, else text."""
+    out, inside = [], False
+    for ln in lines:
+        opens, closes = bool(_DISPLAY.search(ln)), bool(_DISPLAY_END.search(ln))
+        if inside or opens:
+            out.append("math")
+        elif _HEAD.match(ln):
+            out.append("section_header")
+        elif _CAPTION.match(ln):
+            out.append("caption")
+        else:
+            out.append("text")
+        if opens and not (closes and _DISPLAY_END.search(ln).start() > _DISPLAY.search(ln).start()):
+            inside = True
+        elif closes:
+            inside = False
+    return out
+
+
+def _page_sizes(pdf: str) -> list[tuple[float, float]]:
+    from pypdf import PdfReader
+    return [(float(p.mediabox.width), float(p.mediabox.height)) for p in PdfReader(pdf).pages]
+
+
+def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
+    """The compile as a lines.json reading: one line per (source line, page) that set any material."""
+    src = open(c.tex, encoding="utf-8").read().splitlines()
+    types = _types(src)
+    st = synctex.read(c.synctex)
+    tag = next((t for t, n in st.inputs.items() if os.path.realpath(n) == os.path.realpath(c.tex)), None)
+    sizes = _page_sizes(c.pdf)
+    pages = []
+    for pno, (w, h) in enumerate(sizes, 1):
+        lines = []
+        for (t, line, pg), (x0, y0, x1, y1) in sorted(st.boxes.items(), key=lambda kv: (kv[1][1], kv[1][0])):
+            if t != tag or pg != pno or not (1 <= line <= len(src)):
+                continue
+            box = [round(x0 * PX_PER_PT), round(y0 * PX_PER_PT), round(x1 * PX_PER_PT), round(y1 * PX_PER_PT)]
+            lines.append({
+                "id": f"p{pno}s{line}", "type": types[line - 1], "line": len(lines) + 1,
+                "cnt": [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]],
+                "region": {"top_left_x": box[0], "top_left_y": box[1],
+                           "width": box[2] - box[0], "height": box[3] - box[1]},
+                "text": src[line - 1], "source_line": line,
+                "drill": {"source": f"latexin {c.engine} synctex"},
+            })
+        pages.append({"image_id": f"{stem}-{pno:02d}", "page": pno, "page_width": round(w * PX_PER_PT),
+                      "page_height": round(h * PX_PER_PT), "px_per_pt": round(PX_PER_PT, 6),
+                      "source": "latexin", "lines": lines})
+    return {"source": "latexin", "engine": c.engine, "pages": pages}

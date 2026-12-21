@@ -166,24 +166,37 @@ def _clean_frontmatter(s: str) -> str:
 
 
 def expand_inputs(main_path: str, base_dir: str, _depth: int = 0,
-                  _seen: set | None = None, max_depth: int = 12) -> str:
-    """Inline \\input/\\include recursively; strip comments. Returns full text."""
+                  _seen: set | None = None, max_depth: int = 12,
+                  keep_comments: bool = False) -> str:
+    """Inline \\input/\\include recursively; strip comments. Returns full text.
+
+    `keep_comments=True` is for text that is COMPILED again (latexin): TeX drops a comment together with its line
+    end, so a comment-only line vanishes, where stripping leaves an empty line, which is a paragraph break, and
+    `\\affiliation{..%\n..}` stops compiling. Kept, the comments are TeX's to read, and `\\include` keeps the page
+    break before and after it."""
     _seen = _seen if _seen is not None else set()
     rp = os.path.realpath(main_path)
     if _depth > max_depth or rp in _seen or not os.path.exists(main_path):
         return ""
     _seen.add(rp)
-    text = strip_comments(open(main_path, encoding="utf-8", errors="replace").read())
+    text = open(main_path, encoding="utf-8", errors="replace").read()
+    if not keep_comments:
+        text = strip_comments(text)
 
     def repl(m: re.Match) -> str:
-        name = m.group(1).strip()
+        if keep_comments and re.search(r"(?<!\\)%", m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]):
+            return m.group(0)                     # inside a comment: not an input
+        name = m.group(2).strip()
         for cand in (name, name + ".tex"):
             p = os.path.join(base_dir, cand)
             if os.path.exists(p):
-                return expand_inputs(p, base_dir, _depth + 1, _seen, max_depth)
+                body = expand_inputs(p, base_dir, _depth + 1, _seen, max_depth, keep_comments)
+                if keep_comments and m.group(1) == "include":
+                    return "\\clearpage\n" + body + "\n\\clearpage "
+                return body
         return ""  # missing include → drop
 
-    return re.sub(r"\\(?:input|include)\s*\{([^}]+)\}", repl, text)
+    return re.sub(r"\\(input|include)\s*\{([^}]+)\}", repl, text)
 
 
 def main_tex_from_readme(src_dir: str) -> str | None:
