@@ -1,0 +1,76 @@
+r"""Each table and drawing is cut from the author's own compile as a vector PDF, where its page prints the PDF's ink
+(T-0214, latexout's pictures). The crop is kept only where it agrees by ink with the same rectangle of the PDF."""
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill.latexin import merge, reading  # noqa: E402
+
+
+def test_a_nested_tabular_does_not_close_the_outer_one():
+    tex = "a\n\\begin{tabular}{c}\n\\multirow{2}{*}{\\begin{tabular}{c}x\\\\y\\end{tabular}} \\\\\nz\n\\end{tabular}\n"
+    assert [e[:3] for e in merge.environments(tex)] == [(2, 5, "tabular")]
+    assert [(a, b) for a, b, _ in merge.tabulars(tex)] == [(2, 5)]
+
+
+def test_a_box_scaled_at_shipout_is_known():
+    tex = ("\\resizebox{\\linewidth}{!}{%\n\\begin{tabular}{c}a\\end{tabular}}\n"
+           "\\begin{tabular}{c}b\\end{tabular}\n"
+           "\\begin{adjustbox}{width=\\linewidth}\n\\begin{tikzpicture}\\end{tikzpicture}\n\\end{adjustbox}\n")
+    assert [e[3] for e in merge.environments(tex)] == [True, False, True]
+
+
+def test_an_edge_on_a_caption_moves_back_to_the_table():
+    q = merge.DPI / 72
+    a = np.zeros((int(200 * q), int(200 * q)), bool)
+    a[int(40 * q):int(48 * q), int(20 * q):int(180 * q)] = True       # a caption line
+    a[int(51.5 * q):int(52 * q), int(20 * q):int(180 * q)] = True     # the table's top rule, 3.5 pt below it
+    a[int(60 * q):int(120 * q), int(20 * q):int(180 * q)] = True      # the table
+    x0, y0, x1, y1 = merge._open_edges(a, (16, 51.5 - 4, 184, 124))
+    assert 48 <= y0 < 51.5, y0                                         # between caption and rule: neither cut nor taken
+
+
+@pytest.mark.skipif(not (shutil.which("pdflatex") and shutil.which("gs")), reason="no pdflatex or gs")
+def test_a_table_is_cut_from_the_compile_and_agrees_with_the_page(tmp_path):
+    pdfreader = pytest.importorskip("pdfreader.docmodel_six")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(r"""\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+Some prose before the table, long enough to be a paragraph of its own on the page.
+\begin{table}[h]
+\centering
+\caption{The results.}
+\begin{tabular}{|l|r|r|}
+\hline
+Model & Accuracy & Recall \\ \hline
+Baseline & 71.2 & 64.0 \\ \hline
+Ours & 83.5 & 79.9 \\ \hline
+\end{tabular}
+\end{table}
+Some prose after the table closes the page.
+\end{document}
+""")
+    c = reading.compile_source(str(src), str(tmp_path / "build"))
+    r = pdfreader.to_lines_json(pdfreader.build(c.pdf))
+    crops = tmp_path / "paper.crops"
+    merge.merge(r, reading.to_lines_json(c), open(c.tex).read(), str(Path(c.tex).parent), c.pdf, c.pdf,
+                crops_dir=str(crops))
+    page = r["pages"][0]
+    kept = [x for x in page.get("crops", []) if "file" in x]
+    assert page["merge"]["crops"] == 1 and len(kept) == 1, page.get("crops")
+    rec = kept[0]
+    assert rec["ink"] >= merge.CROP_AGREE and rec["box"] == "SyncTeX"
+    f = tmp_path / rec["file"]
+    assert f.exists() and f.read_bytes().startswith(b"%PDF")
+    import pypdf
+    h = float(pypdf.PdfReader(str(f)).pages[0].mediabox.height)
+    assert 30 < h < 75, h                     # three rows and their rules; not the caption, not the prose
+    tables = [l for l in page["lines"] if l.get("type") == "table"]
+    if tables:
+        assert tables[0].get("crop") == rec["file"]

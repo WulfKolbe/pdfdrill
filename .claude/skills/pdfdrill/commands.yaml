@@ -203,7 +203,10 @@ commands:
     into it and kept for audit.
     A table takes the author''s cells from the tabular set in its box: the same grid keeps the reader''s
     cell regions; another grid (a cell split over two rows) is rebuilt from the author''s cells, each
-    placed over the reader cells its text holds; the normalised tabular is kept as latex_tabular. On a page of other ink (other fonts, another build) no box holds:
+    placed over the reader cells its text holds; the normalised tabular is kept as latex_tabular.
+    Each table and drawing (tabular, tikzpicture, tikzcd) on such a page is cut from the author''s compile
+    as a vector PDF into <stem>.crops/, at its SyncTeX box (in a scaled box, the reader''s table at the
+    box''s proportions), edges on clear rows; kept only where it agrees by ink with the PDF (0.95). On a page of other ink (other fonts, another build) no box holds:
     a formula takes the author''s only when it reads exactly alike, by text, with the source set on
     the compile''s page and its neighbours.
     Prose is untouched. Free, keyless, offline. T-0214; the board''s "merged" column.'

@@ -25395,9 +25395,12 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
     reading = _json.loads(lj.read_text(encoding="utf-8"))
     first = page or 1
     page_map = {p["page"]: first + i for i, p in enumerate(reading.get("pages", []))}
-    merged = _lm.merge(reading, _lr.to_lines_json(c), Path(c.tex).read_text(encoding="utf-8"),
-                       str(Path(c.tex).parent), str(pdf), c.pdf, page_map)
     base = pdf.name[:-4] if pdf.name.lower().endswith(".pdf") else pdf.name
+    crops = pdf.parent / f"{base}.crops"
+    for old in crops.glob("p*-l*.pdf") if crops.is_dir() else ():
+        old.unlink()                                       # this command's own crops of an earlier run
+    merged = _lm.merge(reading, _lr.to_lines_json(c), Path(c.tex).read_text(encoding="utf-8"),
+                       str(Path(c.tex).parent), str(pdf), c.pdf, page_map, crops_dir=str(crops))
     out = pdf.parent / f"{base}.merged.lines.json"
     tmp = out.with_name(out.name + ".part")
     tmp.write_text(_json.dumps(merged, ensure_ascii=False), encoding="utf-8")
@@ -25408,10 +25411,15 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
         ink = f"ink {m['ink']:.3f}" if "ink" in m else "no ink check"
         rows.append(f"  page {p['page']} (compile page {page_map.get(p['page'])}): {ink}, "
                     f"{m.get('merged', 0)} display(s), {m.get('inline', 0)} inline formula(s) and "
-                    f"{m.get('tables', 0)} table(s) merged" + (f" — {m['why']}" if m.get("why") else ""))
+                    f"{m.get('tables', 0)} table(s) merged"
+                    + (f"; {m['crops']} crop(s) cut, {m['crops_refused']} refused by ink" if "crops" in m else "")
+                    + (f" — {m['why']}" if m.get("why") else ""))
     n = sum(p.get("merge", {}).get("merged", 0) for p in merged.get("pages", []))
     k = sum(p.get("merge", {}).get("inline", 0) for p in merged.get("pages", []))
     t = sum(p.get("merge", {}).get("tables", 0) for p in merged.get("pages", []))
+    k_crops = sum(p.get("merge", {}).get("crops", 0) for p in merged.get("pages", []))
     how = "took the compile from the cache" if cached else "compiled the author's source"
     return (f"mergesource: {how} ({c.engine}, SyncTeX; {Path(c.tex).parent}); {n} display(s), {k} inline "
-            f"formula(s) and {t} table(s) of the PDF reading now carry the author's LaTeX. Wrote {out.name}.\n" + "\n".join(rows))
+            f"formula(s) and {t} table(s) of the PDF reading now carry the author's LaTeX. Wrote {out.name}"
+            + (f" and {k_crops} crop(s) of tables and drawings from the author's compile into {crops.name}/" if k_crops else "")
+            + ".\n" + "\n".join(rows))

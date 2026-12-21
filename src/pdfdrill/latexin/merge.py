@@ -79,15 +79,26 @@ def displays(tex: str) -> list[tuple[int, int, str]]:
     return out
 
 
-def _ink(pdf: str, page: int, work: Path) -> np.ndarray:
+DPI = 400
+
+
+def _raster(pdf: str, page: int, work: Path) -> np.ndarray:
+    """The page's ink at 400 dpi (Ghostscript, the one rasterizer)."""
     from pdfdrill import pdf_reading
-    p = pdf_reading.rasterize(Path(pdf), work, pages=[page], dpi=400, fmt="pgm")[0]
+    p = pdf_reading.rasterize(Path(pdf), work, pages=[page], dpi=DPI, fmt="pgm")[0]
     b = p.read_bytes()
     m = re.match(rb"P5\s+(?:#[^\n]*\n\s*)*(\d+)\s+(\d+)\s+\d+\s", b)
     w, h = int(m.group(1)), int(m.group(2))
-    a = np.frombuffer(b[m.end():m.end() + w * h], np.uint8).reshape(h, w) < 128
-    h4, w4 = h // 4, w // 4                              # 400 dpi -> 100 dpi: a cell is ink if any pixel is
+    return np.frombuffer(b[m.end():m.end() + w * h], np.uint8).reshape(h, w) < 128
+
+
+def _down(a: np.ndarray) -> np.ndarray:
+    h4, w4 = a.shape[0] // 4, a.shape[1] // 4             # 400 dpi -> 100 dpi: a cell is ink if any pixel is
     return a[:h4 * 4, :w4 * 4].reshape(h4, 4, w4, 4).any(axis=(1, 3))
+
+
+def _ink(pdf: str, page: int, work: Path) -> np.ndarray:
+    return _down(_raster(pdf, page, work))
 
 
 def _grow(a: np.ndarray) -> np.ndarray:
@@ -96,14 +107,218 @@ def _grow(a: np.ndarray) -> np.ndarray:
     return g
 
 
-def ink_agrees(pdf: str, page: int, compiled: str, cpage: int) -> float:
-    """The share of each page's ink within 1 px (100 dpi) of the other's, the smaller of the two; 0 on a size clash."""
-    with tempfile.TemporaryDirectory() as d:
-        a = _ink(pdf, page, Path(d) / "a")
-        b = _ink(compiled, cpage, Path(d) / "b")
+def _agree(a: np.ndarray, b: np.ndarray) -> float:
+    """The share of each image's ink within 1 px (100 dpi) of the other's, the smaller of the two; 0 on a size
+    clash."""
+    a, b = _down(a), _down(b)
     if a.shape != b.shape:
         return 0.0
     return float(min((a & _grow(b)).sum() / max(a.sum(), 1), (b & _grow(a)).sum() / max(b.sum(), 1)))
+
+
+def ink_pages(pdf: str, page: int, compiled: str, cpage: int) -> tuple[float, np.ndarray, np.ndarray]:
+    """(agreement, the PDF page's raster, the compile page's raster), both at 400 dpi."""
+    with tempfile.TemporaryDirectory() as d:
+        a = _raster(pdf, page, Path(d) / "a")
+        b = _raster(compiled, cpage, Path(d) / "b")
+    return _agree(a, b), a, b
+
+
+def ink_agrees(pdf: str, page: int, compiled: str, cpage: int) -> float:
+    """The share of each page's ink within 1 px (100 dpi) of the other's, the smaller of the two; 0 on a size clash."""
+    return ink_pages(pdf, page, compiled, cpage)[0]
+
+
+# ---------------------------------------------------------------------------------------------------------- crops
+#: the environments cut from the author's compile as pictures: a table and a drawing are set by TeX exactly once,
+#: and the page TeX set is the picture (the normalised .tex carries the text; the crop carries the look)
+CROP_ENVS = re.compile(r"\\begin\{(tabular\*?|tabularx|tabulary|tikzpicture|tikzcd)\}")
+CROP_AGREE = 0.95
+#: rules (\toprule, \hline) sit this far outside the rows' boxes
+CROP_MARGIN = 4.0
+
+
+_SCALERS = re.compile(r"\\(resizebox\*?|scalebox|rotatebox|adjustbox)\s*(?:\[[^\]]*\])?\s*\{|\\begin\{adjustbox\}")
+
+
+def _scaled(tex: str, s: int, e: int) -> bool:
+    """True when the text [s, e) stands inside a box that is scaled when shipped out (`\\resizebox`, `\\scalebox`,
+    `adjustbox`): SyncTeX records the boxes in it at their size before scaling (measured: a row 218 pt wide printed
+    173 pt)."""
+    for m in _SCALERS.finditer(tex, max(0, s - 2000), s):
+        if m.group(0).startswith("\\begin"):
+            end = _env_end(tex, "adjustbox", m.end())
+            if end >= e:
+                return True
+            continue
+        # the box's last brace argument holds the material: the scope runs to the brace that closes the group
+        # opened after the command's arguments; enough to ask whether [s, e) lies before the group closing at depth 0
+        depth, i = 0, m.start()
+        while i < s:
+            depth += (tex[i] == "{") - (tex[i] == "}")
+            i += 1
+        if depth > 0:
+            j, d = s, depth
+            while j < len(tex) and d > 0:
+                d += (tex[j] == "{") - (tex[j] == "}")
+                j += 1
+            if j >= e:
+                return True
+    return False
+
+
+def environments(tex: str, pattern: re.Pattern = CROP_ENVS) -> list[tuple[int, int, str, bool]]:
+    """[(first line, last line, name, scaled)] of every outermost environment `pattern` opens; `scaled` when it
+    stands in a scaled box (`_scaled`)."""
+    import bisect
+    starts = [0] + [i + 1 for i, ch in enumerate(tex) if ch == "\n"]
+    out, last = [], -1
+    for m in pattern.finditer(tex):
+        if m.start() < last:
+            continue
+        end = _env_end(tex, m.group(1), m.end())
+        if end < 0:
+            continue
+        out.append((bisect.bisect_right(starts, m.start()), bisect.bisect_right(starts, end - 1), m.group(1),
+                    _scaled(tex, m.start(), end)))
+        last = end
+    return out
+
+
+def _open_edges(a: np.ndarray, box: tuple, inward: float = CROP_MARGIN, most: float = 12.0,
+                step: float = 0.25) -> tuple:
+    """`box` (pt, top-left origin) with each edge moved to a row or column that holds no ink of the page `a` (400 dpi),
+    so a crop cuts no glyph and no rule: first back toward the material, at most `inward` pt (the margin; measured,
+    a caption 3.5 pt above a table's top rule was swallowed whole when the edge only moved out), then outward, at
+    most `most` pt."""
+    q = DPI / 72
+
+    def ink_on(kind, v, lo, hi):
+        i, lo, hi = int(v * q), max(0, int(lo * q)), int(hi * q)
+        if kind == "row":
+            return 0 <= i < a.shape[0] and a[i, lo:hi].any()
+        return 0 <= i < a.shape[1] and a[lo:hi, i].any()
+    x0, y0, x1, y1 = box
+    edges = {"y0": ("row", +1), "y1": ("row", -1), "x0": ("col", +1), "x1": ("col", -1)}
+    cur = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+    for e, (kind, toward) in edges.items():
+        span = (cur["x0"], cur["x1"]) if kind == "row" else (cur["y0"], cur["y1"])
+        v = cur[e]
+        if not ink_on(kind, v, *span):
+            continue
+        for k in range(1, int(inward / step) + 1):          # back toward the material
+            if not ink_on(kind, v + toward * k * step, *span):
+                cur[e] = v + toward * k * step
+                break
+        else:
+            for k in range(1, int(most / step) + 1):        # out
+                if not ink_on(kind, v - toward * k * step, *span):
+                    cur[e] = v - toward * k * step
+                    break
+    return cur["x0"], cur["y0"], cur["x1"], cur["y1"]
+
+
+def _crop_pdf(src: str, page: int, box: tuple, out: Path) -> tuple:
+    """Cut `box` (pt, top-left origin) out of page `page` of `src` as a one-page vector PDF. The box is SNAPPED to the
+    400 dpi grid from the page's lower left, where Ghostscript starts its rows: measured, a crop off the grid moved a
+    thin rule by a pixel and agreed 0.935 with the page it was cut from; on the grid, 1.000. Returns the box cut, in
+    PDF coordinates (lower-left origin)."""
+    import math
+    import pypdf
+    r = pypdf.PdfReader(src)
+    pg = r.pages[page - 1]
+    H = float(pg.mediabox.top)
+    px = 72 / DPI
+    x0, y0, x1, y1 = box
+    l, b = math.floor(x0 / px) * px, math.floor((H - y1) / px) * px
+    rt, t = math.ceil(x1 / px) * px, math.ceil((H - y0) / px) * px
+    rect = pypdf.generic.RectangleObject([l, b, rt, t])
+    pg.mediabox = rect
+    pg.cropbox = rect
+    w = pypdf.PdfWriter()
+    w.add_page(pg)
+    tmp = out.with_name(out.name + ".part")
+    with open(tmp, "wb") as fh:
+        w.write(fh)
+    tmp.replace(out)
+    return l, b, rt, t, H
+
+
+def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster: np.ndarray,
+              compile_raster: np.ndarray, out_dir: Path, tex: str) -> list[dict]:
+    """Every table and drawing the author's compile set on page `cp`, cut from it as a vector PDF into `out_dir`, and
+    kept only where its rectangle of the PDF agrees by ink (>= CROP_AGREE). Each kept crop is listed on the page
+    (`crops`) and named on the table line it covers (`crop`). Returns the page's crop records, the refused ones
+    with their ink and no file."""
+    import pypdf
+    tall = 0.6 * src_page.get("page_height", 2750)
+    mb = pypdf.PdfReader(compiled_pdf).pages[cp - 1].mediabox
+    sc = src_page["page_width"] / float(mb.width)          # lines.json px per pt
+    rsc = page.get("page_width", src_page["page_width"]) / float(mb.width)
+    q = DPI / 72
+    out = []
+    for a, b, name, scaled in environments(tex):
+        bx = [_box(l) for l in src_page["lines"] if a < l.get("source_line", 0) <= b]
+        bx = [x for x in bx if x[3] - x[1] <= tall]
+        if not bx:
+            continue
+        box = (min(x[0] for x in bx) / sc, min(x[1] for x in bx) / sc, max(x[2] for x in bx) / sc,
+               max(x[3] for x in bx) / sc)
+        if scaled:
+            # SyncTeX's boxes are the unscaled ones: the reader's table, measured on the PDF's ink, is where it prints
+            near = [_box(tl) for tl in page["lines"] if tl.get("type") == "table"]
+            def inside(u0, v0, u1, v1):                     # the share of the table's area in the box
+                w = max(0.0, min(box[2], u1) - max(box[0], u0)) * max(0.0, min(box[3], v1) - max(box[1], v0))
+                return w / max(1e-9, (u1 - u0) * (v1 - v0))
+            near = [(u0 / rsc, v0 / rsc, u1 / rsc, v1 / rsc) for u0, v0, u1, v1 in near]
+            near = [n for n in near if inside(*n) >= 0.5]
+            if len(near) != 1:
+                out.append({"env": name, "source_line": a, "why": "set in a scaled box, and the reader found "
+                            + ("no table" if not near else "several tables") + " there"})
+                continue
+            # A SCALED BOX KEEPS ITS PROPORTIONS: the reader gives where it starts and how wide it prints; its height
+            # is SyncTeX's (unscaled) height at that scale. Measured: the reader's region held the upper half of a
+            # table, and that half agreed by ink with the same half of the PDF -- an ink check cannot see a cut.
+            u0, v0, u1, _ = near[0]
+            k = (u1 - u0) / max(1e-9, box[2] - box[0])
+            if not 0.2 <= k <= 1.05:
+                out.append({"env": name, "source_line": a, "why": f"set in a scaled box; the reader's table is "
+                            f"{k:.2f} of its width"})
+                continue
+            box = (u0, v0, u1, v0 + k * (box[3] - box[1]))
+        how = "the reader's table (SyncTeX's box is unscaled)" if scaled else "SyncTeX"
+        box = (box[0] - CROP_MARGIN, box[1] - CROP_MARGIN, box[2] + CROP_MARGIN, box[3] + CROP_MARGIN)
+        box = _open_edges(compile_raster, box)
+        f = out_dir / f"p{page['page']}-{name.rstrip('*')}-l{a}.pdf"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        l, bo, rt, t, H = _crop_pdf(compiled_pdf, cp, box, f)
+        with tempfile.TemporaryDirectory() as d:
+            mine = _raster(str(f), 1, Path(d))
+        r0, r1, c0, c1 = round((H - t) * q), round((H - bo) * q), round(l * q), round(rt * q)
+        theirs = pdf_raster[max(0, r0):r1, max(0, c0):c1]
+        h, w = min(mine.shape[0], theirs.shape[0]), min(mine.shape[1], theirs.shape[1])
+        ink = _agree(mine[:h, :w], theirs[:h, :w]) if abs(mine.shape[0] - theirs.shape[0]) <= 2 and \
+            abs(mine.shape[1] - theirs.shape[1]) <= 2 else 0.0
+        region = {"top_left_x": round(l * rsc), "top_left_y": round((H - t) * rsc),
+                  "width": round((rt - l) * rsc), "height": round((t - bo) * rsc)}
+        rec = {"env": name, "source_line": a, "region": region, "ink": round(ink, 3), "box": how}
+        if ink < CROP_AGREE:
+            f.unlink()
+            rec["why"] = "the PDF's ink here is not the compile's"
+            rec.pop("file", None)
+            out.append(rec)
+            continue
+        rec["file"] = f"{out_dir.name}/{f.name}"
+        out.append(rec)
+        x0, y0, x1, y1 = l * rsc, (H - t) * rsc, rt * rsc, (H - bo) * rsc
+        for tl in page["lines"]:
+            if tl.get("type") != "table":
+                continue
+            u0, v0, u1, v1 = _box(tl)
+            ov = max(0, min(x1, u1) - max(x0, u0)) * max(0, min(y1, v1) - max(y0, v0))
+            if ov > 0.5 * max(1, (u1 - u0) * (v1 - v0)):
+                tl["crop"] = rec["file"]
+    return out
 
 
 def author_macros(preamble: str, base_dir: str) -> dict:
@@ -390,6 +605,19 @@ def merge_displays_by_text(page: dict, window: set, tex: str, macros: dict) -> i
 _TABULAR = re.compile(r"\\begin\{(tabular\*?|tabularx|tabulary)\}")
 
 
+def _env_end(tex: str, name: str, i: int) -> int:
+    """The index just past the `\\end{name}` that closes the environment opened before `i`, nested ones of the same
+    name counted (a `tabular` inside a `\\multirow` cell closed the outer one early: measured, the table's crop held
+    its head rows only); -1 if it is never closed."""
+    pat = re.compile(r"\\(begin|end)\{%s\}" % re.escape(name))
+    depth = 1
+    for m in pat.finditer(tex, i):
+        depth += 1 if m.group(1) == "begin" else -1
+        if depth == 0:
+            return m.end()
+    return -1
+
+
 def tabulars(tex: str) -> list[tuple[int, int, str]]:
     """[(first line, last line, the environment's text)] of every outermost tabular of the source."""
     import bisect
@@ -398,10 +626,9 @@ def tabulars(tex: str) -> list[tuple[int, int, str]]:
     for m in _TABULAR.finditer(tex):
         if m.start() < last:
             continue                                     # nested in the one before
-        end = tex.find("\\end{%s}" % m.group(1), m.end())
+        end = _env_end(tex, m.group(1), m.end())
         if end < 0:
             continue
-        end += len("\\end{%s}" % m.group(1))
         out.append((bisect.bisect_right(starts, m.start()), bisect.bisect_right(starts, end - 1), tex[m.start():end]))
         last = end
     return out
@@ -577,9 +804,10 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
 
 
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
-          page_map: dict[int, int] | None = None) -> dict:
+          page_map: dict[int, int] | None = None, crops_dir: str | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
-    default the same number). Each page records `merge` = {ink, merged, why}."""
+    default the same number). Each page records `merge` = {ink, merged, why}. With `crops_dir`, each table and
+    drawing on a page of agreeing ink is cut from the compile into that folder (`crop_page`)."""
     pre, _ = latex_source.split_preamble(tex)
     macros = author_macros(pre, base_dir)
     src = {p["page"]: p for p in latexin_reading["pages"]}
@@ -589,7 +817,7 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
         if cp not in src:
             p["merge"] = {"merged": 0, "why": "no compiled page"}
             continue
-        ink = ink_agrees(pdf, p["page"], compiled_pdf, cp)
+        ink, mine, theirs = ink_pages(pdf, p["page"], compiled_pdf, cp)
         if ink < INK_AGREE:
             # no box holds; the source lines set on the compile's page and its neighbours (a page break may move)
             window = {l["source_line"] for q in (cp - 1, cp, cp + 1) if q in src for l in src[q]["lines"]}
@@ -602,4 +830,10 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
         k = merge_inline(p, src[cp], tex, macros, formulas)
         t = merge_tables(p, src[cp], tex, macros)
         p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k, "tables": t}
+        if crops_dir:
+            crops = crop_page(p, src[cp], compiled_pdf, cp, mine, theirs, Path(crops_dir), tex)
+            if crops:
+                p["crops"] = crops
+                p["merge"]["crops"] = sum("file" in c for c in crops)
+                p["merge"]["crops_refused"] = sum("file" not in c for c in crops)
     return reading
