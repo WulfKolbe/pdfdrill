@@ -44,6 +44,16 @@ class CompileFailed(RuntimeError):
     pass
 
 
+#: The most `.tex` a source may hold, in bytes. Measured on a 320 MB source (40 generated drawing files): the merge's
+#: whole-text passes took 97 s (inline formulas), 33 s and 32 s (environments, tabulars) each, and a book's merge
+#: on a 375 MB source ran 3 h without an answer. A book's own text is a few MB; 32 MB keeps each pass near 10 s.
+MAX_SOURCE_TEX = 32 * 1024 * 1024
+
+
+def source_tex_bytes(src_dir: str) -> int:
+    return sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(src_dir) for f in fs if f.endswith(".tex"))
+
+
 def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeout: int = 600) -> Compiled:
     """Copy `src_dir` to `build_dir`, inline its inputs and compile with SyncTeX. Raises CompileFailed with the
     engine's first error line."""
@@ -73,11 +83,19 @@ def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeou
     if os.path.exists(bbl):
         shutil.copyfile(bbl, os.path.join(base, "latexin-main.bbl"))
     err = ""
+    import time
+    end = time.monotonic() + timeout                         # ONE budget for every engine and pass, not one per run
     for eng in ENGINES:
         ok = True
         for _ in range(2):                                   # twice: references and page breaks settle
-            r = subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "-halt-on-error", "latexin-main.tex"],
-                               cwd=base, capture_output=True, timeout=timeout)
+            left = end - time.monotonic()
+            try:
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(eng, timeout)
+                r = subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "-halt-on-error",
+                                    "latexin-main.tex"], cwd=base, capture_output=True, timeout=left)
+            except subprocess.TimeoutExpired:
+                raise CompileFailed(f"the compile ran past {timeout} s ({eng}); not compiled") from None
             ok = r.returncode == 0
             if not ok:
                 break
@@ -185,6 +203,10 @@ def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600,
     A board run merges several pages of one document from several folders; each compile is minutes for a book (148 s
     measured on a board page, nearly all of it compiling), so the time per page counted the compile again for every
     page. A failed compile is cached too (its first error line), so a source that does not build is not rebuilt."""
+    size = source_tex_bytes(src_dir)
+    if size > MAX_SOURCE_TEX:                # before anything is copied, hashed or compiled; not cached, it costs a walk
+        raise CompileFailed(f"the source holds {size / 2**20:.0f} MB of .tex, above the {MAX_SOURCE_TEX // 2**20} MB "
+                            f"a merge reads in minutes (generated data, most likely); not compiled")
     key = source_key(src_dir, main)
     root = cache_root(near)
     final = os.path.join(root, key[:32])

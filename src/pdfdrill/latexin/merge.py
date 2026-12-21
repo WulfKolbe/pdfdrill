@@ -782,14 +782,32 @@ def _regrid(src: list, mine: list) -> list | None:
     return out
 
 
+_OFFS: list = [None, None]
+
+
+def _line_offsets(tex: str) -> list:
+    """The offset of each line's start, and the text's end; computed once per text."""
+    if _OFFS[0] is not tex:
+        offs, at = [0], 0
+        while True:
+            at = tex.find("\n", at) + 1
+            if not at:
+                break
+            offs.append(at)
+        offs.append(len(tex) + 1)
+        _OFFS[:] = [tex, offs]
+    return _OFFS[1]
+
+
 def _caption_around(tex: str, first: int, last: int) -> str:
     r"""The `\caption{...}` of the float that holds source lines first..last, or "" when it stands in none."""
-    lines = tex.split("\n")
-    s = sum(len(x) + 1 for x in lines[:first - 1])
-    e = sum(len(x) + 1 for x in lines[:last])
-    opened = None
-    for m in re.finditer(r"\\begin\{(table|figure)\*?\}", tex[:s]):
-        opened = m
+    offs = _line_offsets(tex)
+    s = offs[min(first - 1, len(offs) - 1)]
+    e = offs[min(last, len(offs) - 1)]
+    # the NEAREST float opened before the lines, searched backwards: a forward scan from the top of the text for every
+    # tabular was quadratic in the size of a book's source
+    at = max(tex.rfind("\\begin{table", 0, s), tex.rfind("\\begin{figure", 0, s))
+    opened = re.compile(r"\\begin\{(table|figure)\*?\}").match(tex, at) if at >= 0 else None
     if opened is None:
         return ""
     close = tex.find("\\end{%s" % opened.group(1), opened.end())
@@ -1100,6 +1118,9 @@ def name_picture_captions(page: dict, src_page: dict, tex: str) -> int:
     return named
 
 
+_GRAPHIC = re.compile(r"\\includegraphics|\\begin\{(?:tikzpicture|picture|pspicture)\}")
+
+
 def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
     """On a page whose compile prints the PDF's ink, a reading line inside a picture's region whose words NO source
     line set there holds is a word printed in the picture (a figure's labels, an image's text), not prose: measured on
@@ -1122,15 +1143,24 @@ def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
 
     def inter(a, b):
         return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+    # THE DRAWN REGION, not the reader's picture region: that one takes in a figure's sub-captions -- measured on
+    # a board page, "(a) 20NG-NPMI." under a plot was moved out of the prose. Only a box TeX filled with an image
+    # (`\\includegraphics`, a drawing environment) holds words the source does not say.
+    drawn = [sb for sb, n in src if 0 < n <= len(src_lines) and _GRAPHIC.search(src_lines[n - 1])]
+    if not drawn:
+        return 0
     pic_ids = {p.get("id") for p in pics}
     moved = {}
     for l in lines:
         if l.get("type") not in _WORDS or not l.get("region") or l.get("parent_id") in pic_ids:
             continue
-        key = _letters(l.get("text") or "")
+        # a sub-caption's "(a)" is TeX's counter, not the source's words
+        key = _letters(re.sub(r"^\s*\(?[a-z0-9]{1,3}\)\s*", "", l.get("text") or ""))
         if len(key) < 3:
             continue
         b = _box(l)
+        if not any(inter(b, d) > 0.5 * max(1.0, area(b)) for d in drawn):
+            continue
         pic = next((p for p in pics if inter(b, _box(p)) > 0.5 * max(1.0, area(b))), None)
         if pic is None:
             continue

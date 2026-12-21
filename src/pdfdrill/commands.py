@@ -25409,7 +25409,7 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
     try:
         c, cached = _lr.compile_cached(str(src), near=str(pdf.parent))
     except _lr.CompileFailed as e:
-        return f"mergesource: the author's source does not compile ({e}); {lj.name} is left as it is."
+        return f"mergesource: no compile of the author's source ({e}); {lj.name} is left as it is."
     reading = _json.loads(lj.read_text(encoding="utf-8"))
     first = page or 1
     page_map = {p["page"]: first + i for i, p in enumerate(reading.get("pages", []))}

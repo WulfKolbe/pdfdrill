@@ -178,3 +178,25 @@ def test_a_picture_names_the_caption_of_the_float_its_image_stands_in():
     src = {"page_width": 1000, "lines": [{"source_line": 2, "region": _r(100, 100, 600, 400)}]}
     assert merge.name_picture_captions(page, src, tex) == 1
     assert page["lines"][0]["caption_id"] == "c"
+
+
+def test_a_subfigure_caption_under_a_plot_stays_prose():
+    tex = "\n".join([r"\begin{figure}",                                          # 1
+                     r"\begin{subfigure}{.45\linewidth}\includegraphics{npmi}",   # 2
+                     r"\subcaption{20NG-NPMI.}\end{subfigure}",                   # 3
+                     r"\begin{subfigure}{.45\linewidth}\includegraphics{div}",    # 4
+                     r"\subcaption{20NG-Diversity.}\end{subfigure}",              # 5
+                     r"\end{figure}"])
+    page = {"page_width": 1000, "lines": [
+        {"id": "d", "type": "diagram", "region": _r(100, 100, 800, 330)},   # the reader's region: plots AND sub-captions
+        {"id": "s1", "type": "text", "parent_id": "col", "text": "(a) 20NG-NPMI.", "region": _r(150, 400, 150, 20)},
+        {"id": "s2", "type": "text", "parent_id": "col", "text": "(b) 20NG-Diversity.", "region": _r(550, 400, 200, 20)},
+        {"id": "w", "type": "text", "parent_id": "col", "text": "NPMI axis", "region": _r(150, 200, 100, 20)}]}
+    src = {"page_width": 1000, "lines": [
+        {"source_line": 2, "region": _r(100, 100, 380, 280)},              # the plots' own boxes
+        {"source_line": 3, "region": _r(100, 395, 380, 30)},
+        {"source_line": 4, "region": _r(520, 100, 380, 280)},
+        {"source_line": 5, "region": _r(520, 395, 380, 30)}]}
+    assert merge.drop_picture_words(page, src, tex) == 1             # the word drawn in the plot, only
+    assert [l["id"] for l in page["lines"]] == ["d", "s1", "s2"]
+    assert page["lines"][0]["words_pdf"] == ["NPMI axis"]
