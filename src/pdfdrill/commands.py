@@ -25407,8 +25407,9 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
         m = p.get("merge", {})
         ink = f"ink {m['ink']:.3f}" if "ink" in m else "no ink check"
         rows.append(f"  page {p['page']} (compile page {page_map.get(p['page'])}): {ink}, "
-                    f"{m.get('merged', 0)} display(s) merged" + (f" — {m['why']}" if m.get("why") else ""))
+                    f"{m.get('merged', 0)} display(s) and {m.get('inline', 0)} inline formula(s) merged" + (f" — {m['why']}" if m.get("why") else ""))
     n = sum(p.get("merge", {}).get("merged", 0) for p in merged.get("pages", []))
+    k = sum(p.get("merge", {}).get("inline", 0) for p in merged.get("pages", []))
     how = "took the compile from the cache" if cached else "compiled the author's source"
-    return (f"mergesource: {how} ({c.engine}, SyncTeX; {Path(c.tex).parent}); {n} display(s) of the PDF "
-            f"reading now carry the author's LaTeX. Wrote {out.name}.\n" + "\n".join(rows))
+    return (f"mergesource: {how} ({c.engine}, SyncTeX; {Path(c.tex).parent}); {n} display(s) and {k} inline "
+            f"formula(s) of the PDF reading now carry the author's LaTeX. Wrote {out.name}.\n" + "\n".join(rows))

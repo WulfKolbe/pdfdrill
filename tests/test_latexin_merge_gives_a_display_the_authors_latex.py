@@ -5,6 +5,7 @@ whose ink agrees, a display line of the reading takes the author's display, macr
 number kept; rows the reader split off one display are folded into it and kept for audit; prose is untouched.
 Here the "library PDF" is the compile itself, so the page agrees by construction.
 """
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -32,7 +33,8 @@ variables, so that the second display can be read on its own.
   f(x) &= \int_0^1 \frac{x^2}{1+t}\,dt \\
        &= x^2 \log 2
 \end{align*}
-A last paragraph closes the page with an ordinary sentence of prose.
+A last paragraph closes the page: the bound holds for every $\norm{y}^2 \le r$ in the
+ball, and for no other vector of the space.
 \end{document}
 """
 
@@ -63,8 +65,13 @@ def test_each_display_takes_the_authors_latex(tmp_path):
     # the two-row align is one aligned display; any row the reader split off is folded into it, not lost
     al = next(l for l in shown if r"\int_0^1" in l["text"])
     assert r"\begin{aligned}" in al["text"] and r"x^2 \log 2" in al["text"]
-    # prose is the PDF reading's, untouched
-    assert [l["text"] for l in page["lines"] if l.get("type") == "text"] == prose_before
+    # an inline formula takes the author's too, its macro expanded; the prose around it is the PDF reading's
+    after = [l for l in page["lines"] if l.get("type") == "text"]
+    assert any(r"$\lVert y \rVert^2 \le r$" in l["text"] and l["drill"]["merged_inline"] == 1 for l in after), \
+        [l["text"] for l in after]
+    assert page["merge"]["inline"] >= 1
+    prose = re.compile(r"\$[^$]*\$")
+    assert [prose.sub("$", l["text"]) for l in after] == [prose.sub("$", t) for t in prose_before]
 
 
 def test_a_page_of_other_ink_keeps_the_pdf_reading(tmp_path):

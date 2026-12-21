@@ -191,6 +191,127 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     return merged
 
 
+_COMMENT = re.compile(r"(?<!\\)%.*")
+_INLINE_SRC = re.compile(r"(?<![\\$])\$(?!\$)((?:\\.|[^$\\])+?)(?<!\\)\$|\\\((.+?)\\\)", re.S)
+_INLINE_PDF = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])+?)(?<!\\)\$")
+_TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
+#: tokens that change how maths looks, not what it says; dropped from the matching key
+_NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl",
+            "\\Bigr", "\\biggl", "\\biggr", "\\Biggl", "\\Biggr", "\\limits", "\\nolimits", "\\displaystyle",
+            "\\textstyle", "\\scriptstyle", "\\,", "\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~"}
+_SAME = {"\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
+         "\\rbrace": "\\}", "\\vert": "|", "\\lvert": "|", "\\rvert": "|", "\\Vert": "\\|", "\\lVert": "\\|",
+         "\\rVert": "\\|", "\\dfrac": "\\frac", "\\tfrac": "\\frac", "\\varepsilon": "\\varepsilon",
+         "\\leftarrow": "\\gets", "\\colon": ":", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots"}
+#: an inline formula takes the author's only when this much of it matches
+INLINE_AGREE = 0.8
+
+
+def _key(m: str) -> list[str]:
+    out = []
+    for t in _TOKEN.findall(m):
+        t = _SAME.get(t, t)
+        if t not in _NEUTRAL:
+            out.append(t)
+    while out and out[-1] in (",", ".", ";"):
+        out.pop()
+    return out
+
+
+def inline_formulas(tex: str) -> list[tuple[int, int, str]]:
+    """[(first line, last line, inner LaTeX)] of every `$...$` and `\\(...\\)` in the source, comments left out."""
+    body = "\n".join(_COMMENT.sub(lambda m: " " * len(m.group(0)), ln) for ln in tex.split("\n"))
+    starts = [0]
+    for i, ch in enumerate(body):
+        if ch == "\n":
+            starts.append(i + 1)
+    import bisect
+    out = []
+    for m in _INLINE_SRC.finditer(body):
+        inner = m.group(1) if m.group(1) is not None else m.group(2)
+        out.append((bisect.bisect_right(starts, m.start()), bisect.bisect_right(starts, m.end() - 1), inner))
+    return out
+
+
+def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=None) -> int:
+    """Give each inline formula of a text line of `page` the author's formula it reads as, among the inline formulas
+    of the source lines set in that line's box on `src_page`. A formula is replaced only when one source formula
+    matches its key (tokens, spacing and sizing left out) at INLINE_AGREE or better, and better than any other; the
+    PDF's trailing comma or full stop stays outside. Returns the number of formulas replaced."""
+    import difflib
+    formulas = inline_formulas(tex) if formulas is None else formulas
+    tall = 0.25 * src_page.get("page_height", 2750)
+    sboxes = [(sl.get("source_line"), _box(sl)) for sl in src_page["lines"]]
+    sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
+    done, keyed = 0, {}
+    for l in page["lines"]:
+        if l.get("type") not in ("text", "section_header", "caption", "list_item") or "$" not in (l.get("text") or ""):
+            continue
+        x0, y0, x1, y1 = _box(l)
+        lines = set()
+        for n, (a0, b0, a1, b1) in sboxes:
+            v = min(y1, b1) - max(y0, b0)
+            if v > 0 and min(x1, a1) > max(x0, a0) and v / max(min(y1 - y0, b1 - b0), 1) >= 0.5:
+                lines.add(n)
+        # keyed AFTER the author's macros are expanded: the PDF shows `\\|y\\|`, the source says `\\norm{y}`
+        cands = []
+        for f, (a, b, inner) in enumerate(formulas):
+            if any(a <= n <= b for n in lines):
+                if f not in keyed:
+                    body = latex_source.expand_math(inner.strip(), macros)
+                    keyed[f] = (body, _key(body))
+                cands.append(keyed[f])
+        if not cands:
+            continue
+        hits, text, out, pos = 0, l["text"], [], 0
+        for m in _INLINE_PDF.finditer(text):
+            pdf_inner = m.group(1)
+            k = _key(pdf_inner)
+            scored = sorted(((difflib.SequenceMatcher(None, k, ck, autojunk=False).ratio(), inner, ck)
+                             for inner, ck in cands if ck), key=lambda t: -t[0]) if k else []
+            if (not scored or scored[0][0] < INLINE_AGREE
+                    or len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][2] != scored[0][2]):
+                continue                                 # no source formula, or two different ones read alike
+            ck = scored[0][2]
+            before = text[pos:m.start()]
+            ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
+            # WHAT MAY DIFFER, measured on 293 inline formulas of 2 outside documents: a token the PDF read that the
+            # source lacks means another formula (`\Psi_m^\star` against `\Psi_m`, a `)` of the prose), so a delete
+            # refuses; a misread (`\in` for `\infty`) is at most two tokens; a token the source has at the formula's
+            # edge must stand in the prose beside it (the reader set `0` before `$\in [..]$`) and is taken out there,
+            # or it is on the next line (`$M = 1, 2,$` / `3, ...`) and the match is refused.
+            if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
+                                                           if t == "replace") > 2:
+                continue
+            ok, after_cut = True, 0
+            for t, i1, i2, j1, j2 in ops:
+                if t != "insert" or 0 < i1 < len(k):
+                    continue
+                edge = "".join(ck[j1:j2]).replace("\\", "\\")
+                if i1 == 0 and before.rstrip().endswith(edge):
+                    before = before.rstrip()[:-len(edge)].rstrip() + " "
+                elif i1 == len(k) and text[m.end():].lstrip().startswith(edge):
+                    after_cut = len(text[m.end():]) - len(text[m.end():].lstrip()) + len(edge)
+                else:
+                    ok = False
+            if not ok:
+                continue
+            tail = re.search(r"[,.;]\s*$", pdf_inner)
+            # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
+            # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
+            body = re.sub(r"[,.;\s]+$", "", scored[0][1])
+            out += [before, "$" + body + (tail.group(0).strip() if tail else "") + "$"]
+            pos = m.end() + after_cut
+            hits += 1
+        new = "".join(out) + text[pos:]
+        if hits and new != l["text"]:
+            l.setdefault("text_pdf", l["text"])
+            l["text"] = new
+            l.setdefault("drill", {})["merged_inline"] = hits
+            done += hits
+    return done
+
+
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
           page_map: dict[int, int] | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
@@ -198,6 +319,7 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
     pre, _ = latex_source.split_preamble(tex)
     macros = author_macros(pre, base_dir)
     src = {p["page"]: p for p in latexin_reading["pages"]}
+    formulas = inline_formulas(tex)
     for p in reading["pages"]:
         cp = (page_map or {}).get(p["page"], p["page"])
         if cp not in src:
@@ -208,5 +330,6 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
             p["merge"] = {"ink": round(ink, 3), "merged": 0, "why": "the compile prints other ink here"}
             continue
         n = merge_page(p, src[cp], tex, macros)
-        p["merge"] = {"ink": round(ink, 3), "merged": n}
+        k = merge_inline(p, src[cp], tex, macros, formulas)
+        p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k}
     return reading
