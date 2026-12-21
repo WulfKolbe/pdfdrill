@@ -497,6 +497,39 @@ def _c_line(first: dict, c: dict, who: str, ours: list) -> dict:
     return nl
 
 
+_TEXT_OP = re.compile(r"\{\\textstyle(\\[a-zA-Z]+)\}")
+
+
+def _text_size_ops(new: dict, ours: list) -> None:
+    r"""A big operator ours read at TEXT size keeps that size in the C line that replaces ours.
+
+    Ours writes `{\textstyle\sum}` where every glyph of the sign is the text cut (`summationtext`); the C route writes
+    `\sum\nolimits`, which in a display prints `summationdisplay`, the larger sign (2507.11259 p30: five such sums,
+    all read by the C route). Only an operator ours wrote ONLY at text size, and only outside a fraction, `cases` or a
+    matrix, where TeX sets text style anyway and the two print the same sign."""
+    from pdfreader import docmodel_six as dm
+    cmds = set()
+    for ln in ours:
+        t = ln.get("text") or ""
+        cmds.update(_TEXT_OP.findall(t))
+    if not cmds:
+        return
+    for ln in ours:                       # a plain display-size use of the same sign in ours: no single size to keep
+        t = _TEXT_OP.sub("", ln.get("text") or "")
+        spans = dm._text_style_spans(t)
+        cmds = {c for c in cmds if not any(
+            not any(a <= m.start() < b for a, b in spans)
+            for m in re.finditer(re.escape(c) + r"(?![a-zA-Z])", t))}
+    for key in ("text", "text_display"):
+        t = new.get(key)
+        if not t:
+            continue
+        for c in sorted(cmds):
+            pat = re.compile(re.escape(c) + r"(?![a-zA-Z])(?:\s*\\nolimits(?![a-zA-Z]))?(?!\s*\\limits)")
+            t = "".join(dm._sub_outside(pat, t, dm._text_style_spans(t), "{\\textstyle" + c + "}"))
+        new[key] = t
+
+
 def splice(pdf: Path, data: dict) -> tuple:
     """(data, number of displays replaced, note). `data` is glyphlines'
     lines.json dict; each page's `page` is the PDF's own page number.
@@ -675,6 +708,7 @@ def splice(pdf: Path, data: dict) -> tuple:
             taken.update(mine)
             used.add(id(c))
             add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i] for i in mine])]
+            _text_size_ops(add[mine[0]][0], [lines[i] for i in mine])
             if more_roots:
                 # the display holds the sign now
                 for i in surds:

@@ -15131,7 +15131,8 @@ def _redundant_textstyle_out(out: dict) -> None:
 
 def _text_style_spans(text: str) -> list:
     """(start, end) of every stretch of a display TeX already sets at text style: fraction and binomial arguments,
-    `cases`, arrays and matrices (a root keeps the display's style). A text-size operator there needs no `\\textstyle`."""
+    `cases`, arrays and matrices (a root keeps the display's style), and every sub- or superscript group, which is
+    set at script style, smaller still. A text-size operator there needs no `\\textstyle`."""
     spans = []
     for m in _TEXT_STYLE_ARGS.finditer(text):
         i, groups = m.end(), 0
@@ -15151,6 +15152,17 @@ def _text_style_spans(text: str) -> list:
                 j += 1
             spans.append((i, j))
             i, groups = j + 1, groups + 1
+    for m in re.finditer(r"(?<!\\)[_^]\s*\{", text):     # a script is set smaller still: script style
+        i, depth, j = m.end() - 1, 0, m.end() - 1
+        while j < len(text):
+            if text[j] == "\\":
+                j += 2
+                continue
+            depth += {"{": 1, "}": -1}.get(text[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        spans.append((i, j))
     for m in _TEXT_STYLE_ENVS.finditer(text):
         end = text.find("\\end{" + m.group(1), m.end())
         spans.append((m.end(), end if end > 0 else len(text)))
