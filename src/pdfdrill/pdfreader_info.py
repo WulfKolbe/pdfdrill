@@ -114,11 +114,29 @@ def _yn(v) -> str:
     return "yes" if v else "no"
 
 
+def _paper(w, h) -> str:
+    """Poppler's paper name after a page size (pdfinfo.cc): letter, else A0-A6, each within 1 pt either way round."""
+    try:
+        w, h = float(w), float(h)
+    except (TypeError, ValueError):
+        return ""
+    if (abs(w - 612) < 1 and abs(h - 792) < 1) or (abs(w - 792) < 1 and abs(h - 612) < 1):
+        return " (letter)"
+    h_iso = 2 ** 0.25 * 7200 / 2.54
+    w_iso = h_iso / 2 ** 0.5
+    for i in range(7):
+        if (abs(w - w_iso) < 1 and abs(h - h_iso) < 1) or (abs(w - h_iso) < 1 and abs(h - w_iso) < 1):
+            return f" (A{i})"
+        h_iso, w_iso = w_iso, w_iso / 2 ** 0.5
+    return ""
+
+
 def _page_lines(pages: list, first: int, last: int) -> list:
     out = []
     for pg in pages:
         if first <= pg["page"] <= last:
-            out.append(f"Page {pg['page']:4d} size:  {_num(pg.get('width'))} x {_num(pg.get('height'))} pts")
+            out.append(f"Page {pg['page']:4d} size:  {_num(pg.get('width'))} x {_num(pg.get('height'))} pts"
+                       + _paper(pg.get('width'), pg.get('height')))
             out.append(f"Page {pg['page']:4d} rot:   {int(pg.get('rotate') or 0)}")
     return out
 
@@ -140,7 +158,8 @@ def pdfinfo_text(inf: dict, first: "int | None" = None, last: "int | None" = Non
         out += _page_lines(pages, first or 1, last or (inf.get("pages") or 0))
     elif pages:
         p1 = pages[0]
-        out.append(f"{'Page size:':<16} {_num(p1.get('width'))} x {_num(p1.get('height'))} pts")
+        out.append(f"{'Page size:':<16} {_num(p1.get('width'))} x {_num(p1.get('height'))} pts"
+                   + _paper(p1.get('width'), p1.get('height')))
         out.append(f"{'Page rot:':<16} {int(p1.get('rotate') or 0)}")
     out += [f"{'File size:':<16} {inf.get('file_size') or 0} bytes", f"{'Optimized:':<16} {_yn(inf.get('linearized'))}",
             f"{'PDF version:':<16} {inf.get('version') or ''}"]

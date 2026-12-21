@@ -143,6 +143,12 @@ def fetch_pdfinfo_struct(pdf: Path) -> dict[str, Any]:
             field, kind = _FIELD_MAP[key]
             info[field] = _coerce(raw, kind)
 
+    # pdfinfo prints these five on every file; `pdfreader --info` does not hold them yet (T-0211), so a key that is
+    # absent was not read, and the layer says None rather than a "no" nobody measured
+    for key in ("Custom Metadata", "Metadata Stream", "UserProperties", "Suspects", "JavaScript"):
+        if key not in merged:
+            info[_FIELD_MAP[key][0]] = None
+
     info["custom_fields"] = {
         k: v for k, v in custom.items() if k not in _FIELD_MAP
     }

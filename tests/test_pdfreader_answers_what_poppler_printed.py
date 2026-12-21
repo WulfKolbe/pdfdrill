@@ -54,8 +54,9 @@ def test_the_parsers_read_the_same_metadata_fonts_and_destinations(tmp_path):
 
     def info(text):
         d = probes.parse_pdfinfo(text)
-        return {k: d.get(k) for k in ("Title", "Author", "Pages", "Encrypted", "Tagged", "Page rot", "PDF version")} | {
-            "size": (d.get("Page size") or "").split(" pts")[0]}
+        # the whole value, the paper name after it included: `size` prints "letter" from it
+        return {k: d.get(k) for k in ("Title", "Author", "Pages", "Encrypted", "Tagged", "Page rot", "PDF version",
+                                      "Page size")}
     assert info(R.answer(["pdfinfo", pdf])) == info(_poppler(["pdfinfo", pdf]))
     assert info(R.answer(["pdfinfo", pdf]))["Title"] == "A sample"
 
@@ -70,6 +71,15 @@ def test_the_parsers_read_the_same_metadata_fonts_and_destinations(tmp_path):
     got = dests(R.answer(["pdfinfo", "-dests", pdf]))
     assert got == dests(_poppler(["pdfinfo", "-dests", pdf]))
     assert any(name == "section.1" for *_, name in got), got
+
+
+@pytest.mark.parametrize("w,h,name", [(612, 792, " (letter)"), (612.84, 792.72, " (letter)"), (792, 612, " (letter)"),
+                                      (595.276, 841.89, " (A4)"), (841.89, 595.276, " (A4)"), (421.4, 595.3, " (A5)"), (419.528, 595.276, ""),
+                                      (504.48, 720, "")])
+def test_a_page_size_carries_poppler_s_paper_name(w, h, name):
+    # the expected names are pdfinfo 26.05's own: its A-series steps from A0 by /sqrt(2), so a true A5 (419.528) is 1.9 pt off
+    # its A5 and gets no name
+    assert R._paper(w, h) == name
 
 
 def test_a_page_range_gives_each_page_its_size(tmp_path):
@@ -136,3 +146,19 @@ def test_a_fresh_clone_without_pdfreader_still_answers_and_says_why(tmp_path):
                        cwd=tmp_path, timeout=300)
     line = [l for l in d.stdout.splitlines() if "pdfreader --info" in l]
     assert line and "MISSING" in line[0] and "FALLING BACK to Poppler" in line[0], d.stdout[-3000:]
+
+
+def test_a_flag_the_reading_does_not_hold_is_not_reported_as_no(tmp_path, monkeypatch):
+    """pdfinfo's Metadata Stream, JavaScript and the like are not in `pdfreader --info` yet: the layer says None for
+    them, and still the value Poppler printed when Poppler answered."""
+    pdf = _pdf(tmp_path)
+    text = "Title:           A sample\nPages:           2\nEncrypted:       no\n"
+    monkeypatch.setattr(PL, "_declared", lambda cmd: text)
+    monkeypatch.setattr(PL, "_run", lambda cmd, timeout=30: "")
+    info = PL.fetch_pdfinfo_struct(pdf)
+    assert info["title"] == "A sample" and info["pages"] == 2
+    assert all(info[k] is None for k in ("custom_metadata", "metadata_stream", "user_properties", "suspects",
+                                         "javascript")), info
+    monkeypatch.setattr(PL, "_declared", lambda cmd: text + "Metadata Stream: yes\nJavaScript:      no\n")
+    info = PL.fetch_pdfinfo_struct(pdf)
+    assert info["metadata_stream"] is True and info["javascript"] is False
