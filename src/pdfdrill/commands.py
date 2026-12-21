@@ -25376,7 +25376,7 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
     """Merge the author's LaTeX source into `<stem>.lines.json`, writing `<stem>.merged.lines.json`.
 
     The source is compiled with SyncTeX once per source (`latexin.reading.compile_cached`, keyed by its hash). On each page whose compile
-    prints the same ink as the PDF, a display line takes the author's display; any other page keeps the PDF reading.
+    prints the same ink as the PDF, a display line takes the author's display; on any other page only a formula that reads exactly alike, by text.
     `page` says which page of the compile the reading's first page is (a single page copied out of a document)."""
     import json as _json
     from .latexin import merge as _lm, reading as _lr

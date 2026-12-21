@@ -200,7 +200,9 @@ commands:
     and each inline formula the author''s formula set in its line when they read alike (a token the PDF
     read that the source lacks refuses; at most two misread tokens),
     macros expanded, the page''s equation number kept; rows the reader split off one display are folded
-    into it and kept for audit. A page of other ink (other fonts, another build) keeps the PDF reading.
+    into it and kept for audit. On a page of other ink (other fonts, another build) no box holds:
+    a formula takes the author''s only when it reads exactly alike, by text, with the source set on
+    the compile''s page and its neighbours.
     Prose is untouched. Free, keyless, offline. T-0214; the board''s "merged" column.'
   offline_ok: true
   positionals:

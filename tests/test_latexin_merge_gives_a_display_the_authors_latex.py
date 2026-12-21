@@ -74,7 +74,9 @@ def test_each_display_takes_the_authors_latex(tmp_path):
     assert [prose.sub("$", l["text"]) for l in after] == [prose.sub("$", t) for t in prose_before]
 
 
-def test_a_page_of_other_ink_keeps_the_pdf_reading(tmp_path):
+def test_a_page_of_other_ink_is_merged_by_text_alone(tmp_path):
+    """The page-level fallback: where the compile prints other ink (here the page is moved down 9 cm), no box holds,
+    and a display takes the author's LaTeX only when its key reads exactly alike."""
     pdfreader = pytest.importorskip("pdfreader.docmodel_six")
     src = tmp_path / "src"
     src.mkdir()
@@ -85,8 +87,22 @@ def test_a_page_of_other_ink_keeps_the_pdf_reading(tmp_path):
     (other / "paper.tex").write_text(TEX.replace(r"\begin{document}", r"\begin{document}\vspace*{9cm}"))
     o = reading.compile_source(str(other), str(tmp_path / "build2"))
     pdf_reading = pdfreader.to_lines_json(pdfreader.build(o.pdf))
-    before = [l["text"] for l in pdf_reading["pages"][0]["lines"]]
+    prose = re.compile(r"\$[^$]*\$")
+    before = [prose.sub("$", l["text"]) for l in pdf_reading["pages"][0]["lines"] if l.get("type") == "text"]
     merged = merge.merge(pdf_reading, reading.to_lines_json(c), open(c.tex).read(), str(Path(c.tex).parent),
                          o.pdf, c.pdf)
-    assert merged["pages"][0]["merge"]["merged"] == 0 and merged["pages"][0]["merge"]["ink"] < merge.INK_AGREE
-    assert [l["text"] for l in merged["pages"][0]["lines"]] == before
+    m = merged["pages"][0]["merge"]
+    assert m["ink"] < merge.INK_AGREE and "text alone" in m["why"], m
+    by_text = [l for l in merged["pages"][0]["lines"] if (l.get("drill") or {}).get("merged") == "latexin display, by text"]
+    assert any(r"\lVert x \rVert^2 \le \sum_{k=1}^{n}" in l["text"] for l in by_text), m
+    assert [prose.sub("$", l["text"]) for l in merged["pages"][0]["lines"] if l.get("type") == "text"] == before
+
+
+def test_the_key_reads_notation_alike_and_refuses_another_formula():
+    k = merge._key
+    # subscript and superscript in either order, font commands and \mid are notation
+    assert k(r"\mathit{match}(n, q_{i}^{t} \mid n)") == k(r"match(n, q^t_i | n)")
+    assert k(r"X_{+}^{t} = X^{t\,+1}.") == k(r"X^t_+ = X^{t+1}")
+    # without boxes, one differing token is another formula: refused
+    assert not merge._alike(k(r"h_{1}^{A}"), k(r"h^F_1"))
+    assert merge._alike(k(r"\{F_{i}^{t}\}_{i}^{r}"), k(r"\{F^t_i\}_{i = 1}^r"))

@@ -198,8 +198,8 @@ _TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 #: tokens that change how maths looks, not what it says; dropped from the matching key
 _NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl",
             "\\Bigr", "\\biggl", "\\biggr", "\\Biggl", "\\Biggr", "\\limits", "\\nolimits", "\\displaystyle",
-            "\\textstyle", "\\scriptstyle", "\\,", "\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~"}
-_SAME = {"\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
+            "\\textstyle", "\\scriptstyle", "\\mathit", "\\mathrm", "\\mathnormal", "\\,", "\\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~"}
+_SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
          "\\rbrace": "\\}", "\\vert": "|", "\\lvert": "|", "\\rvert": "|", "\\Vert": "\\|", "\\lVert": "\\|",
          "\\rVert": "\\|", "\\dfrac": "\\frac", "\\tfrac": "\\frac", "\\varepsilon": "\\varepsilon",
          "\\leftarrow": "\\gets", "\\colon": ":", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots"}
@@ -207,9 +207,39 @@ _SAME = {"\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\n
 INLINE_AGREE = 0.8
 
 
+def _group(ts: list, i: int) -> int:
+    """The end of the argument starting at ts[i]: one token, or a braced group."""
+    if i >= len(ts) or ts[i] != "{":
+        return i + 1
+    depth = 0
+    for j in range(i, len(ts)):
+        depth += ts[j] == "{"
+        depth -= ts[j] == "}"
+        if depth == 0:
+            return j + 1
+    return len(ts)
+
+
+def _scripts_in_order(ts: list) -> list:
+    """`x^{t}_{i}` and `x_{i}^{t}` are one formula: the subscript is put first (the reader writes `_` first, authors
+    write either)."""
+    out, i = [], 0
+    while i < len(ts):
+        if ts[i] == "^":
+            a = _group(ts, i + 1)
+            if a < len(ts) and ts[a] == "_":
+                b = _group(ts, a + 1)
+                out += ts[a:b] + ts[i:a]
+                i = b
+                continue
+        out.append(ts[i])
+        i += 1
+    return out
+
+
 def _key(m: str) -> list[str]:
     out = []
-    for t in _TOKEN.findall(m):
+    for t in _scripts_in_order(_TOKEN.findall(m)):
         t = _SAME.get(t, t)
         if t not in _NEUTRAL:
             out.append(t)
@@ -233,7 +263,8 @@ def inline_formulas(tex: str) -> list[tuple[int, int, str]]:
     return out
 
 
-def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=None) -> int:
+def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=None,
+                 window: set | None = None) -> int:
     """Give each inline formula of a text line of `page` the author's formula it reads as, among the inline formulas
     of the source lines set in that line's box on `src_page`. A formula is replaced only when one source formula
     matches its key (tokens, spacing and sizing left out) at INLINE_AGREE or better, and better than any other; the
@@ -248,8 +279,8 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
         if l.get("type") not in ("text", "section_header", "caption", "list_item") or "$" not in (l.get("text") or ""):
             continue
         x0, y0, x1, y1 = _box(l)
-        lines = set()
-        for n, (a0, b0, a1, b1) in sboxes:
+        lines = set(window or ())
+        for n, (a0, b0, a1, b1) in ([] if window is not None else sboxes):
             v = min(y1, b1) - max(y0, b0)
             if v > 0 and min(x1, a1) > max(x0, a0) and v / max(min(y1 - y0, b1 - b0), 1) >= 0.5:
                 lines.add(n)
@@ -280,8 +311,10 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             # refuses; a misread (`\in` for `\infty`) is at most two tokens; a token the source has at the formula's
             # edge must stand in the prose beside it (the reader set `0` before `$\in [..]$`) and is taken out there,
             # or it is on the next line (`$M = 1, 2,$` / `3, ...`) and the match is refused.
+            # WITHOUT BOXES (window: the page-level fallback) no token may differ: `$h_{1}^{A}$` took `$h_1^F$` from the
+            # next line of the window (lib:e0c7 p5)
             if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
-                                                           if t == "replace") > 2:
+                                                           if t == "replace") > (0 if window is not None else 2):
                 continue
             ok, after_cut = True, 0
             for t, i1, i2, j1, j2 in ops:
@@ -312,6 +345,48 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     return done
 
 
+def _alike(k: list, ck: list) -> bool:
+    """The fallback's rule for one pair of keys: no token the PDF read that the source lacks, none misread (without
+    boxes a one-token difference can be the next formula), nothing the source has at either edge."""
+    import difflib
+    ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
+    return not any(t in ("delete", "replace") or t == "insert" and not 0 < i1 < len(k) for t, i1, *_ in ops)
+
+
+def merge_displays_by_text(page: dict, window: set, tex: str, macros: dict) -> int:
+    """THE PAGE-LEVEL FALLBACK for a page whose compile prints other ink (other fonts, another build; 3 of 10
+    documents measured): no box can be trusted, so a display line of the PDF reading takes the author's display only
+    when exactly one display of the source lines set on the compile's pages around it reads alike by key, under the
+    inline merge's rules. A display the reader split into rows matches no whole display, and stays as read."""
+    import difflib
+    keyed = []
+    for a, b, inner in displays(tex):
+        if any(a <= n <= b for n in window):
+            body = latex_source.expand_math(inner, macros)
+            keyed.append((a, b, body, _key(body)))
+    merged = 0
+    for l in page["lines"]:
+        if l.get("type") not in ("math", "equation"):
+            continue
+        t = l.get("text") or ""
+        tag = re.search(r"\\tag\{[^{}]*\}", t)
+        k = _key(re.sub(r"\\tag\{[^{}]*\}|\\\[|\\\]|\$\$", " ", t))
+        if not k:
+            continue
+        scored = sorted(((difflib.SequenceMatcher(None, k, ck, autojunk=False).ratio(), a, b, body, ck)
+                         for a, b, body, ck in keyed if ck), key=lambda x: -x[0])
+        if (not scored or scored[0][0] < INLINE_AGREE or not _alike(k, scored[0][4])
+                or len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][4] != scored[0][4]):
+            continue
+        _, a, b, body, _ = scored[0]
+        l["text_pdf"] = t
+        l["text"] = "\\[\n" + body + (tag.group(0) if tag else "") + "\n\\]"
+        l["source_lines"] = [a, b]
+        l.setdefault("drill", {})["merged"] = "latexin display, by text"
+        merged += 1
+    return merged
+
+
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
           page_map: dict[int, int] | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
@@ -327,7 +402,12 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
             continue
         ink = ink_agrees(pdf, p["page"], compiled_pdf, cp)
         if ink < INK_AGREE:
-            p["merge"] = {"ink": round(ink, 3), "merged": 0, "why": "the compile prints other ink here"}
+            # no box holds; the source lines set on the compile's page and its neighbours (a page break may move)
+            window = {l["source_line"] for q in (cp - 1, cp, cp + 1) if q in src for l in src[q]["lines"]}
+            n = merge_displays_by_text(p, window, tex, macros)
+            k = merge_inline(p, src[cp], tex, macros, formulas, window=window)
+            p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k,
+                          "why": "the compile prints other ink here: matched by text alone"}
             continue
         n = merge_page(p, src[cp], tex, macros)
         k = merge_inline(p, src[cp], tex, macros, formulas)
