@@ -1738,6 +1738,13 @@ def _merge_mapsto(glyphs: list[GlyphNode]) -> list[GlyphNode]:
 _WIDE_ACCENT = re.compile(r"\\(?:wide|over|under)")
 
 
+#: a bold alphabet around one letter, as `to_tex` writes a bold base
+_BOLD_ALPHABET = re.compile(r"(\\mathbf|\\boldsymbol)\{(\\?[A-Za-z]+)\}")
+#: the accents that take the current maths family (class 7): set inside a bold alphabet, they are bold
+_FAMILY_ACCENTS = frozenset({r"\hat", r"\tilde", r"\bar", r"\vec", r"\dot", r"\ddot", r"\check",
+                             r"\breve", r"\acute", r"\grave", r"\mathring"})
+
+
 def _merge_accents(glyphs: list[GlyphNode],
                    depth: int = 0) -> list[GlyphNode]:
     """Wrap the glyphs an accent sits over.
@@ -1831,7 +1838,7 @@ def _merge_accents(glyphs: list[GlyphNode],
             under = kept or under
         consumed.update(under)
         consumed.add(i)
-        wrapped[min(under)] = (a.tex.latex, sorted(under))
+        wrapped[min(under)] = (a.tex.latex, sorted(under), a)
 
     if not wrapped:
         return glyphs
@@ -1839,12 +1846,20 @@ def _merge_accents(glyphs: list[GlyphNode],
     out: list[GlyphNode] = []
     for i, g in enumerate(glyphs):
         if i in wrapped:
-            cmd, idxs = wrapped[i]
+            cmd, idxs, acc = wrapped[i]
             # ordinary recursion: the accent itself is already consumed,
             # so this cannot re-enter on the same glyph
             inner = to_tex([glyphs[k] for k in idxs], [], depth + 1)
             if inner is None:
                 return glyphs              # cannot build it: let the span defer
+            tex = rf"{cmd}{{{inner}}}"
+            # A BOLD ACCENT OVER A BOLD LETTER IS INSIDE THE ALPHABET: `\hat` is a variable-family accent, so
+            # `\mathbf{\hat{n}}` takes it from the bold font and `\hat{\mathbf{n}}` from the roman one (pdflatex,
+            # mathptmx: NimbusRomNo9L-Medi against -Regu). Held-out lib:55414ef637fe p63 prints Times-Bold hats over
+            # its bold `n`; we wrote the roman hat. Not the CMEX wide accents, which keep their family.
+            m = _BOLD_ALPHABET.fullmatch(inner)
+            if m and cmd in _FAMILY_ACCENTS and texmap.is_bold(acc.fontname or ""):
+                tex = rf"{m.group(1)}{{{cmd}{{{m.group(2)}}}}}"
             base = glyphs[idxs[0]]
             rect = (min(glyphs[k].rect[0] for k in idxs),
                     min(glyphs[k].rect[1] for k in idxs),
@@ -1854,7 +1869,7 @@ def _merge_accents(glyphs: list[GlyphNode],
                 id=base.id, page=base.page, rect=rect, text=base.text,
                 cid=-1, glyphname=base.glyphname, fontname=base.fontname,
                 family=base.family, size=base.size,
-                tex=TexToken(rf"{cmd}{{{inner}}}", "atom", None, "corpus"),
+                tex=TexToken(tex, "atom", None, "corpus"),
                 matrix=base.matrix, upright=base.upright,
                 stream=min((glyphs[k].stream for k in idxs
                             if glyphs[k].stream >= 0), default=-1)))
