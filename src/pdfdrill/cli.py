@@ -1021,6 +1021,16 @@ def _do_glyphlines(args):
                           only_lines=only == "lines")
 
 
+def _do_mergesource(args):
+    """`mergesource` — the author's LaTeX merged into the PDF reading (T-0214)."""
+    from .commands import cmd_mergesource
+    source, args = _opt(args, "--source")
+    page, args = _opt(args, "--page")
+    if not source:
+        raise ValueError("`pdfdrill mergesource <pdf> --source <folder>`: name the folder with the author's source.")
+    return cmd_mergesource(_pdf(args), source, int(page) if page else None)
+
+
 def _do_glyphscan(args):
     """`glyphscan` — a SCAN's words from its pixels, with the document's own
     dictionary (T-0157/B8). Free: no key, no GPU."""
@@ -3771,6 +3781,7 @@ HANDLERS = {
         "toc": _do_toc,
         "fonts": _do_fonts,
         "glyphlines": _do_glyphlines,
+        "mergesource": _do_mergesource,
         "glyphscan": _do_glyphscan,
         "profile": _do_profile,
         "members": _do_members,

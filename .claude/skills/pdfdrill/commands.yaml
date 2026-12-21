@@ -190,6 +190,35 @@ commands:
   # `mathpix` and `gemmaocr`, and 16 documents were told to pay for what this
   # does for free (owner, 2026-10-28).
   also_satisfies: lines:typed-geometry
+- name: mergesource
+  section: Build / extract
+  summary: 'Merge the AUTHOR''S LaTeX source into the PDF reading: <stem>.lines.json becomes
+    <stem>.merged.lines.json. The source is compiled with SyncTeX (pdflatex, else xelatex) in the
+    sidecar, which says on which page and in which box each source line was set. On a page whose
+    compile prints the same ink as the PDF, each display of the reading takes the author''s display,
+    macros expanded, the page''s equation number kept; rows the reader split off one display are folded
+    into it and kept for audit. A page of other ink (other fonts, another build) keeps the PDF reading.
+    Prose is untouched. Free, keyless, offline. T-0214; the board''s "merged" column.'
+  offline_ok: true
+  positionals:
+  - name: pdf
+    type: pdf
+    required: true
+    help: PDF path (its reading, <stem>.lines.json, must exist)
+  flags:
+  - name: source
+    flag: --source
+    type: str
+    help: folder with the author's LaTeX source (the main .tex is found as `latex` finds it)
+  - name: page
+    flag: --page
+    type: int
+    help: the page of the compile that the reading's first page is (a single page copied out of a document)
+  # READS <stem>.lines.json (any reading: `drill`'s or `glyphlines`'). Not a `requires:`: a prerequisite must
+  # record a fact (test_capgraph), and no reading command records one; the command names the step itself when the
+  # reading is missing.
+  typed: true
+  done_when: file:{stem}.merged.lines.json
 - name: glyphscan
   network: true
   section: OCR / model pipeline

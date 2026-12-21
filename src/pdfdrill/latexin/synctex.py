@@ -15,6 +15,10 @@ import gzip
 import re
 from dataclasses import dataclass, field
 
+#: points: no single line or display box is this tall
+TALL_BOX = 300.0
+#: the height and depth a node gets when its box is a TALL_BOX (a 10pt line)
+LINE_UP, LINE_DOWN = 8.0, 3.0
 _REC = re.compile(r"^([\[\(xkg$hvr])(\d+),(\d+):(-?\d+),(-?\d+)(?::(-?\d+),(-?\d+),(-?\d+))?")
 
 
@@ -76,9 +80,21 @@ def read(path: str) -> SyncTeX:
             continue
         kind, tag, line = m.group(1), int(m.group(2)), int(m.group(3))
         h, v = pt(int(m.group(4)), xo), pt(int(m.group(5)), yo)
+        if h <= 0 or v <= 0:
+            # nothing printed sits at the page's corner: a record there marks a node the engine did not place (one
+            # `\end{equation}` line's records at (0, 0) made its box the whole page)
+            if kind == "(":
+                stack.append((v, v))
+            continue
         if kind == "(":
             w, ht, dp = (pt(int(m.group(i)), 0) for i in (6, 7, 8))
-            stack.append((v - ht, v + dp))
+            # A BOX TALLER THAN ANY LINE OR DISPLAY (a float, a whole page set as one box) does not lend its height
+            # to the nodes inside it: measured, one equation's \label record took a page-high box and covered every
+            # display on the page. Its nodes then cover one line's height at their own baseline.
+            tall = ht + dp > TALL_BOX
+            stack.append((v - LINE_UP, v + LINE_DOWN) if tall else (v - ht, v + dp))
+            if tall:
+                continue
             x0, y0, x1, y1 = h, v - ht, h + w, v + dp
             if w <= 0 or ht + dp <= 0:
                 continue                                           # an empty box marks a place, holds no material
@@ -87,7 +103,14 @@ def read(path: str) -> SyncTeX:
         else:
             # a character, kern, glue or maths node is a point on its box's baseline: its line's rectangle runs from
             # its first point to its last, as high and deep as the box that carries it
-            top, bot = stack[-1] if stack else (v, v)
+            # ONLY INSIDE A LINE: a kern or glue on the page's vertical list, or a node in an empty box (the running
+            # header's), is the page's frame, not material of a source line. The line where TeX ships a page out
+            # carries the whole frame: one `\end{equation}` line was boxed from the header to the foot of the page.
+            if not stack or stack[-1][1] - stack[-1][0] <= 0:
+                continue
+            top, bot = stack[-1]
+            if bot - top > TALL_BOX:
+                top, bot = v - LINE_UP, v + LINE_DOWN
             x0, y0, x1, y1 = h, top, h, bot
         key = (tag, line, page)
         r = out.boxes.get(key)

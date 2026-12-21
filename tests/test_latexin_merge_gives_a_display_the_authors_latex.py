@@ -1,0 +1,85 @@
+r"""The merge gives each display line of the PDF reading the author's LaTeX of the display set in its place.
+
+T-0214. The source is compiled with SyncTeX (latexin); the PDF reading is the drill's own reading of a PDF. On a page
+whose ink agrees, a display line of the reading takes the author's display, macros expanded, the page's equation
+number kept; rows the reader split off one display are folded into it and kept for audit; prose is untouched.
+Here the "library PDF" is the compile itself, so the page agrees by construction.
+"""
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from pdfdrill.latexin import merge, reading  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not (shutil.which("pdflatex") and shutil.which("gs")), reason="no pdflatex or gs")
+
+TEX = r"""\documentclass{article}
+\usepackage{amsmath}
+\newcommand{\norm}[1]{\lVert #1 \rVert}
+\pagestyle{empty}
+\begin{document}
+The first paragraph introduces a bound on the norm of a vector, which the
+next display states in the form the rest of the argument uses.
+\begin{equation}\label{eq:bound}
+  \norm{x}^2 \le \sum_{k=1}^{n} \frac{a_k^2}{1+k^2}
+\end{equation}
+Between the two displays there is a sentence that explains the change of
+variables, so that the second display can be read on its own.
+\begin{align*}
+  f(x) &= \int_0^1 \frac{x^2}{1+t}\,dt \\
+       &= x^2 \log 2
+\end{align*}
+A last paragraph closes the page with an ordinary sentence of prose.
+\end{document}
+"""
+
+
+def test_each_display_takes_the_authors_latex(tmp_path):
+    pdfreader = pytest.importorskip("pdfreader.docmodel_six")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(TEX)
+    c = reading.compile_source(str(src), str(tmp_path / "build"))
+    tex = open(c.tex).read()
+    pdf_reading = pdfreader.to_lines_json(pdfreader.build(c.pdf))
+    prose_before = [l["text"] for p in pdf_reading["pages"] for l in p["lines"] if l.get("type") == "text"]
+    merged = merge.merge(pdf_reading, reading.to_lines_json(c), tex, str(Path(c.tex).parent), c.pdf, c.pdf)
+    page = merged["pages"][0]
+    assert page["merge"]["ink"] >= merge.INK_AGREE and page["merge"]["merged"] == 2, page["merge"]
+    shown = [l for l in page["lines"] if "text_pdf" in l]
+    texts = [" ".join(l["text"].split()) for l in shown]
+    # the macro is expanded; the sum and fraction are the author's
+    assert any(r"\lVert x \rVert^2 \le \sum_{k=1}^{n} \frac{a_k^2}{1+k^2}" in t for t in texts), texts
+    # the page's equation number survives, though the source names it only by \label: as the reading wrote it, a
+    # \tag in the display or an equation_number line of its own
+    bound = next(l for l in shown if r"\sum_{k=1}" in l["text"])
+    assert r"\label" not in bound["text"]
+    assert bound["text"].count(r"\tag{") == bound["text_pdf"].count(r"\tag{")
+    assert r"\tag{" in bound["text"] or any(l.get("type") == "equation_number" and "1" in l["text"]
+                                              for l in page["lines"]), [(l["type"], l["text"]) for l in page["lines"]]
+    # the two-row align is one aligned display; any row the reader split off is folded into it, not lost
+    al = next(l for l in shown if r"\int_0^1" in l["text"])
+    assert r"\begin{aligned}" in al["text"] and r"x^2 \log 2" in al["text"]
+    # prose is the PDF reading's, untouched
+    assert [l["text"] for l in page["lines"] if l.get("type") == "text"] == prose_before
+
+
+def test_a_page_of_other_ink_keeps_the_pdf_reading(tmp_path):
+    pdfreader = pytest.importorskip("pdfreader.docmodel_six")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(TEX)
+    c = reading.compile_source(str(src), str(tmp_path / "build"))
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "paper.tex").write_text(TEX.replace(r"\begin{document}", r"\begin{document}\vspace*{9cm}"))
+    o = reading.compile_source(str(other), str(tmp_path / "build2"))
+    pdf_reading = pdfreader.to_lines_json(pdfreader.build(o.pdf))
+    before = [l["text"] for l in pdf_reading["pages"][0]["lines"]]
+    merged = merge.merge(pdf_reading, reading.to_lines_json(c), open(c.tex).read(), str(Path(c.tex).parent),
+                         o.pdf, c.pdf)
+    assert merged["pages"][0]["merge"]["merged"] == 0 and merged["pages"][0]["merge"]["ink"] < merge.INK_AGREE
+    assert [l["text"] for l in merged["pages"][0]["lines"]] == before

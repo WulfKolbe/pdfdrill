@@ -25366,3 +25366,50 @@ def cmd_unpack(pdf: Path, match: "str | None" = None, out_dir: "str | None" = No
         lines.append(f"  Next: pdfdrill route {done[0]['bibkey']}  "
                      f"(each member is now its own document)")
     return "\n".join(lines)
+
+
+# T-0214 (DESIGN D-14): the author's LaTeX merged into the PDF reading. The board's fourth column, "merged", is this
+# command's output on board pages whose source is in the library (owner, 2026-12-21, "4:yes"); the three PDF-only
+# columns stay the PDF's alone.
+@_writes("mergesource")
+def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
+    """Merge the author's LaTeX source into `<stem>.lines.json`, writing `<stem>.merged.lines.json`.
+
+    The source is compiled with SyncTeX in the sidecar (`<name>.pdf.drill/latexin/`). On each page whose compile
+    prints the same ink as the PDF, a display line takes the author's display; any other page keeps the PDF reading.
+    `page` says which page of the compile the reading's first page is (a single page copied out of a document)."""
+    import json as _json
+    from .latexin import merge as _lm, reading as _lr
+    pdf = Path(pdf)
+    lj = _lines_json_path(pdf)
+    if not lj.exists():
+        return (f"mergesource: no reading of {pdf.name} to merge into ({lj.name} is missing). "
+                f"Next: `pdfdrill glyphlines {pdf.name}`, then this command again.")
+    src = Path(source)
+    if not src.is_dir():
+        return f"mergesource: {source} is not a folder with the author's source."
+    build = pdf.parent / f"{pdf.name}.drill" / "latexin"
+    build.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        c = _lr.compile_source(str(src), str(build))
+    except _lr.CompileFailed as e:
+        return f"mergesource: the author's source does not compile ({e}); {lj.name} is left as it is."
+    reading = _json.loads(lj.read_text(encoding="utf-8"))
+    first = page or 1
+    page_map = {p["page"]: first + i for i, p in enumerate(reading.get("pages", []))}
+    merged = _lm.merge(reading, _lr.to_lines_json(c), Path(c.tex).read_text(encoding="utf-8"),
+                       str(Path(c.tex).parent), str(pdf), c.pdf, page_map)
+    base = pdf.name[:-4] if pdf.name.lower().endswith(".pdf") else pdf.name
+    out = pdf.parent / f"{base}.merged.lines.json"
+    tmp = out.with_name(out.name + ".part")
+    tmp.write_text(_json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(out)
+    rows = []
+    for p in merged.get("pages", []):
+        m = p.get("merge", {})
+        ink = f"ink {m['ink']:.3f}" if "ink" in m else "no ink check"
+        rows.append(f"  page {p['page']} (compile page {page_map.get(p['page'])}): {ink}, "
+                    f"{m.get('merged', 0)} display(s) merged" + (f" — {m['why']}" if m.get("why") else ""))
+    n = sum(p.get("merge", {}).get("merged", 0) for p in merged.get("pages", []))
+    return (f"mergesource: compiled the author's source with {c.engine} (SyncTeX); {n} display(s) of the PDF "
+            f"reading now carry the author's LaTeX. Wrote {out.name}.\n" + "\n".join(rows))
