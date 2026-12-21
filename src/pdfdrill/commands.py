@@ -1289,6 +1289,12 @@ def _lines_json_path(pdf: Path) -> Path:
     return pdf.parent / f"{base}.lines.json"
 
 
+def _merged_lines_path(pdf: Path) -> Path:
+    """Path `mergesource` writes: the reading with the author's LaTeX merged in (T-0214)."""
+    base = pdf.name[:-4] if pdf.name.lower().endswith(".pdf") else pdf.name
+    return pdf.parent / f"{base}.merged.lines.json"
+
+
 # Keyless, TEXT-only build sources (no LaTeX/math typing): tesseract OCR and the
 # pdfplumber born-digital text layer. The math-bearing gate treats both alike.
 _KEYLESS_TEXTONLY_SOURCES = ("tesseract", "pdfminer-chars", "pdfplumber-chars")
@@ -7835,13 +7841,25 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     from docmodel.main import run as build_model, DEFAULT_CONFIG_PATH
 
     if reader is not None:
-        if reader not in ("glyphs", "mathpix"):
-            return ("model --reader takes `glyphs` or `mathpix`, not %r. "
+        if reader not in ("glyphs", "mathpix", "merged"):
+            return ("model --reader takes `glyphs`, `mathpix` or `merged`, not %r. "
                     "`glyphs` is our own reader (free, offline); `mathpix` "
-                    "builds from a conversion you already paid for." % reader)
+                    "builds from a conversion you already paid for; `merged` "
+                    "from the reading `mergesource` merged with the author's "
+                    "LaTeX." % reader)
         no_source = True                  # see the docstring: measure THAT reader
         lp = _lines_json_path(pdf)
-        if reader == "mathpix":
+        if reader == "merged":
+            # T-0214: the PDF reading with the author's LaTeX merged in
+            # (`mergesource`), a file of its own beside the reading it came
+            # from. Naming it is the instruction to build from it: --force.
+            if not _merged_lines_path(pdf).exists():
+                return ("model --reader merged: no %s beside %s. "
+                        "`pdfdrill mergesource %s --source <the author's "
+                        "source folder>` writes it." % (
+                            _merged_lines_path(pdf).name, pdf.name, pdf.name))
+            force = True
+        elif reader == "mathpix":
             if not (lp.exists() and _is_mathpix_lines(lp)):
                 return ("model --reader mathpix: no MathPix lines.json beside "
                         "%s. This step is paid and is never run for you — "
@@ -7874,7 +7892,7 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
         if _blk:
             return _blk
     key = resolve_bibkey(pdf, bibkey, sc)
-    lines_path = _lines_json_path(pdf)
+    lines_path = _merged_lines_path(pdf) if reader == "merged" else _lines_json_path(pdf)
     upgraded_from_ocr = False
     relaned = False
     # A new explicit --bibkey forces a rebuild so titles/meta pick it up.
@@ -7976,7 +7994,7 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     # never discarded (it is the richest source).
     # ...and a lines.json produced by a lane the PRODUCER POLICY forbids is just
     # as wrong, in the other direction. On --force, drop whichever is stale:
-    if force and lines_path.exists():
+    if force and lines_path.exists() and reader != "merged":
         src_now = str(_lines_json_source(lines_path) or "")
         declined = _pdfminer_declined(pdf)
         drop = wrong_lane = False
@@ -25401,7 +25419,7 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
         old.unlink()                                       # this command's own crops of an earlier run
     merged = _lm.merge(reading, _lr.to_lines_json(c), Path(c.tex).read_text(encoding="utf-8"),
                        str(Path(c.tex).parent), str(pdf), c.pdf, page_map, crops_dir=str(crops))
-    out = pdf.parent / f"{base}.merged.lines.json"
+    out = _merged_lines_path(pdf)
     tmp = out.with_name(out.name + ".part")
     tmp.write_text(_json.dumps(merged, ensure_ascii=False), encoding="utf-8")
     tmp.replace(out)

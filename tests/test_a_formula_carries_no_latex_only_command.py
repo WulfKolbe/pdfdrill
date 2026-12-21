@@ -205,6 +205,12 @@ def test_names_left_reports_the_rules_and_only_the_rules():
 GRAPHICS_ONLY = {
     "pdfdrill/latex_source.py": {'code = expand_macros(it["code"], macros)'},
     "pdfdrill/commands.py": {'expanded = ls.expand_macros(g["code"], macros)'},
+    # T-0214: the author's tabular, written whole into `pdfdrill latex` and compiled by xelatex (fonts=False: a
+    # text-mode `{\tt ..}` in a cell must not become `\mathtt`)
+    "pdfdrill/latexin/merge.py": {
+        'body = latex_source.expand_macros(_strip_tabular(env), macros, fonts=False)',
+        't["latex_tabular"] = latex_source.expand_macros(latex_source.strip_comments(best), macros, fonts=False)',
+    },
 }
 
 #: The THIRD side, added 2026-10-30. The split above was stated as a dichotomy

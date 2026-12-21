@@ -80,6 +80,11 @@ class TableProcessor(BaseModule):
                 # MathPix's own linearised table LaTeX (`\begin{tabular}…`) — the
                 # matchable form a source tabular overlays onto (SequenceMatcher).
                 "mathpix_text": payload.get("text"),
+                # T-0214: the author's tabular `mergesource` found set in this
+                # table's box, macros expanded, and the crop of it cut from the
+                # author's compile (a path beside the PDF).
+                "latex_tabular": payload.get("latex_tabular"),
+                "crop": payload.get("crop"),
                 "raw_text": "\n".join(c["text"] for c in children if c["text"]),
                 # 819b — THE CAPTION, so the table can carry a `\label`.
                 #
@@ -138,6 +143,9 @@ class TableProcessor(BaseModule):
             props["region"] = item["region"]          # region-addressable table
         if item.get("mathpix_text"):
             props["mathpix_text"] = item["mathpix_text"]   # for source-overlay match
+        for k in ("latex_tabular", "crop"):
+            if item.get(k):
+                props[k] = item[k]
         cap = (item.get("caption") or "").strip()
         if cap:
             props["caption"] = cap

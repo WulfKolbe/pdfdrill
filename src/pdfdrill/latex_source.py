@@ -702,7 +702,7 @@ def _recursive_macros(macros: dict[str, dict]) -> frozenset:
     return out
 
 
-def expand_macros(fragment: str, macros: dict[str, dict], max_iter: int = 8) -> str:
+def expand_macros(fragment: str, macros: dict[str, dict], max_iter: int = 8, fonts: bool = True) -> str:
     """Inline preamble macros into a fragment by bounded fixpoint, then map the
     font/alphabet declarations expansion cannot reach.
 
@@ -726,7 +726,9 @@ def expand_macros(fragment: str, macros: dict[str, dict], max_iter: int = 8) -> 
             break
         if not changed:
             break
-    return normalize_font_switches(text, macros)
+    # `fonts=False` for TEXT (a table's cells): `normalize_font_switches` writes the maths alphabets, and a
+    # text-mode `{\tt Exponential}` made `\mathtt` is an xelatex error (T-0214)
+    return normalize_font_switches(text, macros) if fonts else text
 
 
 # Packages that fight `standalone`'s content-cropping (fixed page geometry, page

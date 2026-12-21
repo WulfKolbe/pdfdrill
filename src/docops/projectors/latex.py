@@ -284,6 +284,20 @@ _BODY_PACKAGES: "tuple" = (
      "\\usepackage[table]{xcolor}", "xcolor"),
     ((r"\unitfrac", r"\unitone", r"\unit"),
      "\\usepackage{units}", None),
+    # the packages an author's tabular uses (T-0214, `mergesource`); measured on 19 merged pages, each
+    # missing one was an xelatex error
+    ((r"\begin{tabular}",), "\\usepackage{array}", None),          # m{} and p{} columns, >{} specs
+    ((r"\makecell", r"\Xhline", r"\Xcline", r"\thead"), "\\usepackage{makecell}", None),
+    ((r"\begin{tabularx}",), "\\usepackage{tabularx}", None),
+    ((r"\begin{tabulary}",), "\\usepackage{tabulary}", None),
+    ((r"\diagbox",), "\\usepackage{diagbox}", None),
+    ((r"\hdashline", r"\cdashline"), "\\usepackage{arydshln}", None),
+    ((r"\arrayrulecolor",), "\\usepackage[table]{xcolor}", "xcolor"),
+    ((r"\CheckmarkBold", r"\Checkmark", r"\XSolidBrush", r"\XSolidBold", r"\XSolid"),
+     "\\usepackage{bbding}", None),
+    ((r"\mathscr",), "\\usepackage{mathrsfs}", None),
+    ((r"\EuScript",), "\\usepackage{euscript}", None),
+    ((r"\xspace",), "\\usepackage{xspace}", None),
     # upright Greek as the page sets it (`\upeta`, texmap.upright_greek; the coordinator's ruling 323dfc80)
     (tuple("\\up" + n for n in ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota",
                                  "kappa", "lambda", "mu", "nu", "xi", "pi", "rho", "sigma", "tau", "upsilon", "phi",
@@ -1246,6 +1260,28 @@ class LaTeXProjector(BaseProjector):
     #: long tail rather than the common case.
     _WRAP_CHARS = 60
 
+    def _authors_table(self, obj) -> str:
+        r"""The AUTHOR'S tabular (T-0214, `mergesource`), macros expanded, in a
+        `table` float with the caption and label the reader found.
+
+        Set at its natural width unless that is wider than the line: an
+        author's table was often printed in a `\resizebox`, and its tabular
+        alone runs into the margin. A box measures it first, so a table that
+        fits is never scaled.
+        """
+        p = obj.props or {}
+        tab = _pipe.normalize_cite_commands(p["latex_tabular"].strip())
+        out = ["\\begin{table}[htbp]", "  \\centering",
+               "  %% the author's tabular (mergesource), page " + str(p.get("page")),
+               "  \\sbox0{%", tab + "}%",
+               "  \\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}"
+               "\\else\\usebox0\\fi"]
+        cap = _escape_text((p.get("caption") or "").strip())
+        if cap:
+            out.append(f"  \\caption{{{cap}}}")
+        out += [f"  \\label{{{self._figure_label(obj)}}}", "\\end{table}"]
+        return "\n".join(out)
+
     def _captioned_float(self, obj) -> str:
         r"""A `table` float carrying only its caption and `\label`.
 
@@ -1873,6 +1909,8 @@ class LaTeXProjector(BaseProjector):
             latex = _pipe.sanitize_math((p.get("latex") or "").strip())
             return f"${latex}$" if latex else ""
         if t == "Table":
+            if (p.get("latex_tabular") or "").strip():
+                return self._authors_table(obj)
             code = (p.get("latex_code") or "").strip()
             if code:
                 # a tabular can carry `\citep{…}` (undefined here) — normalise to

@@ -1511,7 +1511,7 @@ def _opt(args, name):
 def _do_model(args):
     """pdfdrill model <pdf> [--bibkey KEY] [--force] [--ledger]
     [--force-discard-translation] [--force-discard-enrichments] [--no-source]
-    [--reader glyphs|mathpix]
+    [--reader glyphs|mathpix|merged]
 
     431 — BOTH overrides are wired here. `force_discard_translation` was a
     parameter of cmd_model that no CLI path could set, so the refusal it

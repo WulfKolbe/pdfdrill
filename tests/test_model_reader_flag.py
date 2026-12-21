@@ -44,7 +44,7 @@ def doc(tmp_path):
 
 def test_an_unknown_reader_is_refused_by_name(doc):
     out = C.cmd_model(doc, reader="tesseract")
-    assert "takes `glyphs` or `mathpix`" in out
+    assert "takes `glyphs`, `mathpix` or `merged`" in out
     assert "tesseract" in out
 
 

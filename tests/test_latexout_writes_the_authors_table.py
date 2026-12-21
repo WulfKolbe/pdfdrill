@@ -1,0 +1,53 @@
+r"""latexout (T-0214): a table the merge gave the author's tabular is written into `pdfdrill latex` as that tabular,
+macros expanded as TEXT, in a float with its caption; the packages it needs come with it; no author definition is
+left. Measured on 19 merged pages of 20 outside documents: each case below was an xelatex error first."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from docmodel import DocObject, Document  # noqa: E402
+from docops.base import OperatorConfig  # noqa: E402
+from docops.projectors.latex import LaTeXProjector  # noqa: E402
+from pdfdrill import latex_source  # noqa: E402
+from pdfdrill.latexin import merge  # noqa: E402
+
+
+def _project(props):
+    doc = Document()
+    doc.add(DocObject(type="Table", props=dict(props, flow_index=0)))
+    return LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector")).project(doc)
+
+
+def test_the_authors_tabular_is_written_in_a_float_with_its_packages():
+    tab = r"""\begin{tabular}{lm{3cm}}
+\toprule \makecell{Method\\name} & \CheckmarkBold \\ \bottomrule
+\end{tabular}"""
+    tex = _project({"page": 1, "latex_tabular": tab, "caption": "Table 2: Results.", "raw_text": "x"})
+    body = tex[tex.index("\\begin{document}"):]
+    assert tab in body and "\\begin{table}" in body and "\\caption{Table 2: Results.}" in body
+    head = tex[:tex.index("\\begin{document}")]
+    for pkg in ("array", "makecell", "bbding"):
+        assert "\\usepackage{%s}" % pkg in head, pkg
+    assert "\\ifdim\\wd0>\\linewidth" in body             # scaled only when wider than the line
+
+
+def test_a_table_is_expanded_as_text_not_as_maths():
+    macros = merge.author_macros(r"\newcommand{\nc}{\newcommand}\nc{\PPAD}{\textsf{PPAD}}", ".")
+    assert "PPAD" in macros                                 # the alias is a \newcommand
+    out = latex_source.expand_macros(r"{\tt \PPAD-hard} \ref{thm:a}", macros, fonts=False)
+    assert out == r"{\tt \textsf{PPAD}-hard} \ref{thm:a}"
+    assert "\\mathtt" in latex_source.expand_macros(r"{\tt x}", macros)    # maths keeps its normaliser
+
+
+def test_an_alias_for_a_defining_command_is_written_out():
+    pre = r"\let\nc\newcommand \def\rnc{\renewcommand} \nc{\a}{b}\rnc{\c}{d}\newcommand{\ncc}{x}"
+    assert merge._unalias(pre).split() == [r"\newcommand{\a}{b}\renewcommand{\c}{d}\newcommand{\ncc}{x}"]
+
+
+def test_model_reader_merged_names_mergesource_when_there_is_no_merged_reading(tmp_path):
+    from pdfdrill.commands import cmd_model
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    out = str(cmd_model(pdf, reader="merged"))
+    assert "x.merged.lines.json" in out and "pdfdrill mergesource x.pdf --source" in out
+    assert not (tmp_path / "x.lines.json").exists()        # nothing read, nothing written

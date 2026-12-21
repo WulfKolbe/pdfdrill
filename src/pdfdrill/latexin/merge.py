@@ -337,11 +337,32 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
     return out
 
 
+_DEFINERS = ("newcommand", "renewcommand", "providecommand", "DeclareMathOperator", "DeclareRobustCommand")
+
+
+def _unalias(preamble: str) -> str:
+    r"""The preamble with each SHORT NAME for a defining command written out: an author who writes
+    `\let\nc\newcommand` (or `\def\nc{\newcommand}`, `\newcommand{\nc}{\newcommand}`) and then `\nc{\PPAD}{...}`
+    defines macros no collector saw -- measured: `\PPAD` reached the written .tex and stopped its compile."""
+    alias = {}
+    for d in _DEFINERS:
+        pats = (r"\\let\s*\\([A-Za-z]+)\s*=?\s*\\%s(?![A-Za-z*])" % d,
+                r"\\(?:def\s*\\([A-Za-z]+)|newcommand\s*\{?\\([A-Za-z]+)\}?)\s*\{\s*\\%s\s*\}" % d)
+        for pat in pats:
+            for m in re.finditer(pat, preamble):
+                alias[next(g for g in m.groups() if g)] = d
+            preamble = re.sub(pat, "", preamble)        # the alias's own definition goes; its uses are written out
+    for a, d in alias.items():
+        if a not in _DEFINERS:
+            preamble = re.sub(r"\\%s(?![A-Za-z])" % a, lambda _m: "\\" + d, preamble)
+    return preamble
+
+
 def author_macros(preamble: str, base_dir: str) -> dict:
     """The preamble's macros, less the ones that REDEFINE a standard command: a preamble that saves `\\left` with
     `\\let\\originalleft\\left` and renews it (a spacing fix) would otherwise have every `\\left(` written as
     `\\mathopen{}\\mathclose\\bgroup\\originalleft(`."""
-    macros = latex_source.collect_macros(preamble, base_dir)
+    macros = latex_source.collect_macros(_unalias(preamble), base_dir)
     saved = set(re.findall(r"\\let\s*\\[A-Za-z@]+\s*=?\s*\\([A-Za-z@]+)", preamble))
     return {k: v for k, v in macros.items() if k.lstrip("\\") not in saved}
 
@@ -656,7 +677,9 @@ def tabular_grid(env: str, macros: dict) -> list[dict]:
     from docops.projectors.markdown import _RULE_CMDS, _split_depth0, _strip_tabular
     # the compile keeps the author's comments (latexin needs the source's line numbers): a cell does not
     env = "\n".join(_COMMENT.sub("", ln) for ln in env.split("\n"))
-    body = latex_source.expand_math(_strip_tabular(env), macros)
+    # expand_macros, not expand_math: a tabular is TEXT with maths in it, and the maths normaliser made a text-mode
+    # `{\tt Exponential}` a `\mathtt` (an xelatex error) and a `\ref{...}` its label in brackets
+    body = latex_source.expand_macros(_strip_tabular(env), macros, fonts=False)
     cells, r = [], 0
     for raw in _split_depth0(body, "\\\\"):
         raw = re.sub(r"^\s*\[[^\]]*\]", "", raw)          # `\\[2pt]`: the space after a row
@@ -771,7 +794,7 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
         s_shape = shape([(c["row"], c["col"], c["row_span"], c["col_span"]) for c in src])
         m_shape = shape([(r, k, int(c.get("cell_row_span") or 1), int(c.get("cell_col_span") or 1))
                          for (r, k), c in mine.items()])
-        t["latex_tabular"] = latex_source.expand_math(best, macros)
+        t["latex_tabular"] = latex_source.expand_macros(latex_source.strip_comments(best), macros, fonts=False)
         if s_shape != m_shape:
             # ANOTHER GRID: the reader split a cell over two rows (a \parbox, a p-column) or joined two. Each of its
             # cells is given to the author's cell whose text holds it; an author cell's region is the union of its
