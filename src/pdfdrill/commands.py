@@ -25375,7 +25375,7 @@ def cmd_unpack(pdf: Path, match: "str | None" = None, out_dir: "str | None" = No
 def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
     """Merge the author's LaTeX source into `<stem>.lines.json`, writing `<stem>.merged.lines.json`.
 
-    The source is compiled with SyncTeX in the sidecar (`<name>.pdf.drill/latexin/`). On each page whose compile
+    The source is compiled with SyncTeX once per source (`latexin.reading.compile_cached`, keyed by its hash). On each page whose compile
     prints the same ink as the PDF, a display line takes the author's display; any other page keeps the PDF reading.
     `page` says which page of the compile the reading's first page is (a single page copied out of a document)."""
     import json as _json
@@ -25388,10 +25388,8 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
     src = Path(source)
     if not src.is_dir():
         return f"mergesource: {source} is not a folder with the author's source."
-    build = pdf.parent / f"{pdf.name}.drill" / "latexin"
-    build.parent.mkdir(parents=True, exist_ok=True)
     try:
-        c = _lr.compile_source(str(src), str(build))
+        c, cached = _lr.compile_cached(str(src))
     except _lr.CompileFailed as e:
         return f"mergesource: the author's source does not compile ({e}); {lj.name} is left as it is."
     reading = _json.loads(lj.read_text(encoding="utf-8"))
@@ -25411,5 +25409,6 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
         rows.append(f"  page {p['page']} (compile page {page_map.get(p['page'])}): {ink}, "
                     f"{m.get('merged', 0)} display(s) merged" + (f" — {m['why']}" if m.get("why") else ""))
     n = sum(p.get("merge", {}).get("merged", 0) for p in merged.get("pages", []))
-    return (f"mergesource: compiled the author's source with {c.engine} (SyncTeX); {n} display(s) of the PDF "
+    how = "took the compile from the cache" if cached else "compiled the author's source"
+    return (f"mergesource: {how} ({c.engine}, SyncTeX; {Path(c.tex).parent}); {n} display(s) of the PDF "
             f"reading now carry the author's LaTeX. Wrote {out.name}.\n" + "\n".join(rows))

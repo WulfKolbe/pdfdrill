@@ -193,8 +193,8 @@ commands:
 - name: mergesource
   section: Build / extract
   summary: 'Merge the AUTHOR''S LaTeX source into the PDF reading: <stem>.lines.json becomes
-    <stem>.merged.lines.json. The source is compiled with SyncTeX (pdflatex, else xelatex) in the
-    sidecar, which says on which page and in which box each source line was set. On a page whose
+    <stem>.merged.lines.json. The source is compiled with SyncTeX (pdflatex, else xelatex) ONCE per
+    source, kept under ~/.cache/pdfdrill/latexin (or $PDFDRILL_LATEXIN_CACHE) by the hash of its files, which says on which page and in which box each source line was set. On a page whose
     compile prints the same ink as the PDF, each display of the reading takes the author''s display,
     macros expanded, the page''s equation number kept; rows the reader split off one display are folded
     into it and kept for audit. A page of other ink (other fonts, another build) keeps the PDF reading.

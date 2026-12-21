@@ -141,3 +141,69 @@ def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
                       "page_height": round(h * PX_PER_PT), "px_per_pt": round(PX_PER_PT, 6),
                       "source": "latexin", "lines": lines})
     return {"source": "latexin", "engine": c.engine, "pages": pages}
+
+
+#: bump when compile_source changes what it builds, so an old cache entry is not served
+CACHE_VERSION = 1
+
+
+def cache_root() -> str:
+    """Where compiles are kept: $PDFDRILL_LATEXIN_CACHE, else ~/.cache/pdfdrill/latexin (as font_classify keeps its
+    model)."""
+    return os.environ.get("PDFDRILL_LATEXIN_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "pdfdrill",
+                                                                    "latexin")
+
+
+def source_key(src_dir: str, main: str | None = None) -> str:
+    """sha256 over every file of the source (relative path and bytes), the main file named, the engines and the
+    cache version: the same source compiles to the same key on any machine."""
+    import hashlib
+    h = hashlib.sha256(f"latexin/{CACHE_VERSION}/{','.join(ENGINES)}/{main or ''}\n".encode())
+    for dp, dns, fs in os.walk(src_dir):
+        dns.sort()
+        for f in sorted(fs):
+            p = os.path.join(dp, f)
+            h.update(os.path.relpath(p, src_dir).encode("utf-8", "surrogateescape") + b"\0")
+            with open(p, "rb") as fh:
+                h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600) -> tuple[Compiled, bool]:
+    """compile_source, once per source: (Compiled, True) when the compile was already in the cache.
+
+    A board run merges several pages of one document from several folders; each compile is minutes for a book (148 s
+    measured on a board page, nearly all of it compiling), so the time per page counted the compile again for every
+    page. A failed compile is cached too (its first error line), so a source that does not build is not rebuilt."""
+    key = source_key(src_dir, main)
+    root = cache_root()
+    final = os.path.join(root, key[:32])
+    failed = final + ".failed"
+    if os.path.exists(failed):
+        raise CompileFailed(open(failed, encoding="utf-8").read().strip() or "compile failed (cached)")
+    done = os.path.join(final, "latexin.done")
+    if os.path.exists(done):
+        engine, rel = open(done, encoding="utf-8").read().split("\n")[:2]
+        tex = os.path.join(final, rel)
+        stem = os.path.splitext(tex)[0]
+        return Compiled(tex, stem + ".pdf", engine, stem + ".synctex.gz"), True
+    os.makedirs(root, exist_ok=True)
+    part = f"{final}.part-{os.getpid()}"
+    try:
+        c = compile_source(src_dir, part, main, timeout)
+    except CompileFailed as e:
+        shutil.rmtree(part, ignore_errors=True)
+        tmp = f"{failed}.part-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(str(e))
+        os.replace(tmp, failed)
+        raise
+    with open(os.path.join(part, "latexin.done"), "w", encoding="utf-8") as fh:
+        fh.write(f"{c.engine}\n{os.path.relpath(c.tex, part)}\n")
+    try:
+        os.rename(part, final)               # atomic; a second process that got there first wins, ours is dropped
+    except OSError:
+        shutil.rmtree(part, ignore_errors=True)
+        if not os.path.exists(done):
+            raise
+    return compile_cached(src_dir, main, timeout)[0], False
