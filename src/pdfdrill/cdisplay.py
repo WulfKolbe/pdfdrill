@@ -78,6 +78,95 @@ def _relations(text) -> int:
     return len(_RELATION.findall(text or ""))
 
 
+#: A script group holding this share of a C line's symbols, and a relation, holds a display, not a script.
+_HUNG_SHARE = 0.4
+
+
+def _base(text: str, i: int) -> str:
+    """What the script mark at `text[i]` hangs from: a command, one character, a group's contents, or "" for none.
+    A script after a script hangs from the first one's base (`|_{..}^{..}`)."""
+    j = i - 1
+    while j >= 0 and text[j] == " ":
+        j -= 1
+    if j < 0:
+        return ""
+    if text[j] == "}":
+        d, k = 0, j
+        while k >= 0:
+            if text[k] == "}" and (k == 0 or text[k - 1] != "\\"):
+                d += 1
+            elif text[k] == "{" and (k == 0 or text[k - 1] != "\\"):
+                d -= 1
+                if d == 0:
+                    break
+            k -= 1
+        if k > 0 and text[k - 1] in "_^":
+            return _base(text, k - 1)
+        return text[k + 1:j].strip()
+    m = re.search(r"\\[A-Za-z]+$", text[:j + 1])
+    return m.group() if m else text[j]
+
+
+#: what a hung display hangs from: nothing, an empty group, a bar
+_HUNG_BASES = {"", "|", "\\vert", "\\|", "["}
+
+
+def _top_scripts(text: str) -> list:
+    """The top-level `_{..}` and `^{..}` groups of a reading hung from no base, an empty group or a bar, as their
+    contents. A limit of `\\sum` or `\\sup` may hold a relation and much of a line; a display hung as a script
+    hangs from nothing the page prints, or from a bar the C route took for its base."""
+    out, depth, i = [], 0, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in "_^" and depth == 0:
+            j = i + 1
+            while j < len(text) and text[j] == " ":
+                j += 1
+            if j < len(text) and text[j] == "{":
+                d, k = 0, j
+                while k < len(text):
+                    if text[k] == "\\":
+                        k += 2
+                        continue
+                    d += {"{": 1, "}": -1}.get(text[k], 0)
+                    if d == 0:
+                        break
+                    k += 1
+                if _base(text, i) in _HUNG_BASES:
+                    out.append(text[j + 1:k])
+                i = k + 1
+                continue
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        i += 1
+    return out
+
+
+def hung_display(text) -> bool:
+    r"""The C reading hung a whole display as a script: one top-level script group holds a relation and
+    `_HUNG_SHARE` of the line's symbols and a relation outside its own brackets (2507.11259 p30: `|_{\iota_{-}^{\pm}=\alpha_{-}^{\pm}\mp\int..}^{..}`,
+    two displays set as the sub- and superscript of a lone bar). A limit or an evaluation bar holds a few symbols."""
+    t = text or ""
+    total = _symbols(t)
+    return bool(total) and any(_relations(_outer(g)) and _symbols(g) >= _HUNG_SHARE * total for g in _top_scripts(t))
+
+
+_NESTED = re.compile(r"\{[^{}]*\}|\([^()]*\)|\[[^\[\]]*\]")
+
+
+def _outer(text: str) -> str:
+    r"""`text` without what its braces and brackets hold: a relation inside a set or an argument
+    (`L^{2}(\{|x|\geq b\})`) is not the relation of a display."""
+    t = re.sub(r"\\[{}()\[\]]", " ", text)
+    while True:
+        u = _NESTED.sub(" ", t)
+        if u == t:
+            return t
+        t = u
+
+
 def fence_balance(text: str) -> int:
     """Fences opened minus fences closed, by their spellings in a reading."""
     t = text or ""
@@ -683,6 +772,10 @@ def splice(pdf: Path, data: dict) -> tuple:
             # sets its minus in a Word-made cmsy whose code 0 has no ToUnicode; ours knows it, the C route wrote U+FFFD
             # (`(1 \ufffd (1 \ufffd \rho)`) and the splice took it, 6 unread characters in the drill.
             if "\ufffd" in (c.get("text") or "") and not any("\ufffd" in (lines[i].get("text") or "") for i in mine):
+                continue
+            # ...AND NOT A READING THAT HUNG A WHOLE DISPLAY AS A SCRIPT (`hung_display`): a parser fault of the C
+            # route, and ours, broken as it may be, sets the display's own baseline.
+            if hung_display(c.get("text")):
                 continue
             # ...AND NOT A READING THAT LOST A RELATION ours read: a display's
             # `=`, `<`, `\leq`, `\in` carry what it says, and a C reading with
