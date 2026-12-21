@@ -88,3 +88,57 @@ Some prose after the table closes the page.
     cells = {(l["cell_row"], l["cell_column"]): l["text"] for l in page["lines"] if l.get("parent_id") == t["id"]}
     assert cells[(0, 1)] == "Accuracy" and cells[(2, 0)] == "Ours" and cells[(2, 2)] == "79.9"
     assert "Accuracy" in t["latex_tabular"] and r"\acc" not in t["latex_tabular"]
+
+
+def test_each_table_takes_the_caption_of_its_own_float():
+    tex = "\n".join([r"\begin{table}",                               # 1
+                     r"\begin{minipage}{.5\textwidth}",               # 2
+                     r"\caption{Standard evaluation of the methods.}",  # 3
+                     r"\begin{tabular}{c}", "a", r"\end{tabular}",    # 4-6
+                     r"\end{minipage}\begin{minipage}{.5\textwidth}",  # 7
+                     r"\caption{Search-based evaluation of the methods.}",  # 8
+                     r"\begin{tabular}{c}", "b", r"\end{tabular}",    # 9-11
+                     r"\end{minipage}", r"\end{table}"])
+    assert merge._caption_around(tex, 4, 6).startswith("Standard")
+    assert merge._caption_around(tex, 9, 11).startswith("Search-based")
+    lines = [{"id": "c1", "type": "figure_label", "text": "Table 2: Standard evaluation of the methods."},
+             {"id": "c2", "type": "figure_label", "text": "Table 3: Search-based evaluation of the methods."}]
+    t = {"id": "t2", "type": "table", "caption_id": "c1"}          # the reader gave it its neighbour's caption
+    merge._pick_caption(t, lines, merge._caption_around(tex, 9, 11))
+    assert t["caption_id"] == "c2" and t["drill"]["caption_pdf"] == "c1"
+
+
+def _r(x, y, w, h):
+    return {"top_left_x": x, "top_left_y": y, "width": w, "height": h}
+
+
+def test_the_readers_lines_under_a_merged_cell_leave_the_reading():
+    page = {"lines": [
+        {"id": "t", "type": "table", "region": _r(0, 0, 500, 100), "drill": {"merged": "latexin table, 1 cells"}},
+        {"id": "t-c0-0", "type": "simple_cell", "parent_id": "t", "text": r"\textbf{Params}"},
+        {"id": "t-c0-0-l0", "type": "text", "parent_id": "t-c0-0", "text": "Params"},     # the same words again
+        {"id": "t-c9-9-l0", "type": "text", "parent_id": "t-c9-9", "text": "(img/s)"},    # its cell was regridded
+        {"id": "u", "type": "table", "region": _r(0, 200, 500, 100)},                     # not merged: untouched
+        {"id": "u-c0-0", "type": "simple_cell", "parent_id": "u", "text": "x"},
+        {"id": "u-c0-0-l0", "type": "text", "parent_id": "u-c0-0", "text": "x"},
+        {"id": "p", "type": "text", "parent_id": "col", "text": "Prose."}]}
+    assert merge.drop_cell_lines(page) == 2
+    assert [l["id"] for l in page["lines"]] == ["t", "t-c0-0", "u", "u-c0-0", "u-c0-0-l0", "p"]
+    assert page["lines"][0]["drill"]["cell_lines_dropped"] == 2
+
+
+def test_words_printed_inside_a_picture_leave_the_prose_and_its_caption_stays():
+    tex = "\n".join(["a", r"\includegraphics{fig}", r"\caption{Comparative results of the methods.}", "b"])
+    page = {"page_width": 1000, "lines": [
+        {"id": "d", "type": "diagram", "region": _r(100, 100, 600, 500)},
+        {"id": "w1", "type": "text", "parent_id": "col", "text": "Syntax Error", "region": _r(150, 200, 100, 20)},
+        {"id": "w2", "type": "section_header", "parent_id": "col", "text": r"\textbf{Sample B}",
+         "region": _r(150, 300, 100, 20)},
+        {"id": "c2", "type": "text", "parent_id": "col", "text": "of the methods.", "region": _r(150, 570, 200, 20)},
+        {"id": "o", "type": "text", "parent_id": "col", "text": "Prose outside.", "region": _r(150, 700, 300, 20)}]}
+    src = {"page_width": 1000, "page_height": 2750, "lines": [
+        {"source_line": 2, "region": _r(100, 100, 600, 450)},           # the image's own box
+        {"source_line": 3, "region": _r(100, 100, 600, 500)}]}          # the caption's: the whole float
+    assert merge.drop_picture_words(page, src, tex) == 2
+    assert [l["id"] for l in page["lines"]] == ["d", "c2", "o"]
+    assert page["lines"][0]["words_pdf"] == ["Syntax Error", r"\textbf{Sample B}"]

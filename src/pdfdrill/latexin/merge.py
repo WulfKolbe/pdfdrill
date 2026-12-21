@@ -782,6 +782,55 @@ def _regrid(src: list, mine: list) -> list | None:
     return out
 
 
+def _caption_around(tex: str, first: int, last: int) -> str:
+    r"""The `\caption{...}` of the float that holds source lines first..last, or "" when it stands in none."""
+    lines = tex.split("\n")
+    s = sum(len(x) + 1 for x in lines[:first - 1])
+    e = sum(len(x) + 1 for x in lines[:last])
+    opened = None
+    for m in re.finditer(r"\\begin\{(table|figure)\*?\}", tex[:s]):
+        opened = m
+    if opened is None:
+        return ""
+    close = tex.find("\\end{%s" % opened.group(1), opened.end())
+    if close < e or "\\begin{%s" % opened.group(1) in tex[opened.end():s]:
+        return ""                                       # that float closed before the tabular, or another opened
+    # A FLOAT MAY HOLD SEVERAL: two minipages side by side, each a tabular and its own \caption (measured: the
+    # first caption of the float went to both tables). The one nearest the tabular in the source is its own.
+    caps = list(re.finditer(r"\\caption\s*(?:\[[^\]]*\])?\s*\{", tex[opened.end():close]))
+    if not caps:
+        return ""
+    def between(c):                                     # the source between the caption and the tabular
+        at = opened.end() + c.start()
+        return tex[at:s] if at < s else tex[e:at]
+    same = [c for c in caps if not re.search(r"minipage|\\sub(?:float|table|figure|caption)", between(c))]
+    m = min(same or caps, key=lambda c: len(between(c)))
+    i, depth = opened.end() + m.end(), 1
+    j = i
+    while j < close and depth:
+        depth += (tex[j] == "{") - (tex[j] == "}")
+        j += 1
+    return tex[i:j - 1]
+
+
+def _pick_caption(table: dict, lines: list, caption: str) -> None:
+    """Point the table at the caption line of the page whose words are the author's caption (T-0214).
+
+    The reader gave two tables of one page the same caption -- measured on an outside page, the second table's
+    `caption_id` named the first one's, and `latex` printed it twice. The author's float says which caption is
+    whose: the line whose letters hold the start of that caption's letters is the one."""
+    key = _letters(caption)[:40]
+    if len(key) < 12:
+        return
+    hits = [l for l in lines if l.get("type") in ("figure_label", "text", "caption")
+            and key in _letters(l.get("text") or "")]
+    if len(hits) != 1:
+        return
+    if table.get("caption_id") != hits[0].get("id"):
+        table.setdefault("drill", {})["caption_pdf"] = table.get("caption_id")
+        table["caption_id"] = hits[0].get("id")
+
+
 def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     """A table of the PDF reading takes the author's cells from the tabular set in its box (SyncTeX), when the two
     grids have the same rows and columns: each cell keeps its region (the judge draws a cell where the reader
@@ -795,7 +844,7 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
         bx = [x for x in bx if x[3] - x[1] <= tall]
         if bx:
             envs.append(((min(x[0] for x in bx), min(x[1] for x in bx), max(x[2] for x in bx), max(x[3] for x in bx)),
-                         env))
+                         env, _caption_around(tex, a, b)))
     if not envs:
         return 0
     lines = page["lines"]
@@ -803,7 +852,7 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     for t in [l for l in lines if l.get("type") == "table"]:
         x0, y0, x1, y1 = _box(t)
         best, cover = None, 0.0
-        for k, ((a0, b0, a1, b1), env) in enumerate(envs):
+        for k, ((a0, b0, a1, b1), env, _cap) in enumerate(envs):
             v, h = min(y1, b1) - max(y0, b0), min(x1, a1) - max(x0, a0)
             c = v / max(min(y1 - y0, b1 - b0), 1)
             # EACH COVERS HALF OF THE OTHER'S WIDTH: two tables set side by side (measured: one tabular's box spanned
@@ -813,6 +862,7 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
         if best is None or cover < 0.5 or best in used:
             continue
         used.add(best)
+        _pick_caption(t, lines, envs[best][2])
         best = envs[best][1]
         src = tabular_grid(best, macros)
         mine = {(c.get("cell_row"), c.get("cell_column")): c for c in lines
@@ -871,6 +921,96 @@ def merge_tables(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     return merged
 
 
+_CELL = ("simple_cell", "complex_cell")
+
+
+def drop_cell_lines(page: dict) -> int:
+    """A merged table's cells carry the author's text; the reader's own LINES under a cell (one per printed line of
+    it, typed text, parented to the cell but listed by none) are the same words again, and every projection printed
+    them as prose after the table -- measured on an outside page: `Params`, `(img/s)`. They leave the reading and are
+    counted on the table line. Returns the number dropped."""
+    lines = page["lines"]
+    ids = {l.get("id"): l for l in lines}
+    tables = {l["id"]: l for l in lines if l.get("type") == "table"
+              and str((l.get("drill") or {}).get("merged", "")).startswith("latexin table")}
+    if not tables:
+        return 0
+
+    def owner(l):
+        par = l.get("parent_id")
+        if not par or l.get("type") in _CELL:
+            return None
+        cell = ids.get(par)
+        if cell is not None and cell.get("type") in _CELL:
+            return cell.get("parent_id") if cell.get("parent_id") in tables else None
+        # a cell a regridded table no longer has: its id begins with the table's
+        return next((tid for tid in tables if cell is None and str(par).startswith(tid + "-")), None)
+    gone = {}
+    for l in lines:
+        tid = owner(l)
+        if tid:
+            gone[id(l)] = tid
+    if not gone:
+        return 0
+    for l in lines:
+        if id(l) in gone:
+            d = tables[gone[id(l)]].setdefault("drill", {})
+            d["cell_lines_dropped"] = d.get("cell_lines_dropped", 0) + 1
+    lines[:] = [l for l in lines if id(l) not in gone]
+    return len(gone)
+
+
+_PICTURE = ("diagram", "figure", "chart", "image")
+_WORDS = ("text", "section_header", "diagram_info")
+
+
+def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
+    """On a page whose compile prints the PDF's ink, a reading line inside a picture's region whose words NO source
+    line set there holds is a word printed in the picture (a figure's labels, an image's text), not prose: measured on
+    an outside page, `Sample B`, `TexifyPix2tex`, `Nougat Syntax Error` were read as prose of the column and printed
+    after the tables. Such a line leaves the reading and is kept on the picture's line (`words_pdf`).
+
+    By TEXT, not by box alone: the source line of a figure's `\\caption` has a box as large as the whole float, image
+    included, so a box test either keeps every word in the image or drops the caption's second line. A line is set
+    by TeX when its letters stand in the source lines whose boxes cover it."""
+    lines = page["lines"]
+    pics = [l for l in lines if l.get("type") in _PICTURE and l.get("region")]
+    if not pics or not tex:
+        return 0
+    src_lines = tex.split("\n")
+    k = page.get("page_width", src_page.get("page_width", 1)) / max(1, src_page.get("page_width", 1))
+    src = [(tuple(v * k for v in _box(sl)), sl.get("source_line", 0)) for sl in src_page["lines"]]
+
+    def area(b):
+        return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+    def inter(a, b):
+        return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+    pic_ids = {p.get("id") for p in pics}
+    moved = {}
+    for l in lines:
+        if l.get("type") not in _WORDS or not l.get("region") or l.get("parent_id") in pic_ids:
+            continue
+        key = _letters(l.get("text") or "")
+        if len(key) < 3:
+            continue
+        b = _box(l)
+        pic = next((p for p in pics if inter(b, _box(p)) > 0.5 * max(1.0, area(b))), None)
+        if pic is None:
+            continue
+        near = {n for sb, n in src if inter(b, sb) > 0.3 * max(1.0, area(b))}
+        # the source line and the one before and after it (a paragraph or caption breaks over source lines)
+        said = _letters(" ".join(" ".join(src_lines[max(0, n - 2):n + 1]) for n in near))
+        if key in said:
+            continue                                     # TeX set these words here: prose or a caption
+        moved[id(l)] = pic
+    for l in lines:
+        if id(l) in moved:
+            moved[id(l)].setdefault("words_pdf", []).append(l.get("text") or "")
+    lines[:] = [l for l in lines if id(l) not in moved]
+    return len(moved)
+
+
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
           page_map: dict[int, int] | None = None, crops_dir: str | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
@@ -897,6 +1037,8 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
         n = merge_page(p, src[cp], tex, macros)
         k = merge_inline(p, src[cp], tex, macros, formulas)
         t = merge_tables(p, src[cp], tex, macros)
+        drop_cell_lines(p)
+        drop_picture_words(p, src[cp], tex)
         p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k, "tables": t}
         if crops_dir:
             crops = crop_page(p, src[cp], compiled_pdf, cp, mine, theirs, Path(crops_dir), tex)
