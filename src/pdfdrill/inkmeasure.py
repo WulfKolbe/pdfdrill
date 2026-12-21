@@ -272,64 +272,6 @@ def pair_rows(lattice: list, manifest: dict, page: int, dpi: int = 300) -> dict:
             "unclaimed_identifiers": undetected}
 
 
-
-def identifier_pages(pdf: Path, wanted: list, timeout: int = 900) -> dict:
-    r"""Where each manifest identifier appears, and what else looks like one.
-
-    596 — ATTRIBUTION IS PER IDENTIFIER, NEVER PER RUN. inkdrill established
-    that neither ordinal nor column count can name a table: a run can hold
-    several tables (two adjacent 5-column tables are one run), a table can
-    span runs of different widths (one 212-row table crosses a 6-column and a
-    5-column run), 608 of 717 documents share a column count between two
-    tables, and one 6-column table sits in a run the lattice reads as 7.
-
-    So the table is not selected at all. Every identifier the manifest names
-    is located in the PDF's own text layer, and the rows follow.
-
-    Returns {"pages": [page, ...] in manifest order,
-             "by_page": {page: [identifier, ...] in MANIFEST order},
-             "missing": [identifier, ...] the text layer does not carry,
-             "leftover": [token, ...] identifier-shaped and not in the
-                         manifest — printed rather than dropped}.
-    """
-    import subprocess
-    n = int(re.search(r"^Pages:\s+(\d+)",
-                      subprocess.run(["pdfinfo", str(pdf)], capture_output=True,
-                                     text=True).stdout, re.M).group(1))
-    want_keys = [_key(i) for i in wanted]
-    want_set = set(want_keys)
-    flat_by_page, leftover = {}, []
-    for pg in range(1, n + 1):
-        # 596 — `-raw` returns the text in CONTENT order rather than the
-        # lattice's reading order. The order we use comes from the manifest
-        # either way, but -raw is the only mode whose tokens survive the wrap.
-        txt = subprocess.run(["pdftotext", "-raw", "-f", str(pg), "-l", str(pg),
-                              str(pdf), "-"], capture_output=True, text=True,
-                             errors="replace", timeout=timeout).stdout
-        flat_by_page[pg] = _flat(txt)
-        # Leftovers are scanned on the RAW text, not the flattened one: with
-        # every space removed, neighbouring words glue onto the token and the
-        # pattern reports `...ScanimageX_EQ0051021` as a stray identifier.
-        # A wrapped non-manifest identifier is therefore invisible here, which
-        # is the honest trade — the manifest hits are found either way.
-        for m in _IDENT_TOKEN.finditer(txt):
-            tok = m.group(0)
-            if _key(tok) not in want_set and tok not in leftover:
-                leftover.append(tok)
-
-    by_page, missing, order = {}, [], []
-    for ident, key in zip(wanted, want_keys):
-        hit = next((pg for pg in range(1, n + 1) if key in flat_by_page[pg]), None)
-        if hit is None:
-            missing.append(ident)
-            continue
-        by_page.setdefault(hit, []).append(ident)   # manifest order, by append
-        if hit not in order:
-            order.append(hit)
-    return {"pages": order, "by_page": by_page,
-            "missing": missing, "leftover": leftover}
-
-
 def _pages_for(rows_by_page: dict, pages: list, want: int, legend: bool):
     """The leading pages of a run that hold `want` data rows.
 

@@ -266,31 +266,6 @@ def bibtex_to_string(bib: dict[str, Any]) -> str:
 # URLs layer
 # ---------------------------------------------------------------------------
 
-_URL_LINE_RE = re.compile(r"^\s*(\d+)\s+(\S+)\s+(\S.*)$")
-
-
-def fetch_urls(pdf: Path) -> list[dict[str, Any]]:
-    """Parse `pdfinfo -url` output into a list of URL records."""
-    out = _run(["pdfinfo", "-url", str(pdf)])
-    urls: list[dict[str, Any]] = []
-    for line in out.splitlines():
-        if line.startswith("Page") or not line.strip():
-            continue
-        m = _URL_LINE_RE.match(line)
-        if not m:
-            continue
-        page, type_, url = m.groups()
-        urls.append({
-            "page": int(page),
-            "type": type_,
-            "url": url.strip(),
-        })
-    return urls
-
-
-# ---------------------------------------------------------------------------
-# Named destinations layer
-# ---------------------------------------------------------------------------
 
 _DEST_LINE_RE = re.compile(
     r"^\s*(\d+)\s+\[\s*\S+\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+\S+\s*\]\s+\"([^\"]+)\""

@@ -2392,7 +2392,6 @@
    "pdfdrill/latex_source.py",
    "pdfdrill/links_layer.py",
    "pdfdrill/mathqc.py",
-   "pdfdrill/nodes/poppler.py",
    "pdfdrill/openai_vision.py",
    "pdfdrill/pdf_reading.py",
    "pdfdrill/pdfimg_locate.py",
@@ -2593,7 +2592,6 @@
    "pdfdrill/commands.py",
    "pdfdrill/docinspect.py",
    "pdfdrill/font_image_layers.py",
-   "pdfdrill/nodes/poppler.py",
    "pdfdrill/pdfminer_layer.py",
    "pdfdrill/rectoverso.py",
    "semantic/geometry_columns.py"
@@ -3074,8 +3072,7 @@
    "docmodel/modules/document_structure.py",
    "docmodel/prop_contract.py",
    "pdfdrill/chars_to_lines.py",
-   "pdfdrill/commands.py",
-   "pdfdrill/nodes/poppler.py"
+   "pdfdrill/commands.py"
   ],
   "total_paragraphs": [
    "docmodel/modules/document_structure.py",

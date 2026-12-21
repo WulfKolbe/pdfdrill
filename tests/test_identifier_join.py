@@ -33,45 +33,6 @@ def test_the_permissive_pattern_is_wide_enough_for_every_row_kind():
         assert im._IDENT_TOKEN.search(tok), tok
 
 
-def test_the_manifest_decides_not_the_pattern(monkeypatch, tmp_path):
-    """The pattern only has to be wide enough to not miss one; membership in
-    the manifest is what makes a token a row."""
-    pages = {1: "x DOC_EQ0001 y DOC_FO9999 z", 2: "DOC_EQ0002"}
-
-    def fake(cmd, *a, **k):
-        class R: pass
-        r = R()
-        if cmd[0] == "pdfinfo":
-            r.stdout = "Pages:           2\n"
-        else:
-            r.stdout = pages[int(cmd[cmd.index("-f") + 1])]
-        return r
-    import subprocess
-    monkeypatch.setattr(subprocess, "run", fake)
-    j = im.identifier_pages(tmp_path / "report.pdf", ["DOC_EQ0001", "DOC_EQ0002"])
-    assert j["missing"] == []
-    assert j["by_page"] == {1: ["DOC_EQ0001"], 2: ["DOC_EQ0002"]}
-    assert j["pages"] == [1, 2]
-    assert "DOC_FO9999" in j["leftover"], "a stray identifier must be printed"
-
-
-def test_order_comes_from_the_manifest_not_the_page(monkeypatch, tmp_path):
-    """Reading order returns the right SET in the wrong SEQUENCE, which
-    mispairs every row while the counts look perfect."""
-    import subprocess
-
-    def fake(cmd, *a, **k):
-        class R: pass
-        r = R()
-        r.stdout = ("Pages:           1\n" if cmd[0] == "pdfinfo"
-                    else "DOC_EQ0009 DOC_EQ0002 DOC_EQ0005")
-        return r
-    monkeypatch.setattr(subprocess, "run", fake)
-    wanted = ["DOC_EQ0002", "DOC_EQ0005", "DOC_EQ0009"]     # manifest order
-    j = im.identifier_pages(tmp_path / "report.pdf", wanted)
-    assert j["by_page"][1] == wanted, "page order must not win over the manifest"
-
-
 def test_measure_no_longer_selects_a_table_by_ordinal_or_width():
     import inspect
     src = inspect.getsource(im.measure)

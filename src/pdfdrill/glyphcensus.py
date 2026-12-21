@@ -107,51 +107,6 @@ class Glyph:
         return bool(CID.match(self.char))
 
 
-def _lit(x):
-    """A PSLiteral's name, or the value unchanged."""
-    return getattr(x, "name", x)
-
-
-def font_differences(pdf_path) -> dict:
-    """{BaseFont: {code: glyph name}} for every font carrying /Differences.
-
-    Walks the xref rather than the page tree: a font dictionary is reachable
-    from several pages and this is read once per document.
-    """
-    from pdfdrill_pdfminer.pdfparser import PDFParser
-    from pdfdrill_pdfminer.pdfdocument import PDFDocument
-    from pdfdrill_pdfminer.pdftypes import resolve1
-
-    out: dict = {}
-    with open(pdf_path, "rb") as fh:
-        doc = PDFDocument(PDFParser(fh))
-        for xref in doc.xrefs:
-            for objid in xref.get_objids():
-                try:
-                    obj = resolve1(doc.getobj(objid))
-                except Exception:
-                    continue                      # a damaged object is not fatal
-                if not isinstance(obj, dict) or _lit(obj.get("Type")) != "Font":
-                    continue
-                enc = resolve1(obj.get("Encoding"))
-                diffs = resolve1(enc.get("Differences")) if isinstance(enc, dict) else None
-                if not isinstance(diffs, list):
-                    continue
-                table, code = {}, 0
-                for item in diffs:
-                    item = resolve1(item)
-                    if isinstance(item, (int, float)) and not isinstance(item, bool):
-                        code = int(item)
-                    else:
-                        nm = _lit(item)
-                        if isinstance(nm, str):
-                            table[code] = nm
-                        code += 1
-                if table:
-                    out.setdefault(str(_lit(obj.get("BaseFont")) or ""), {}).update(table)
-    return out
-
-
 def suspect_fonts(names) -> list:
     """Those font names whose CHARACTERS should not be trusted (see LIMITS)."""
     return sorted({n for n in names if _SUSPECT_NAME.search(n or "")})
@@ -163,30 +118,6 @@ def region_to_points(region: dict) -> tuple:
     w, h = float(region["width"]), float(region["height"])
     return (x * _PT_PER_PX, y * _PT_PER_PX,
             (x + w) * _PT_PER_PX, (y + h) * _PT_PER_PX)
-
-
-def census(page, region: dict, differences: dict, *, pad: float = 4.0) -> list:
-    """Every Glyph inside `region`, in reading order.
-
-    `page` is a pdfplumber page; `differences` is `font_differences()`'s
-    result. `pad` widens the box by a few points because a MathPix region is
-    a tight box around ink and a glyph's declared origin can sit just outside
-    it.
-    """
-    x0, y0, x1, y1 = region_to_points(region)
-    out = []
-    for c in page.chars:
-        if not (x0 - pad <= c["x0"] <= x1 + pad and y0 - pad <= c["top"] <= y1 + pad):
-            continue
-        char, name = c["text"], None
-        m = CID.match(char)
-        if m:
-            name = (differences.get(c["fontname"]) or {}).get(int(m.group(1)))
-        out.append(Glyph(char=char, name=name, font=c["fontname"],
-                         size=float(c["size"]), x=float(c["x0"]),
-                         line=int(round(c["top"])), x1=float(c["x1"])))
-    out.sort(key=lambda g: (g.line, g.x))
-    return out
 
 
 #: Glyphs that are drawn THROUGH another glyph rather than beside it: the
