@@ -11624,8 +11624,8 @@ def to_lines_json(pages: list[PageNode],
                             "width": max(1, round((ln.rect[2] - ln.rect[0]) * k)),
                             "height": max(1, round((ln.rect[3] - ln.rect[1]) * k)),
                         },
-                        "text": _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0]))),
+                        "text": _text_cut_operators(ln, _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])))),
                         # 844 — MathPix puts `text_display` on EVERY line and
                         # `inlinectx.load_spans` reads `text_display or text`
                         # (676 review B3). We emitted none, so a consumer that
@@ -11633,8 +11633,8 @@ def to_lines_json(pages: list[PageNode],
                         # `$…$` spans in `text`, so the two are the same string
                         # — emitting it is what makes that true rather than
                         # something a reader has to know.
-                        "text_display": _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
-                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0]))),
+                        "text_display": _text_cut_operators(ln, _text_cut_integrals(ln, _display_by_operator(ln, _as_display(
+                            rtext, _mp_type(_line_type(p, i, ln)[0]), _line_type(p, i, ln)[0])))),
                         "complete": not ln.loose and all(
                             sp.kind == "text" or span_latex(sp) is not None
                             for sp in sps
@@ -11683,6 +11683,7 @@ def to_lines_json(pages: list[PageNode],
     _split_qed_symbols(out, pages, k)
     _mark_generated_text(out)
     _inline_nolimits_out(out)
+    _redundant_textstyle_out(out)
     return out
 
 
@@ -12366,6 +12367,7 @@ def join_aligned_rows(data: dict) -> dict:
 
     for po in data.get("pages", []):
         _join_cases(po)
+        _redundant_textstyle_out({"pages": [po]})       # a joined `cases` sets its rows at text style
         recs = po.get("lines") or []
         split_left_number(recs)
         drop: set[int] = set()
@@ -15070,6 +15072,101 @@ def _text_cut_integrals(ln, text: str) -> str:
     if not ints or not all(texmap.text_cut_integral(g.glyphname, g.fontname) for g in ints):
         return text
     return _PLAIN_INT.sub(lambda m: r"{\textstyle\int}", text)
+
+
+def _text_cut_operators(ln, text: str) -> str:
+    r"""A display's big operator (`\sum`, `\prod`, ...) whose every glyph is the TEXT cut is set at text size.
+
+    A page that sets `$\sum_{\pm} b^{2}..$` in a displayed line keeps the small sum with its scripts beside it
+    (2507.11259 p30, five `summationtext` in its displays). A plain `\sum_{\pm}` in `\[..\]` is the display
+    sum with the `\pm` under it: a larger sign and its scripts a line lower. `{\textstyle\sum}` is the text sum
+    with its scripts beside, as printed; inside a fraction or `cases` it is what TeX sets anyway. An operator
+    `structure.to_tex` marked `\limits` or `\nolimits` keeps that mark. Integrals: `_text_cut_integrals`.
+    """
+    if not text or not text.startswith("\\["):
+        return text
+    styles: dict = {}
+    for g in ln.glyphs:
+        op = texmap._bigop((g.glyphname or "").split(".")[0])
+        if op is None or op[0] == r"\int" or getattr(g.tex, "latex", None) != op[0]:
+            continue
+        styles.setdefault(op[0], set()).add(op[1])
+    shut = _text_style_spans(text)
+    for cmd, st in styles.items():
+        if st == {"text"}:
+            pat = re.compile(re.escape(cmd) + r"(?![a-zA-Z])(?!\s*\\(?:no)?limits)")
+            text = "".join(_sub_outside(pat, text, shut, r"{\textstyle" + cmd + "}"))
+            shut = _text_style_spans(text)
+    return text
+
+
+#: commands whose arguments TeX sets at text style (or smaller) inside a display: `\dfrac` is not one of them
+_TEXT_STYLE_ARGS = re.compile(r"\\(?:frac|tfrac|cfrac|binom|tbinom)(?![a-zA-Z])")
+_TEXT_STYLE_ENVS = re.compile(r"\\begin\{(cases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|array)\*?\}")
+
+
+_TEXTSTYLE_OP = re.compile(r"\{\\textstyle(\\[a-zA-Z]+)\}")
+
+
+def _redundant_textstyle_out(out: dict) -> None:
+    r"""`{\textstyle\sum}` (`_text_cut_operators`) back to `\sum` where TeX sets text style anyway. A brace stack
+    becomes `cases` only after the line's text is made (`_mark_brace_stacks`), so the span is checked here again."""
+    for p in out["pages"]:
+        for ln in p["lines"]:
+            t = ln.get("text") or ""
+            if "{\\textstyle\\" not in t:
+                continue
+            spans = _text_style_spans(t)
+            u, last = [], 0
+            for m in _TEXTSTYLE_OP.finditer(t):
+                if any(a <= m.start() < b for a, b in spans):
+                    u += [t[last:m.start()], m.group(1)]
+                    last = m.end()
+            u = "".join(u) + t[last:]
+            if u != t:
+                ln["text"] = u
+                if "text_display" in ln:
+                    ln["text_display"] = u
+
+
+def _text_style_spans(text: str) -> list:
+    """(start, end) of every stretch of a display TeX already sets at text style: fraction and binomial arguments,
+    `cases`, arrays and matrices (a root keeps the display's style). A text-size operator there needs no `\\textstyle`."""
+    spans = []
+    for m in _TEXT_STYLE_ARGS.finditer(text):
+        i, groups = m.end(), 0
+        while groups < 2 and i < len(text):
+            while i < len(text) and text[i] == " ":
+                i += 1
+            if i >= len(text) or text[i] != "{":
+                break
+            depth, j = 0, i
+            while j < len(text):
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                depth += {"{": 1, "}": -1}.get(text[j], 0)
+                if depth == 0:
+                    break
+                j += 1
+            spans.append((i, j))
+            i, groups = j + 1, groups + 1
+    for m in _TEXT_STYLE_ENVS.finditer(text):
+        end = text.find("\\end{" + m.group(1), m.end())
+        spans.append((m.end(), end if end > 0 else len(text)))
+    return spans
+
+
+def _sub_outside(pat, text: str, spans: list, new: str):
+    """`text` with every match of `pat` outside `spans` replaced by `new`."""
+    last = 0
+    for m in pat.finditer(text):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        yield text[last:m.start()]
+        yield new
+        last = m.end()
+    yield text[last:]
 
 
 def _display_by_operator(ln, text: str) -> str:
