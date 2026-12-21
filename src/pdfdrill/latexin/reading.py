@@ -121,6 +121,12 @@ def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
     types = _types(src)
     st = synctex.read(c.synctex)
     tag = next((t for t, n in st.inputs.items() if os.path.realpath(n) == os.path.realpath(c.tex)), None)
+    if tag is None:
+        # A COMPILE THAT WAS MOVED: compile_cached builds in a .part folder and renames it into place, and SyncTeX
+        # keeps the path the engine saw. Every \input is inlined, so the one input named like the compiled file is it
+        # (measured: matched by path alone, a cached compile read as 0 lines and merged 0 of 11 displays).
+        tag = next((t for t, n in st.inputs.items()
+                    if os.path.basename(n) == os.path.basename(c.tex)), None)
     sizes = _page_sizes(c.pdf)
     pages = []
     for pno, (w, h) in enumerate(sizes, 1):
@@ -147,11 +153,14 @@ def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
 CACHE_VERSION = 1
 
 
-def cache_root() -> str:
-    """Where compiles are kept: $PDFDRILL_LATEXIN_CACHE, else ~/.cache/pdfdrill/latexin (as font_classify keeps its
-    model)."""
-    return os.environ.get("PDFDRILL_LATEXIN_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "pdfdrill",
-                                                                    "latexin")
+def cache_root(near: str | None = None) -> str:
+    """Where compiles are kept: $PDFDRILL_LATEXIN_CACHE, else a `latexin-cache` folder beside `near` (the input PDF's
+    folder), else under TMPDIR. Never a hidden folder and never outside the work: the owner's house rule (no hidden
+    files, nothing outside the project folder) ruled out ~/.cache."""
+    import tempfile
+    if os.environ.get("PDFDRILL_LATEXIN_CACHE"):
+        return os.environ["PDFDRILL_LATEXIN_CACHE"]
+    return os.path.join(near if near else tempfile.gettempdir(), "latexin-cache")
 
 
 def source_key(src_dir: str, main: str | None = None) -> str:
@@ -169,14 +178,15 @@ def source_key(src_dir: str, main: str | None = None) -> str:
     return h.hexdigest()
 
 
-def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600) -> tuple[Compiled, bool]:
+def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600,
+                   near: str | None = None) -> tuple[Compiled, bool]:
     """compile_source, once per source: (Compiled, True) when the compile was already in the cache.
 
     A board run merges several pages of one document from several folders; each compile is minutes for a book (148 s
     measured on a board page, nearly all of it compiling), so the time per page counted the compile again for every
     page. A failed compile is cached too (its first error line), so a source that does not build is not rebuilt."""
     key = source_key(src_dir, main)
-    root = cache_root()
+    root = cache_root(near)
     final = os.path.join(root, key[:32])
     failed = final + ".failed"
     if os.path.exists(failed):
@@ -206,4 +216,4 @@ def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600) ->
         shutil.rmtree(part, ignore_errors=True)
         if not os.path.exists(done):
             raise
-    return compile_cached(src_dir, main, timeout)[0], False
+    return compile_cached(src_dir, main, timeout, near)[0], False

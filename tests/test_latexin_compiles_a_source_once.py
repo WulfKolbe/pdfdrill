@@ -25,6 +25,8 @@ def test_the_second_call_is_the_cache(tmp_path, monkeypatch):
     c1, hit1 = reading.compile_cached(str(src))
     c2, hit2 = reading.compile_cached(str(src))
     assert (hit1, hit2) == (False, True)
+    # the cached compile still reads: SyncTeX named the folder it was built in, before it was moved into the cache
+    assert any(l["text"].startswith("One line") for p in reading.to_lines_json(c2)["pages"] for l in p["lines"])
     assert c1 == c2 and Path(c2.pdf).exists() and Path(c2.synctex).exists()
     assert str(tmp_path / "cache") in c2.pdf and not list((tmp_path / "cache").glob("*.part-*"))
     (src / "paper.tex").write_text(TEX.replace("One", "Another"))
@@ -44,3 +46,15 @@ def test_a_failed_compile_is_not_rebuilt(tmp_path, monkeypatch):
     with pytest.raises(reading.CompileFailed, match="Undefined control sequence"):
         reading.compile_cached(str(src))
     assert calls == []
+
+
+def test_the_default_cache_is_beside_the_pdf_and_not_hidden(tmp_path, monkeypatch):
+    monkeypatch.delenv("PDFDRILL_LATEXIN_CACHE", raising=False)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(TEX)
+    work = tmp_path / "work"
+    work.mkdir()
+    c, _ = reading.compile_cached(str(src), near=str(work))
+    rel = Path(c.pdf).relative_to(work)
+    assert rel.parts[0] == "latexin-cache" and not any(p.startswith(".") for p in rel.parts)
