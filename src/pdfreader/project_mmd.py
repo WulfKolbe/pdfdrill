@@ -4337,7 +4337,11 @@ def _one_formula(ln: LineNode) -> bool:
     if ln.rotated or not ln.glyphs:
         return False
     maths = [sp for sp in ln.spans if sp.kind == "math"]
-    if not maths or sum(len(sp.glyphs) for sp in maths) < 5:
+    # A RELATION AND ITS TWO SIDES ARE ENOUGH: `\mathbf{G} = \star\mathbf{F}` centred on its own row (1411.5002
+    # p52) has four signs, and with five demanded its bold letters ranked it a heading. Below five only a relation
+    # counts: `\log n\biggr)`, three signs of an inline formula broken across rows (2004.01231 p1), has none.
+    count = sum(len(sp.glyphs) for sp in maths)
+    if not maths or count < 3 or count < 5 and not any(g.text in docmodel._RELATIONS for sp in maths for g in sp.glyphs):
         return False
     rest, depth = [], 0
     for sp in ln.spans:
