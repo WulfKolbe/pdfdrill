@@ -905,7 +905,6 @@ population: 1346 documents (21 from the site, first)
 [ 880/1346] Netzverkehrsimulation+und+Angriffs   2.2s  regions=0 failed=0 selectable=False
 [ 881/1346] NeurIPS-2023-famo-fast-adaptive-mu   6.8s  regions=2 failed=0 selectable=False
 [ 882/1346] New_Applications_of_Cliffords_Geom   2.5s  regions=0 failed=0 selectable=False
-[ 883/1346] NextDocument                         2.2s  regions=0 failed=0 selectable=False
 [ 884/1346] Nitric Oxide Biology and Pathobiol  52.8s  regions=0 failed=1 selectable=False
 [ 885/1346] NitroGen An Open Foundation Model    2.4s  regions=0 failed=0 selectable=False
 [ 886/1346] NonLinearAlgebra                   142.9s  regions=0 failed=0 selectable=True

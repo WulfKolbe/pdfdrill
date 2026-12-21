@@ -96,10 +96,6 @@ Reflections_in_conics_quadrics_and text      21   1134   3.86  0.999  0.99     2
 Reflections_in_conics_quadrics_and bbox      21   1158   6.47  0.997  0.98     21/21  0.96  0.98  0.98      415/416  0.92    103      -         29/2  0.00/0.00 
 Reflections_in_conics_quadrics_and tsv       21   1158   5.90  0.997  0.98     21/21  0.96  0.98  0.98      415/416  0.92    103      -         29/2  0.00/0.00 
 Reflections_in_conics_quadrics_and refine    21    652  86.60  0.999  0.99     21/21  0.96  0.99  0.98      416/416  1.00      0  0.977        159/3  0.97/0.91 
-NextDocument                       text       1     49  16.50  0.973  0.97       1/1  0.29  1.00  1.00            -     -      0      -            -     -/-    
-NextDocument                       bbox       1     49  17.90  0.973  0.97       1/1  0.29  1.00  1.00          2/2  0.94      0      -          0/3     -/-    
-NextDocument                       tsv        1     49  17.30  0.973  0.97       1/1  0.29  1.00  1.00          2/2  0.94      0      -          0/3     -/-    
-NextDocument                       refine     1     33 148.00  0.973  0.97       1/1  0.20  1.00  1.00          2/2  1.38      0  1.000         0/10     -/-    
 The Beltrami Equation A Geometric  text     309  17382   3.46  0.987  0.86   289/304  0.87  0.97  0.94            -     -   2054      -            -     -/-    
 The Beltrami Equation A Geometric  bbox     309  17700   5.97  0.986  0.85   285/304  0.87  0.96  0.94    7092/7099  1.03   2061      -      1320/64  0.00/0.00 
 The Beltrami Equation A Geometric  tsv      309  17700   5.63  0.986  0.85   285/304  0.87  0.96  0.94    7092/7099  1.03   2061      -      1320/64  0.00/0.00 
