@@ -52,3 +52,21 @@ def test_model_reader_merged_names_mergesource_when_there_is_no_merged_reading(t
     out = str(cmd_model(pdf, reader="merged"))
     assert "x.merged.lines.json" in out and "pdfdrill mergesource x.pdf --source" in out
     assert not (tmp_path / "x.lines.json").exists()        # nothing read, nothing written
+
+
+def test_a_diagrams_words_are_not_printed_as_its_latex():
+    def one(code):
+        doc = Document()
+        doc.add(DocObject(type="Diagram", props={"page": 1, "flow_index": 0, "latex_code": code}))
+        return LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector")).project(doc)
+    words = one("UniMER\nNougat\nSyntax Error")
+    assert "Syntax Error" not in words and "\\begin{figure}" in words    # the float, not the picture's words
+    assert r"\draw (0,0)--(1,1);" in one(r"\draw (0,0)--(1,1);")            # drawing code is still written
+
+
+def test_a_figure_prints_the_number_the_page_prints():
+    doc = Document()
+    doc.add(DocObject(type="Diagram", props={"page": 1, "flow_index": 0, "caption": "Comparative results.",
+                                             "kind": "Figure", "refnum": "5"}))
+    tex = LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector")).project(doc)
+    assert "\\setcounter{figure}{4}" in tex and "\\caption{Comparative results.}" in tex

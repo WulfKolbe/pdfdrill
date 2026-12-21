@@ -142,3 +142,39 @@ def test_words_printed_inside_a_picture_leave_the_prose_and_its_caption_stays():
     assert merge.drop_picture_words(page, src, tex) == 2
     assert [l["id"] for l in page["lines"]] == ["d", "c2", "o"]
     assert page["lines"][0]["words_pdf"] == ["Syntax Error", r"\textbf{Sample B}"]
+
+
+def test_a_caption_broken_over_lines_takes_its_continuation_from_the_authors_caption():
+    tex = r"\begin{table}\caption{Ablation of pre-training with text-image pairs. The \textbf{Pre} column says so.}"
+    page = {"lines": [
+        {"id": "c", "type": "figure_label", "parent_id": "col0", "text": "Table 6: Ablation of pre-training with text-"},
+        {"id": "x", "type": "text", "parent_id": "col1", "text": "Another column's line."},
+        {"id": "c2", "type": "text", "parent_id": "col0", "text": "image pairs. The Pre column says so."},
+        {"id": "p", "type": "text", "parent_id": "col0", "text": "Prose that follows."}]}
+    assert merge.join_caption_lines(page, tex) == 1
+    assert [l["id"] for l in page["lines"]] == ["c", "x", "p"]
+    assert page["lines"][0]["text"] == "Table 6: Ablation of pre-training with text-image pairs. The Pre column says so."
+
+
+def test_a_table_row_the_reader_read_as_text_goes_back_into_the_table():
+    page = {"lines": [
+        {"id": "t", "type": "table", "region": _r(100, 100, 800, 200), "drill": {"merged": "latexin table, regridded"}},
+        {"id": "t-a", "type": "simple_cell", "parent_id": "t", "cell_row": 5, "cell_column": 0, "text": "Net-B"},
+        {"id": "t-b", "type": "simple_cell", "parent_id": "t", "cell_row": 5, "cell_column": 1, "text": r"\textbf{0.915}"},
+        {"id": "r", "type": "text", "parent_id": "col", "text": r"Net-B \textbf{0.915}", "region": _r(110, 305, 500, 28)},
+        {"id": "p", "type": "text", "parent_id": "col", "text": "Net-B 0.915 again", "region": _r(110, 600, 500, 28)}]}
+    assert merge.drop_row_copies(page) == 1
+    assert [l["id"] for l in page["lines"]] == ["t", "t-a", "t-b", "p"]
+    assert page["lines"][0]["region"]["height"] == 233
+
+
+def test_a_picture_names_the_caption_of_the_float_its_image_stands_in():
+    tex = "\n".join([r"\begin{figure}", r"\includegraphics{fig}",
+                     r"\caption{Comparative visualization of the results.}", r"\end{figure}"])
+    page = {"page_width": 1000, "lines": [
+        {"id": "d", "type": "diagram", "region": _r(100, 100, 600, 400)},
+        {"id": "w", "type": "text", "parent_id": "col0", "text": "Words between."},
+        {"id": "c", "type": "figure_label", "parent_id": "col1", "text": "Figure 5: Comparative visualization of the results."}]}
+    src = {"page_width": 1000, "lines": [{"source_line": 2, "region": _r(100, 100, 600, 400)}]}
+    assert merge.name_picture_captions(page, src, tex) == 1
+    assert page["lines"][0]["caption_id"] == "c"

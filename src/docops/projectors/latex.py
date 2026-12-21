@@ -470,6 +470,10 @@ def _balance_braces(s: str) -> str:
     return s
 
 
+
+#: A Diagram's `latex_code` that draws: an environment, or a TikZ / pgfplots command written without one.
+_DRAWING = re.compile(r"\\begin\{|\\(?:draw|node|path|fill|filldraw|shade|coordinate|addplot|foreach|matrix)\b")
+
 class LaTeXProjector(BaseProjector):
 
     def output_extension(self) -> str:
@@ -1527,6 +1531,10 @@ class LaTeXProjector(BaseProjector):
         # compiles, and every `\\ref` to it points somewhere else. So the label
         # goes with the caption or not at all.
         if cap:
+            # the page's own number, as for a table: the counter is set so LaTeX prints "Figure 5", not "Figure 1"
+            num = str(p.get("refnum") or "")
+            if num.isdigit() and obj.type in ("Picture", "Diagram"):
+                parts.append("  \\setcounter{figure}{%d}" % (int(num) - 1))
             parts.append("  \\caption{%s}" % cap)
             lab = self._figure_label(obj)
             if lab:
@@ -2002,7 +2010,11 @@ class LaTeXProjector(BaseProjector):
                     + code + "\n\\end{lstlisting}")
         if t in ("Picture", "Diagram"):
             code = (p.get("latex_code") or "").strip()
-            if code:
+            # DRAWING CODE ONLY. `latex_code` is the diagram's child lines joined, and on a page whose picture is an
+            # image those are the words printed IN it (measured on an outside page: "UniMER Nougat Net Syntax Error
+            # Texify UniMERNet" printed as a paragraph where the figure stands). Words are not a figure: they take
+            # the float below, with its caption and the crop where one exists.
+            if code and _DRAWING.search(code):
                 return code
             # 640 — a figure caption can carry a numeric citation exactly as a
             # paragraph does (`Adelson's checkerboard illusion [29]`), and

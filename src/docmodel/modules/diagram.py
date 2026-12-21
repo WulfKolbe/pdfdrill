@@ -93,6 +93,13 @@ class DiagramProcessor(BaseModule):
             text = payload.get("text_display") or payload.get("text") or ""
             caption = extract_figure_caption(text)
             if not caption.strip():
+                # The caption the reading NAMES (`caption_id`), as the table
+                # module reads it: `mergesource` sets it from the author's
+                # float, where the caption is not the diagram's neighbour in
+                # the stream (measured: the diagram's own words stood between).
+                from .table import _stated_caption
+                caption = _stated_caption(payload, by_id)
+            if not caption.strip():
                 # The reading's own statement about THIS line, before any guess
                 # from a neighbouring one.
                 caption = stated_description(payload)

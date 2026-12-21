@@ -964,6 +964,142 @@ _PICTURE = ("diagram", "figure", "chart", "image")
 _WORDS = ("text", "section_header", "diagram_info")
 
 
+def _captions(tex: str) -> list:
+    r"""Every `\caption{...}` body of the source, braces balanced."""
+    out = []
+    for m in re.finditer(r"\\caption\s*(?:\[[^\]]*\])?\s*\{", tex):
+        i, depth = m.end(), 1
+        j = i
+        while j < len(tex) and depth:
+            depth += (tex[j] == "{") - (tex[j] == "}")
+            j += 1
+        out.append(tex[i:j - 1])
+    return out
+
+
+_LABEL_HEAD = re.compile(r"^\s*(?:Table|Tab\.|Figure|Fig\.?|Abbildung|Abb\.|Tabelle)\s*[0-9A-Z]+[.:]?\s*", re.I)
+
+
+def join_caption_lines(page: dict, tex: str) -> int:
+    r"""A caption the reader broke over several lines keeps them: measured on an outside page, the second line of a
+    table's caption ("augmentation methods described in this paper.") and of a figure's ("Using Different
+    Methods.") were typed text and printed as prose, away from their caption. The author's `\caption` says how the
+    caption goes on: the lines that follow a caption line in its column, while their letters continue that caption's
+    letters, are joined to it and leave the reading. Returns the number joined."""
+    caps = [_letters(c) for c in _captions(tex)]
+    lines = page["lines"]
+    gone = set()
+    for i, l in enumerate(lines):
+        if l.get("type") != "figure_label" or id(l) in gone:
+            continue
+        key = _letters(_LABEL_HEAD.sub("", l.get("text") or ""))
+        if len(key) < 12:
+            continue
+        hits = [c for c in caps if c.startswith(key)]
+        if len(hits) != 1 or len(hits[0]) == len(key):
+            continue
+        rest = hits[0][len(key):]
+        joined = 0
+        for m in lines[i + 1:]:
+            if m.get("parent_id") != l.get("parent_id"):
+                continue                                 # another column's line, a cell, a picture word
+            k = _letters(m.get("text") or "")
+            if m.get("type") not in ("text", "figure_label") or not k or not rest.startswith(k):
+                break
+            t = l.get("text") or ""
+            l["text"] = (t[:-1] if t.endswith("-") and not t.endswith(" -") and _hyphen_dropped(t, m, tex)
+                         else t if t.endswith("-") else t + " ") + (m.get("text") or "")
+            rest = rest[len(k):]
+            gone.add(id(m))
+            joined += 1
+            if not rest:
+                break
+        if joined:
+            l.setdefault("drill", {})["caption_lines_joined"] = joined
+    lines[:] = [l for l in lines if id(l) not in gone]
+    return len(gone)
+
+
+def _hyphen_dropped(t: str, nxt: dict, tex: str) -> bool:
+    """True when the hyphen at the end of `t` is the line break's and not the author's ("ap-" + "proach")."""
+    a = re.findall(r"[A-Za-z]+-$", t)
+    b = re.findall(r"^[A-Za-z]+", nxt.get("text") or "")
+    return bool(a and b) and (a[0] + b[0]) not in tex
+
+
+def drop_row_copies(page: dict) -> int:
+    """A row of a merged table the reader did not see as a row comes back as a text line just above or below the
+    table: measured on an outside page, the last row ("UniMERNet-B ... 0.915 0.925 0.626 0.895") printed as prose
+    after the table, while the author's cells of that row had no reader cell. A line beside the table whose
+    letters are exactly one such row's letters is that row: it leaves the prose, and the table's region takes in
+    its box. Returns the number moved."""
+    lines = page["lines"]
+    moved = set()
+    for t in lines:
+        if t.get("type") != "table" or not t.get("region") or \
+                not str((t.get("drill") or {}).get("merged", "")).startswith("latexin table"):
+            continue
+        rows = {}
+        for c in lines:
+            if c.get("parent_id") == t.get("id") and c.get("type") in _CELL and not c.get("region"):
+                rows.setdefault(c.get("cell_row"), []).append(c)
+        if not rows:
+            continue
+        want = {"".join(_letters(c.get("text") or "") for c in sorted(cs, key=lambda c: c.get("cell_column") or 0)): r
+                for r, cs in rows.items()}
+        x0, y0, x1, y1 = _box(t)
+        for l in lines:
+            if l.get("type") != "text" or not l.get("region") or id(l) in moved:
+                continue
+            a0, b0, a1, b1 = _box(l)
+            h = max(1.0, b1 - b0)
+            if min(x1, a1) - max(x0, a0) < 0.5 * (a1 - a0) or not (y1 - h <= b0 <= y1 + 1.5 * h or
+                                                                    y0 - 2.5 * h <= b0 <= y0):
+                continue
+            k = _letters(l.get("text") or "")
+            if len(k) < 6 or k not in want:
+                continue
+            moved.add(id(l))
+            x0, y0, x1, y1 = min(x0, a0), min(y0, b0), max(x1, a1), max(y1, b1)
+            t["region"] = {**t["region"], "top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}
+            d = t.setdefault("drill", {})
+            d["row_lines_moved"] = d.get("row_lines_moved", 0) + 1
+            del want[k]
+    lines[:] = [l for l in lines if id(l) not in moved]
+    return len(moved)
+
+
+def name_picture_captions(page: dict, src_page: dict, tex: str) -> int:
+    r"""A picture names its caption line (`caption_id`) from the author's float: the source line that set the picture
+    in its box (`\includegraphics`, a drawing environment) stands in a float whose `\caption` is the picture's.
+    Measured on an outside page: the figure's caption stood in the other column, its words between, and the model's
+    neighbour rule found none -- `latex` wrote the float without a caption. Returns the number named."""
+    lines = page["lines"]
+    pics = [l for l in lines if l.get("type") in _PICTURE and l.get("region") and not l.get("caption_id")]
+    if not pics:
+        return 0
+    src_lines = tex.split("\n")
+    k = page.get("page_width", src_page.get("page_width", 1)) / max(1, src_page.get("page_width", 1))
+    named = 0
+    for pic in pics:
+        x0, y0, x1, y1 = _box(pic)
+        area = max(1.0, (x1 - x0) * (y1 - y0))
+        for sl in src_page["lines"]:
+            n = sl.get("source_line", 0)
+            if not 0 < n <= len(src_lines) or not re.search(r"\\includegraphics|\\begin\{(?:tikzpicture|picture)",
+                                                            src_lines[n - 1]):
+                continue
+            a0, b0, a1, b1 = (v * k for v in _box(sl))
+            if max(0, min(x1, a1) - max(x0, a0)) * max(0, min(y1, b1) - max(y0, b0)) < 0.5 * area:
+                continue
+            cap = _caption_around(tex, n, n)
+            if cap:
+                _pick_caption(pic, lines, cap)
+                named += bool(pic.get("caption_id"))
+                break
+    return named
+
+
 def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
     """On a page whose compile prints the PDF's ink, a reading line inside a picture's region whose words NO source
     line set there holds is a word printed in the picture (a figure's labels, an image's text), not prose: measured on
@@ -1038,6 +1174,9 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
         k = merge_inline(p, src[cp], tex, macros, formulas)
         t = merge_tables(p, src[cp], tex, macros)
         drop_cell_lines(p)
+        drop_row_copies(p)
+        join_caption_lines(p, tex)
+        name_picture_captions(p, src[cp], tex)
         drop_picture_words(p, src[cp], tex)
         p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k, "tables": t}
         if crops_dir:
