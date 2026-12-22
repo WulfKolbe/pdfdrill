@@ -640,6 +640,9 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     formulas = inline_formulas(tex) if formulas is None else formulas
     tall = 0.25 * src_page.get("page_height", 2750)
     sboxes = [(sl.get("source_line"), _box(sl)) for sl in src_page["lines"]]
+    # a tall box is a float or a whole paragraph the author wrote on one source line (30 formulas on one outside page
+    # had no other): it is taken only for a line no short box covers
+    high = [(n, b) for n, b in sboxes if b[3] - b[1] > tall]
     sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
     done, keyed = 0, {}
     for l in page["lines"]:
@@ -647,10 +650,13 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             continue
         x0, y0, x1, y1 = _box(l)
         lines = set(window or ())
-        for n, (a0, b0, a1, b1) in ([] if window is not None else sboxes):
-            v = min(y1, b1) - max(y0, b0)
-            if v > 0 and min(x1, a1) > max(x0, a0) and v / max(min(y1 - y0, b1 - b0), 1) >= 0.5:
-                lines.add(n)
+        for boxes in ([] if window is not None else (sboxes, high)):
+            for n, (a0, b0, a1, b1) in boxes:
+                v = min(y1, b1) - max(y0, b0)
+                if v > 0 and min(x1, a1) > max(x0, a0) and v / max(min(y1 - y0, b1 - b0), 1) >= 0.5:
+                    lines.add(n)
+            if lines:
+                break
         # keyed AFTER the author's macros are expanded: the PDF shows `\\|y\\|`, the source says `\\norm{y}`
         cands = []
         for f, (a, b, inner) in enumerate(formulas):

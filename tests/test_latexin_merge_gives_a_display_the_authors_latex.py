@@ -224,3 +224,14 @@ def test_a_formula_cut_inside_the_authors_text_is_not_taken():
     src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
     merge.merge_inline(page, src, tex, {})
     assert r"\text{$" not in page["lines"][0]["text"], page["lines"][0]["text"]
+
+
+def test_a_paragraph_on_one_source_line_gives_its_formulas():
+    r"""An author who writes a paragraph on one source line gets one SyncTeX box for all of it; taller than a quarter
+    of the page, it was dropped as a float, and the paragraph's formulas had no source line (30 on one outside page)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"The map $f \to g$ is fine."])
+    page = {"lines": [_line(r"The map $f \rightarrow g$ is fine.", 1800)]}
+    big = {"text": "", "type": "text", "source_line": 3,
+           "region": {"top_left_x": 100, "top_left_y": 1746, "width": 1500, "height": 715}}
+    assert merge.merge_inline(page, {"page_height": 2750, "lines": [big]}, tex, {}) == 1
+    assert page["lines"][0]["text"] == r"The map $f \to g$ is fine."
