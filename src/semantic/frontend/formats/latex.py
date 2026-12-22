@@ -16,7 +16,7 @@ class LatexFormat(FormatModule):
 
     def surface(self, raw: str) -> Surface:
         # strip line comments (unescaped %) so they don't leak into detection
-        clean = re.sub(r"(?<!\\)%.*", "", raw)
+        clean = re.sub(r"(?<!\\)((?:\\\\)*)%.*", r"\1", raw)
         m = _BEGIN_DOC.search(clean)
         preamble = clean[: m.start()] if m else clean
         body = clean[m.end():] if m else ""

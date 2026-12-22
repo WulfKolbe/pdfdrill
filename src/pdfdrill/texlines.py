@@ -737,7 +737,7 @@ class _Sources:
         stays as written); comments dropped first"""
         k = (f, n)
         if k not in self.ecache:
-            t = re.sub(r"(?<!\\)%.*", "", self.lines(f)[n - 1])
+            t = re.sub(r"(?<!\\)((?:\\\\)*)%.*", r"\1", self.lines(f)[n - 1])
             if self.expand:
                 try:
                     t = self.expand(t)

@@ -32,7 +32,7 @@ _INCLUDE = re.compile(r"\\includegraphics\*?\s*(?=[\[{])")
 _BEGIN = re.compile(r"\\begin\s*\{([^}]*)\}")
 _END = re.compile(r"\\end\s*\{([^}]*)\}")
 _GRAPHICSPATH = re.compile(r"\\graphicspath\s*\{")
-_COMMENT = re.compile(r"(?<!\\)%.*$", re.M)
+_COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%.*$", re.M)   # `\\%`: a line break, then a comment
 
 
 def _matched(text: str, i: int, open_ch: str, close_ch: str):
@@ -150,7 +150,7 @@ def _caption_for(text: str, pos: int, caps: list) -> str:
 
 def calls(text: str, source: str = "") -> list:
     r"""Every `\includegraphics` in `text`, in document order."""
-    body = _COMMENT.sub("", text)
+    body = _COMMENT.sub(r"\1", text)
     caps = captions(body)
     out = []
     for m in _INCLUDE.finditer(body):

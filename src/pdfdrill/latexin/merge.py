@@ -54,7 +54,7 @@ def displays(tex: str) -> list[tuple[int, int, str]]:
 
     body_start = tex.find("\\begin{document}")
     for m in _BEGIN.finditer(tex, max(body_start, 0)):
-        if m.start() < i or re.search(r"(?<!\\)%[^\n]*$", tex[tex.rfind("\n", 0, m.start()) + 1:m.start()]):
+        if m.start() < i or re.search(r"(?<!\\)(?:\\\\)*%[^\n]*$", tex[tex.rfind("\n", 0, m.start()) + 1:m.start()]):
             continue
         if m.group(1):
             env, star = m.group(1), m.group(2)
@@ -66,7 +66,7 @@ def displays(tex: str) -> list[tuple[int, int, str]]:
                 inner = re.sub(r"^\s*\{[^{}]*\}", "", inner)
             if env == "eqnarray":
                 inner = re.sub(r"&\s*(=|<|>|\\le|\\ge|\\approx|\\sim)\s*&", r"&\1 ", inner)
-            inner = re.sub(r"(?<!\\)%[^\n]*", "", _DROP.sub("", inner)).strip()
+            inner = latex_source.COMMENT.sub(r"\1", _DROP.sub("", inner)).strip()
             wrap = _ALIGNED.get(env)
             if wrap and "\\\\" in inner:
                 if wrap == "alignedat":
@@ -80,7 +80,7 @@ def displays(tex: str) -> list[tuple[int, int, str]]:
             if end < 0:
                 continue
             inner, stop = tex[m.end():end].strip(), end + len(close)
-            inner = re.sub(r"(?<!\\)%[^\n]*", "", _DROP.sub("", inner)).strip()
+            inner = latex_source.COMMENT.sub(r"\1", _DROP.sub("", inner)).strip()
         i = stop
         out.append((line_of(m.start()), line_of(stop - 1), inner))
     return out
@@ -529,7 +529,7 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     return merged
 
 
-_COMMENT = re.compile(r"(?<!\\)%.*")
+_COMMENT = latex_source.COMMENT
 _INLINE_SRC = re.compile(r"(?<![\\$])\$(?!\$)((?:\\.|[^$\\])+?)(?<!\\)\$|\\\((.+?)\\\)", re.S)
 _INLINE_PDF = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])+?)(?<!\\)\$")
 _TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
@@ -617,7 +617,7 @@ def _key(m: str) -> list[str]:
 
 def inline_formulas(tex: str) -> list[tuple[int, int, str]]:
     """[(first line, last line, inner LaTeX)] of every `$...$` and `\\(...\\)` in the source, comments left out."""
-    body = "\n".join(_COMMENT.sub(lambda m: " " * len(m.group(0)), ln) for ln in tex.split("\n"))
+    body = "\n".join(_COMMENT.sub(lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), ln) for ln in tex.split("\n"))
     starts = [0]
     for i, ch in enumerate(body):
         if ch == "\n":
@@ -852,7 +852,7 @@ def tabular_grid(env: str, macros: dict) -> list[dict]:
     expanded; rules dropped; `\multicolumn`/`\multirow` give their span and their content."""
     from docops.projectors.markdown import _RULE_CMDS, _split_depth0, _strip_tabular
     # the compile keeps the author's comments (latexin needs the source's line numbers): a cell does not
-    env = "\n".join(_COMMENT.sub("", ln) for ln in env.split("\n"))
+    env = "\n".join(_COMMENT.sub(r"\1", ln) for ln in env.split("\n"))
     # expand_macros, not expand_math: a tabular is TEXT with maths in it, and the maths normaliser made a text-mode
     # `{\tt Exponential}` a `\mathtt` (an xelatex error) and a `\ref{...}` its label in brackets
     body = latex_source.expand_macros(_strip_tabular(env), macros, fonts=False)

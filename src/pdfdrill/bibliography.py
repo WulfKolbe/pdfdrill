@@ -1182,7 +1182,7 @@ def parse_bbl(text: str) -> list[dict]:
     # Strip TeX %-comments FIRST: ACM/IEEE-Reference-Format writes the label and
     # key on separate lines with a trailing comment — `\bibitem[...]%\n  {key}` —
     # so the `]…{key}` match fails on every entry unless the % line is removed.
-    text = re.sub(r"(?<!\\)%.*", "", text)
+    text = re.sub(r"(?<!\\)((?:\\\\)*)%.*", r"\1", text)
     out = []
     for i, m in enumerate(_BIBITEM.finditer(text)):
         body = _clean_bbl(m.group("body"))

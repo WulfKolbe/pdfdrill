@@ -37,9 +37,14 @@ _DISPLAY_ENVS = (
 # Source acquisition (.tex file, or arXiv .tgz/.tar.gz of many files)
 # ---------------------------------------------------------------------------
 
+#: a comment: an unescaped `%` -- after an even run of backslashes (`\\%` is a line break, then a comment), which
+#: the sub writes back as group 1. `(?<!\\)%` alone kept `a \\% \def..` as source (found by eqlists)
+COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%.*")
+
+
 def strip_comments(tex: str) -> str:
     """Remove LaTeX line comments (% to EOL) but keep escaped \\%."""
-    return re.sub(r"(?<!\\)%.*", "", tex)
+    return COMMENT.sub(r"\1", tex)                     # `\\%`: a line break, then a comment
 
 
 def _balanced(text: str, open_idx: int) -> str:
@@ -196,7 +201,7 @@ def expand_inputs(main_path: str, base_dir: str, _depth: int = 0,
             _only = {re.sub(r"\.tex$", "", n.strip()).lstrip("./") for n in m.group(1).split(",") if n.strip()}
 
     def repl(m: re.Match) -> str:
-        if keep_comments and re.search(r"(?<!\\)%", m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]):
+        if keep_comments and COMMENT.search(m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]):
             return m.group(0)                     # inside a comment: not an input
         name = m.group(2).strip()
         if m.group(1) == "include" and _only is not None and re.sub(r"\.tex$", "", name).lstrip("./") not in _only:
@@ -458,6 +463,9 @@ def extract_macros(preamble: str) -> dict[str, dict]:
     setdefault→assignment change would have left broken in the other direction:
     a \\def early in the preamble must NOT beat a \\newcommand that comes after
     it."""
+    # a definition the author commented out is no definition: `% \def\mathrm{ex}{..}` turned every `\mathrm{d}`
+    # of an outside document into `ex{d}`
+    preamble = strip_comments(preamble)
     macros: dict[str, dict] = {}
     #: (position, name, entry) for every definition, applied in order below
     _defs: list[tuple[int, str, dict]] = []
@@ -542,6 +550,7 @@ def collect_macros(preamble: str, base_dir: str, _depth: int = 0,
     pulls in (e.g. a project `mystyle.sty`). System packages (amsmath, …) that
     aren't present as local files are simply skipped. Recurses into nested
     \\usepackage/\\RequirePackage/\\input within those files."""
+    preamble = strip_comments(preamble)                 # nor a style file it once loaded
     _seen = _seen if _seen is not None else set()
     macros: dict[str, dict] = {}
     if _depth > 8:
@@ -1945,7 +1954,7 @@ _ALGORITHM_FLOAT_RE = re.compile(r"\\begin\{algorithm\}(\*?)")
 
 
 def _strip_tex_comments(s: str) -> str:
-    return re.sub(r"(?<!\\)%.*", "", s)
+    return COMMENT.sub(r"\1", s)
 
 
 # bib-database discovery: the file(s) the LaTeX source actually NAMES, not a
