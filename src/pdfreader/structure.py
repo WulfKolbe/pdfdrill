@@ -1364,7 +1364,10 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                     # `\\mathcal{G}_{a,N}` in a limit, all 6 pt, 0.33 em down
                     and not (glyphs[i].size <= SCRIPTSCRIPT_PT and g.size <= glyphs[i].size + 0.1
                              and _is_a_letter(glyphs[i])
-                             and g.baseline <= glyphs[i].baseline - 0.2 * size)
+                             # 0.17, not 0.2: TeX lowers it 0.2 em exactly, and outside lib:e1ccf949d3a6 p7's
+                             # `T_{\\beta_n}` measured 0.19995 em -- the whole formula fell to the flat fallback,
+                             # `(xn\\frown t)t\\in T\\beta n`. Level is within LEVEL_TOL, 0.12.
+                             and g.baseline <= glyphs[i].baseline - 0.17 * size)
                     and not (glyphs[i].size <= SCRIPTSCRIPT_PT
                              and g.baseline >= glyphs[i].baseline
                              + (0.35 if (g.text or "").strip().isalpha() else 0.25) * size)):

@@ -48,3 +48,16 @@ def test_a_raised_digit_at_six_points_is_a_script():
     two = _g(11, "2", 115.2, 118.2, 122.43, "2", "text", 5.98)
     tex = st.to_tex([k, two], [])
     assert tex is not None and "k^{2}" in tex.replace(" ", "")
+
+
+def test_a_same_size_subscript_lowered_by_teX_s_own_shift_is_a_script():
+    # outside lib:e1ccf949d3a6 p7's `T_{\beta_n}`: `\beta` and `n` both 4.98 pt, the `n` 0.996 pt (0.19995 em) lower.
+    # Held to exactly 0.2 em, the rule missed it by 0.0003 pt and the whole formula fell to the flat fallback,
+    # `(xn\frown t)t\in T\beta n`.
+    beta = _g(20, "β", 322.19, 326.12, 651.481, r"\beta", size=4.9813)
+    n = _g(21, "n", 326.12, 330.51, 650.485, "n", size=4.9813)
+    tex = st.to_tex([beta, n], [])
+    assert tex is not None and r"\beta_{n}" in tex.replace(" ", "")
+    level = _g(22, "n", 326.12, 330.51, 651.481 - 0.10 * 4.9813, "n", size=4.9813)    # level, not lowered
+    tex = st.to_tex([beta, level], [])
+    assert tex is None or "_{" not in tex
