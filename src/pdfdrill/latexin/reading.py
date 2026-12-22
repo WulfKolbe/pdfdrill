@@ -85,22 +85,34 @@ def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeou
     err = ""
     import time
     end = time.monotonic() + timeout                         # ONE budget for every engine and pass, not one per run
+    swapped: list[str] = []
     for eng in ENGINES:
-        ok = True
-        for _ in range(2):                                   # twice: references and page breaks settle
-            left = end - time.monotonic()
-            try:
-                if left <= 0:
-                    raise subprocess.TimeoutExpired(eng, timeout)
-                r = subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "-halt-on-error",
-                                    "latexin-main.tex"], cwd=base, capture_output=True, timeout=left)
-            except subprocess.TimeoutExpired:
-                raise CompileFailed(f"the compile ran past {timeout} s ({eng}); not compiled") from None
-            ok = r.returncode == 0
-            if not ok:
-                break
+        while True:
+            ok = True
+            for _ in range(2):                               # twice: references and page breaks settle
+                left = end - time.monotonic()
+                try:
+                    if left <= 0:
+                        raise subprocess.TimeoutExpired(eng, timeout)
+                    r = subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "-halt-on-error",
+                                        "latexin-main.tex"], cwd=base, capture_output=True, timeout=left)
+                except subprocess.TimeoutExpired:
+                    raise CompileFailed(f"the compile ran past {timeout} s ({eng}); not compiled") from None
+                ok = r.returncode == 0
+                if not ok:
+                    break
+            # A FONT THIS MACHINE DOES NOT HAVE: a source set with xeCJK names the author's system fonts (SimSun),
+            # and fontspec stops at the first one missing. The name is replaced in OUR expanded copy, never in the
+            # author's files, by an installed font of its kind, and the engine names each swap.
+            if not ok and eng == "xelatex" and len(swapped) < 6:
+                sub = _swap_missing_font(out, os.path.join(base, "latexin-main.log"))
+                if sub:
+                    swapped.append(sub)
+                    continue
+            break
         if ok:
-            return Compiled(out, os.path.join(base, "latexin-main.pdf"), eng,
+            how = eng + (f" with fonts not installed replaced ({', '.join(swapped)})" if swapped else "")
+            return Compiled(out, os.path.join(base, "latexin-main.pdf"), how,
                             os.path.join(base, "latexin-main.synctex.gz"))
         # EACH ENGINE'S OWN ERROR, with the source line TeX stopped at: xelatex runs on the log pdflatex left, and a
         # source made for pdflatex stops it at `\pdfoutput` ("Undefined control sequence", l.1) -- reported alone,
@@ -135,15 +147,57 @@ def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeou
 
 
 def _first_error(log: str) -> str:
-    """The log's first `!` line and the `l.NNN` line after it (where TeX stopped), or ""."""
+    """The log's first `!` message and the `l.NNN` line after it (where TeX stopped), or "". A package's message
+    goes on in `(fontspec)  ...` lines below a `! Package fontspec Error:` that holds nothing else; those are read
+    with it, or the message would be empty."""
     if not os.path.exists(log):
         return ""
     lines = open(log, errors="replace").read().split("\n")
     for i, l in enumerate(lines):
         if l.startswith("!"):
-            at = next((lines[j].strip() for j in range(i + 1, min(i + 12, len(lines))) if re.match(r"l\.\d+", lines[j])), "")
-            return l.strip() + (f" ({at[:80]})" if at else "")
+            msg = [l.strip()]
+            for j in range(i + 1, min(i + 12, len(lines))):
+                m = re.match(r"\(([A-Za-z0-9@_-]+)\)\s+(.*)", lines[j])
+                if not m:
+                    break
+                msg.append(m.group(2).strip())
+            at = next((lines[j].strip() for j in range(i + 1, min(i + 30, len(lines))) if re.match(r"l\.\d+", lines[j])), "")
+            text = re.sub(r"\s+", " ", " ".join(msg))[:240]
+            return text + (f" ({at[:80]})" if at else "")
     return ""
+
+
+#: what a missing font becomes: an installed font of its kind (Liberation keeps Times', Arial's and Courier's widths)
+_FONT_FOR = {("cjk", "serif"): "Noto Serif CJK SC", ("cjk", "sans"): "Noto Sans CJK SC",
+             ("cjk", "mono"): "Noto Sans Mono CJK SC", ("latin", "serif"): "Liberation Serif",
+             ("latin", "sans"): "Liberation Sans", ("latin", "mono"): "Liberation Mono"}
+_CJK_NAME = re.compile(r"[\u3000-\u9fff\uac00-\ud7af]|sim(sun|hei|kai|fang)|song|kai|hei|fangsong|ming|gothic|mincho|"
+                       r"batang|gulim|yahei|pingfang|hiragino|noto\S* cjk|source han|fandol", re.I)
+
+
+def _swap_missing_font(tex_path: str, log: str) -> str:
+    """Replace the font the log says cannot be found, in the expanded source at `tex_path`; "" when there is none or
+    the name does not stand in the source as a font argument. Returns "<missing> -> <installed>"."""
+    if not os.path.exists(log):
+        return ""
+    m = re.search(r'The font "([^"]+)" cannot\s*(?:\(fontspec\)\s*)?be found', open(log, errors="replace").read())
+    if not m:
+        return ""
+    name = m.group(1)
+    tex = open(tex_path, encoding="utf-8").read()
+    use = re.search(r"\\([A-Za-z]+)\s*(?:\\[A-Za-z]+\s*)?(?:\[[^\]]*\]\s*)?\{\s*" + re.escape(name) + r"\s*\}", tex)
+    if not use:
+        return ""
+    cmd = use.group(1).lower()
+    kind = "cjk" if "cjk" in cmd or _CJK_NAME.search(name) else "latin"
+    style = ("mono" if "mono" in cmd or re.search(r"mono|courier|consol|typewriter", name, re.I) else
+             "sans" if "sans" in cmd or re.search(r"sans|hei|gothic|arial|helvetica|yahei|gulim", name, re.I) else
+             "serif")
+    new = _FONT_FOR[(kind, style)]
+    tex = re.sub(r"\{\s*" + re.escape(name) + r"\s*\}", lambda _m: "{" + new + "}", tex)
+    with open(tex_path, "w", encoding="utf-8") as fh:
+        fh.write(tex)
+    return f"{name} -> {new}"
 
 
 def _types(lines: list[str]) -> list[str]:

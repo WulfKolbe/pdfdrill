@@ -4,6 +4,7 @@ The board merges several pages of one document from several folders; the compile
 cache every page paid for it again. A changed byte is another key; a source that fails is not rebuilt.
 """
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -105,3 +106,27 @@ def test_a_source_with_an_error_tex_sets_past_is_compiled_past_it(tmp_path, monk
     c, _ = reading.compile_cached(str(src))
     assert c.engine.startswith("pdflatex past 1 error(s)")
     assert Path(c.pdf).exists() and Path(c.synctex).exists()
+
+
+def test_a_package_error_is_read_with_its_continuation_lines(tmp_path):
+    """fontspec writes `! Package fontspec Error:` with nothing after it and the message in `(fontspec)` lines: the
+    refusal read "xelatex: !" and said nothing."""
+    log = tmp_path / "x.log"
+    log.write_text("! Package fontspec Error: \n(fontspec)                The font \"SimSun\" cannot be found; this\n"
+                   "(fontspec)                may be but usually is not a fontspec bug.\n\nl.3 \\setCJKmainfont{SimSun}\n")
+    e = reading._first_error(str(log))
+    assert 'The font "SimSun" cannot be found' in e and e.endswith("(l.3 \\setCJKmainfont{SimSun})")
+
+
+@pytest.mark.skipif(not shutil.which("xelatex") or not shutil.which("fc-list") or "Noto Serif CJK SC" not in
+                    subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True).stdout,
+                    reason="no xelatex or no Noto Serif CJK SC")
+def test_a_cjk_source_naming_a_font_not_installed_compiles_with_an_installed_one(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.tex").write_text("\\documentclass{article}\n\\usepackage{xeCJK}\n\\setCJKmainfont{NoSuchCJKSong}\n"
+                               "\\begin{document}\nHello \u4f60\u597d\n\\end{document}\n", encoding="utf-8")
+    c = reading.compile_source(str(src), str(tmp_path / "b"), timeout=300)
+    assert c.engine == "xelatex with fonts not installed replaced (NoSuchCJKSong -> Noto Serif CJK SC)"
+    assert Path(c.pdf).exists()
+    assert "NoSuchCJKSong" in (src / "a.tex").read_text(encoding="utf-8"), "the author's file is not touched"
