@@ -70,3 +70,17 @@ def test_a_figure_prints_the_number_the_page_prints():
                                              "kind": "Figure", "refnum": "5"}))
     tex = LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector")).project(doc)
     assert "\\setcounter{figure}{4}" in tex and "\\caption{Comparative results.}" in tex
+
+
+def test_a_figure_includes_the_authors_image_relative_to_the_tex(tmp_path):
+    (tmp_path / "p.crops").mkdir()
+    (tmp_path / "p.crops" / "p1-graphic-l8.pdf").write_bytes(b"%PDF-1.4\n")
+    tex_dir = tmp_path / "p.pdf.drill" / "latex"
+
+    def one(crop):
+        doc = Document()
+        doc.add(DocObject(type="Diagram", props={"page": 1, "flow_index": 0, "caption": "The plot.", "crop": crop}))
+        return LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector", params={
+            "pdf_dir": str(tmp_path), "tex_dir": str(tex_dir)})).project(doc)
+    assert "\\includegraphics{../../p.crops/p1-graphic-l8.pdf}" in one("p.crops/p1-graphic-l8.pdf")
+    assert "\\includegraphics" not in one("p.crops/missing.pdf")      # a missing file would stop the compile

@@ -130,6 +130,8 @@ class DiagramProcessor(BaseModule):
                 "language": code[1] if code else "",
                 "caption": caption,
                 "labels": labels,
+                # the image cut from the author's compile (`mergesource`), a path beside the PDF
+                "crop": payload.get("crop") or "",
             })
         return items
 
@@ -159,6 +161,7 @@ class DiagramProcessor(BaseModule):
                 # In-figure text (MathPix `figure_label` children). NOT a
                 # caption — see extract_items. Empty for all but 49 lines.
                 "labels": item.get("labels", []),
+                "crop": item.get("crop", ""),
                 # A code listing is not an image: no CDN crop.
                 "cdn_url": "" if is_code else image_ref(
                     item["image_id"], item["region"], doc.meta.get("source", "mathpix")),

@@ -1520,8 +1520,13 @@ class LaTeXProjector(BaseProjector):
         p = obj.props or {}
         parts = ["\\begin{figure}[htbp]", "  \\centering"]
         img = self._crop_path(obj)
+        own = "" if img else self._author_crop(obj)
         if img:
             parts.append("  \\includegraphics[width=\\linewidth]{%s}" % img)
+        elif own:
+            # the author's own image, cut from the compile at the size it printed; narrowed only to fit the line
+            parts += ["  \\sbox0{\\includegraphics{%s}}%%" % own,
+                      "  \\ifdim\\wd0>\\linewidth\\resizebox{\\linewidth}{!}{\\usebox0}\\else\\usebox0\\fi"]
         else:
             parts.append("  %% no local crop for this figure (page %s)"
                          % p.get("page"))
@@ -1541,6 +1546,17 @@ class LaTeXProjector(BaseProjector):
                 parts.append("  \\label{%s}" % lab)
         parts.append("\\end{figure}")
         return "\n".join(parts)
+
+    def _author_crop(self, obj) -> str:
+        """The crop `mergesource` cut from the author's compile (`crop`, a path beside the PDF), relative to the folder
+        the .tex is compiled in; "" when the file is not there -- naming a missing file fails the whole compile."""
+        crop = str((obj.props or {}).get("crop") or "")
+        pdf_dir, tex_dir = self.params.get("pdf_dir"), self.params.get("tex_dir")
+        if not (crop and pdf_dir and tex_dir):
+            return ""
+        import os
+        f = os.path.join(str(pdf_dir), crop)
+        return os.path.relpath(f, str(tex_dir)) if os.path.isfile(f) else ""
 
     def _crop_path(self, obj) -> str:
         """`report-crops/<tiddler title>.jpg` when that file exists, else "".

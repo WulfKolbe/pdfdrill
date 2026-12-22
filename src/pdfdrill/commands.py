@@ -14553,7 +14553,9 @@ def cmd_latex(pdf: Path, force: bool = False, compile: bool = False,
                                # the crop layer's output, so a figure can carry
                                # `\includegraphics` instead of a comment
                                "crops_dir": str(sc.blob_dir / "report-crops"),
-                               "crops_base": "report-crops"}))
+                               "crops_base": "report-crops",
+                               # the author's crops (`mergesource`) beside the PDF, written relative to the .tex
+                               "pdf_dir": str(Path(pdf).parent), "tex_dir": str(env_dir)}))
     tex = projector.project(doc)
     env_dir.mkdir(parents=True, exist_ok=True)
     main_tex = env_dir / f"{key}.tex"

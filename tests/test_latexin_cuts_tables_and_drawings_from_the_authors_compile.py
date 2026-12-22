@@ -136,3 +136,41 @@ Ours & 83.5 \\ \hline
     assert kept[icon] >= 1, "the image a table shows must stay"
     assert kept[plain] == 0, "an image the box does not show must go"
     assert pdf_reading.gs_binary()
+
+
+def test_a_figures_image_is_cut_from_the_compile(tmp_path):
+    pdfreader = pytest.importorskip("pdfreader.docmodel_six")
+    src = tmp_path / "src"
+    src.mkdir()
+    _png(src / "plot.png", 96, 64)
+    (src / "paper.tex").write_text(r"""\documentclass{article}
+\usepackage{graphicx}
+\pagestyle{empty}
+\begin{document}
+Some prose before the figure, long enough to be a paragraph of its own on the page.
+\begin{figure}[h]
+\centering
+\includegraphics[width=5cm]{plot.png}
+\caption{The plot.}
+\end{figure}
+Some prose after the figure closes the page.
+\end{document}
+""")
+    c = reading.compile_source(str(src), str(tmp_path / "build"))
+    r = pdfreader.to_lines_json(pdfreader.build(c.pdf))
+    crops = tmp_path / "paper.crops"
+    merge.merge(r, reading.to_lines_json(c), open(c.tex).read(), str(Path(c.tex).parent), c.pdf, c.pdf,
+                crops_dir=str(crops))
+    kept = [x for x in r["pages"][0].get("crops", []) if "file" in x and x["env"] == "graphic"]
+    assert len(kept) == 1, r["pages"][0].get("crops")
+    import pypdf
+    f = pypdf.PdfReader(str(tmp_path / kept[0]["file"])).pages[0]
+    w, h = float(f.mediabox.width), float(f.mediabox.height)
+    assert 140 < w < 160 and 90 < h < 110, (w, h)      # 5 cm wide at 3:2, and not the caption
+
+
+def test_an_image_box_is_held_to_the_images_own_proportions(tmp_path):
+    _png(tmp_path / "plot.png", 200, 50)
+    assert abs(merge._image_ratio(r"\includegraphics[width=5cm]{plot}", str(tmp_path)) - 0.25) < 1e-9
+    assert merge._image_ratio(r"\includegraphics{missing}", str(tmp_path)) is None
+    assert merge._ROTATED.search(r"\includegraphics[width=3cm,angle=90]{plot}")

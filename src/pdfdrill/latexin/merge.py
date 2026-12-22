@@ -11,6 +11,7 @@ Kept on a merged line: the PDF's text as `text_pdf`, the source lines as `source
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -289,6 +290,53 @@ def _drop_hidden_images(gs: str, pdf: Path) -> None:
             bare.unlink()
 
 
+def _image_ratio(line: str, base: str) -> float | None:
+    """Height over width of the image `\\includegraphics` names on `line`, read from the file (PNG, JPEG, PDF); None
+    when the file or its size cannot be read."""
+    m = re.search(r"\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}", line)
+    if not m:
+        return None
+    name = m.group(1).strip()
+    for cand in (name, name + ".pdf", name + ".png", name + ".jpg", name + ".jpeg", name + ".PNG", name + ".JPG"):
+        f = os.path.join(base, cand)
+        if not os.path.isfile(f):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                head = fh.read(64 * 1024)
+            if head.startswith(b"\x89PNG"):
+                import struct
+                w, h = struct.unpack(">II", head[16:24])
+                return h / w
+            if head.startswith(b"\xff\xd8"):
+                import struct
+                i = 2
+                while i + 9 < len(head):
+                    if head[i] != 0xFF:
+                        return None
+                    kind, size = head[i + 1], struct.unpack(">H", head[i + 2:i + 4])[0]
+                    if kind in (0xC0, 0xC1, 0xC2):
+                        h, w = struct.unpack(">HH", head[i + 5:i + 9])
+                        return h / w
+                    i += 2 + size
+                return None
+            if head.startswith(b"%PDF"):
+                import pypdf
+                pg = pypdf.PdfReader(f).pages[0]
+                bx = pg.cropbox
+                w, h = float(bx.width), float(bx.height)
+                if int(pg.get("/Rotate") or 0) % 180:
+                    w, h = h, w
+                return h / w
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+    return None
+
+
+_ROTATED = re.compile(r"angle\s*=|\\rotatebox|\\begin\{(?:sideways|rotate)")
+
+
 def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster: np.ndarray,
               compile_raster: np.ndarray, out_dir: Path, tex: str) -> list[dict]:
     """Every table and drawing the author's compile set on page `cp`, cut from it as a vector PDF into `out_dir`, and
@@ -302,7 +350,25 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
     rsc = page.get("page_width", src_page["page_width"]) / float(mb.width)
     q = DPI / 72
     out = []
-    for a, b, name, scaled in environments(tex):
+    envs = environments(tex)
+    # A FIGURE'S IMAGE: `\\includegraphics` is a command, not an environment; its source line's box is the image as
+    # printed. One outside a table or drawing already cut is cut too, and named on the picture line it covers.
+    on_page = {l.get("source_line", 0) for l in src_page["lines"]}
+    src_lines = tex.split("\n")
+    turned = []
+    for n in sorted(on_page):
+        if not (0 < n <= len(src_lines) and "\\includegraphics" in src_lines[n - 1]) or \
+                any(a < n <= b for a, b, _, _ in envs):
+            continue
+        if _ROTATED.search(src_lines[n - 1]):
+            # SyncTeX's box of a rotated image is the unrotated one: measured, three plots set with angle=90 had boxes
+            # overlapping each other and above the page, and two crops each held halves of two plots
+            turned.append({"env": "graphic", "source_line": n, "why": "a rotated image: SyncTeX's box is the "
+                           "unrotated one"})
+            continue
+        envs.append((n - 1, n, "graphic", False))
+    out += turned
+    for a, b, name, scaled in envs:
         bx = [_box(l) for l in src_page["lines"] if a < l.get("source_line", 0) <= b]
         bx = [x for x in bx if x[3] - x[1] <= tall]
         if not bx:
@@ -331,6 +397,15 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
                             f"{k:.2f} of its width"})
                 continue
             box = (u0, v0, u1, v0 + k * (box[3] - box[1]))
+        if name == "graphic":
+            # SYNCTEX'S BOX OF AN IMAGE CAN BE A SLIVER of it (measured: 19 pt of a 326 pt plot), and the sliver agrees
+            # by ink with the same sliver of the PDF. The image's own proportions say how tall the box must be.
+            ratio = _image_ratio(src_lines[b - 1], os.path.dirname(compiled_pdf))
+            want = None if ratio is None else (box[2] - box[0]) * ratio
+            if want is None or abs((box[3] - box[1]) - want) > 0.05 * want + 2:
+                out.append({"env": name, "source_line": b, "why": "the image's own size is not known" if want is None
+                            else f"SyncTeX's box is {box[3] - box[1]:.0f} pt tall, the image prints {want:.0f} pt"})
+                continue
         how = "the reader's table (SyncTeX's box is unscaled)" if scaled else "SyncTeX"
         box = (box[0] - CROP_MARGIN, box[1] - CROP_MARGIN, box[2] + CROP_MARGIN, box[3] + CROP_MARGIN)
         box = _open_edges(compile_raster, box)
@@ -357,7 +432,7 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
         out.append(rec)
         x0, y0, x1, y1 = l * rsc, (H - t) * rsc, rt * rsc, (H - bo) * rsc
         for tl in page["lines"]:
-            if tl.get("type") != "table":
+            if tl.get("type") not in (("table",) if name != "graphic" else _PICTURE):
                 continue
             u0, v0, u1, v1 = _box(tl)
             ov = max(0, min(x1, u1) - max(x0, u0)) * max(0, min(y1, v1) - max(y0, v0))
