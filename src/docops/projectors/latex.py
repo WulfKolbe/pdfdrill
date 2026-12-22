@@ -1914,7 +1914,11 @@ class LaTeXProjector(BaseProjector):
             cap = _escape_text(str(p.get("caption") or "").strip())
             if not cap:
                 return ""
-            s = f"\\{cmd}{{{cap}}}"
+            # the caption carries the page's own number ("1 Introduction", `section_number` 1): a numbered
+            # `\section` printed "1 1 Introduction". The starred form prints the number once, as the page does.
+            num = str(p.get("section_number") or "").strip()
+            star = "*" if num and re.match(re.escape(num) + r"\.?(\s|$)", cap) else ""
+            s = f"\\{cmd}{star}{{{cap}}}"
             label = p.get("label")
             return s + (f"\n\\label{{{label}}}" if label else "")
         if t in ("Paragraph", "Abstract"):

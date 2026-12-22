@@ -508,3 +508,14 @@ def test_a_shared_formula_flow_position_inside_the_toc_is_suppressed():
     assert "$T=87$" not in tex
     assert p._toc_region_suppressed.get("Formula") == 1
     assert "Formula" not in p._toc_fragment_shared
+
+
+def test_a_caption_that_carries_its_number_prints_it_once():
+    """A heading read from the page is "1 Introduction"; a numbered `\\section` printed "1 1 Introduction"."""
+    d = _doc()
+    sec = next(o for o in d.objects.values() if o.type == "Section")
+    sec.props["caption"] = "1 Introduction"
+    tex = _proj().project(d)
+    assert "\\section*{1 Introduction}" in tex
+    sec.props["caption"] = "Introduction"
+    assert "\\section{Introduction}" in _proj().project(d)
