@@ -82,3 +82,14 @@ def test_mathabx_characters_are_their_characters():
         for name in ("aogonek", "acute", None):                 # whatever StandardEncoding name the font reports
             assert texmap.project("math-symbol", name, cid, "OERUOW+TeX-matha10").latex == want, (cid, name)
     assert texmap.project("math-symbol", "Yacute", 0xA8, "OERUOW+TeX-matha10").latex == r"\varleq"
+
+
+def test_mnsymbol_s_accents_are_its_wide_accents_in_every_size():
+    """MnSymbol.sty declares `\\widehat`, `\\widetilde`, `\\wideparen` from its largesymbols and leaves `\\hat`,
+    `\\tilde` alone. Outside lib:15f4f02ba4d2 p38 sets the author's `\\widetilde \\calH_n` with `tildecomb`;
+    unnamed, it was a full-size glyph over the `H` and the formula fell to the flat `[̃Hn]`."""
+    for name, want in (("tildecomb", r"\widetilde"), ("tildecomb.alt4", r"\widetilde"),
+                       ("circumflexcmb", r"\widehat"), ("circumflexcmb.alt2", r"\widehat"),
+                       ("wideparen1", r"\wideparen"), ("wideparen5", r"\wideparen")):
+        tok = texmap.project("math-symbol", name, -1, "ABCDEF+MnSymbol10")
+        assert (tok.latex, tok.kind) == (want, "accent"), name

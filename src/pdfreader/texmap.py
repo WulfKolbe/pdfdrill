@@ -1076,6 +1076,12 @@ _BIGOP_BASE = {
 #: fifth of an em below their row: 2002.06055 p321's `(\int\xi)(A, X)` left
 #: its integral in a line of its own.
 _MNSYMBOL_FONT = re.compile(r"(?:^|\+)MnSymbol", re.I)
+#: MnSymbol's accents are its WIDE ones: MnSymbol.sty declares `\\widehat`, `\\widetilde`, `\\wideparen` from its
+#: largesymbols ('302, '307, '314) and leaves `\\hat`, `\\tilde` to the text font, so every size of these is the wide
+#: accent, the smallest included. Outside lib:15f4f02ba4d2 p38 sets the author's `\\widetilde \\calH_n` with
+#: `tildecomb`, which went unnamed (a full-size glyph over the `H`); `circumflexcmb` was read as `\\hat`.
+_MNSYMBOL_ACCENTS = {"tildecomb": r"\widetilde", "circumflexcmb": r"\widehat", "wideparen": r"\wideparen"}
+_MNSYMBOL_ACCENT = re.compile(r"^(tildecomb|circumflexcmb)(?:\.alt[1-4])?$|^(wideparen)[1-5]$")
 _MNSYMBOL_OPS = {
     "integral": (r"\int", "bigop", "integraltext"),
     "integral.disp": (r"\int", "bigop", "integraldisplay"),
@@ -1856,6 +1862,9 @@ def _project(family: str, glyphname: str | None,
     if glyphname in _MNSYMBOL_OPS and fontname and _MNSYMBOL_FONT.search(fontname):
         tex, kind, _ = _MNSYMBOL_OPS[glyphname]
         return TexToken(tex, kind, "MnSymbol", "corpus")
+    _acc = _MNSYMBOL_ACCENT.match(glyphname or "")
+    if _acc and fontname and _MNSYMBOL_FONT.search(fontname):
+        return TexToken(_MNSYMBOL_ACCENTS[_acc.group(1) or _acc.group(2)], "accent", "MnSymbol", "corpus")
     m = _MNSYMBOL_SIZED.match(glyphname or "")
     if m and fontname and _MNSYMBOL_FONT.search(fontname):
         size = ("big", "Big", "bigg", "Bigg")[int(m.group(2)) - 1]

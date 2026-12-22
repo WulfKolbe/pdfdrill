@@ -983,10 +983,20 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
     # they split it into `\mathbb{Z}|^{V} |^{+2g}`. A grown delimiter is
     # at the row's size or bigger, or comes from the extension font.
     bigops = {i for i, g in enumerate(glyphs)
-              if g.tex.kind == "bigop"
+              # a big operator SMALLER than a script is inside one: outside lib:61eb57d12999 p33 sets
+              # `H^{\\eta_{K/F}(\\prod_{v|\\mathfrak{c}} ...)}_{\\ell,\\mu}`, and its 7 pt `\\prod` took the
+              # `H`'s own scripts as its limits
+              if (g.tex.kind == "bigop" and g.size >= SCRIPT_SIZE_RATIO * size)
               or (g.tex.kind == "delimiter"
                   and (g.size >= SCRIPT_SIZE_RATIO * size
                        or g.family == "math-extension"))}
+    # ...and AS A SCRIPT it is judged by where its ink is, not by its reference point: a CMEX glyph hangs from
+    # its top (see `_level`), so outside lib:61eb57d12999 p12's `\\rho|_{\\prod_{v|\\ell} U_v}` had its 7 pt
+    # `\\prod` 3.4 pt ABOVE the row by reference while its ink is lowered, and it became `\\mid^{\\prod}`. Its
+    # level is the ink's middle less its own maths axis, a quarter of its size.
+    glyphs = [replace(g, matrix=tuple(g.matrix[:5]) + (0.5 * (g.ink[1] + g.ink[3]) - 0.25 * g.size,))
+              if (g.tex.kind == "bigop" and i not in bigops and g.family == "math-extension" and g.ink) else g
+              for i, g in enumerate(glyphs)]
     main_idx = [i for i, g in enumerate(glyphs)
                 if g.size >= SCRIPT_SIZE_RATIO * size or i in bigops]
     # PUNCTUATION ON A BASE'S BASELINE is the sentence's, whatever its size:
@@ -1363,7 +1373,11 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
                     # ...and one LOWERED under it, by 0.2 em: 0711.0273 p6's
                     # `\\mathcal{G}_{a,N}` in a limit, all 6 pt, 0.33 em down
                     and not (glyphs[i].size <= SCRIPTSCRIPT_PT and g.size <= glyphs[i].size + 0.1
-                             and _is_a_letter(glyphs[i])
+                             # ...or a roman word: `\\mathrm{ord}_v` at 5 pt reaches here as ONE node `ord` in
+                             # CMR5, no maths letter (outside lib:61eb57d12999 p33,
+                             # `\\varsigma_v^{(\\mathrm{ord}_v \\mathfrak{c})}`, fell to the flat fallback)
+                             and (_is_a_letter(glyphs[i]) or ((glyphs[i].text or "").isascii()
+                                                              and (glyphs[i].text or "").isalpha()))
                              # 0.17, not 0.2: TeX lowers it 0.2 em exactly, and outside lib:e1ccf949d3a6 p7's
                              # `T_{\\beta_n}` measured 0.19995 em -- the whole formula fell to the flat fallback,
                              # `(xn\\frown t)t\\in T\\beta n`. Level is within LEVEL_TOL, 0.12.
@@ -2341,6 +2355,19 @@ def _merge_overlines(glyphs: list[GlyphNode],
                  and (_floor is None or g.baseline > _floor)
                  and r.rect[0] - 1 <= 0.5 * (g.rect[0] + g.rect[2])
                  <= r.rect[2] + 1]
+        # THE BAR COVERS WHAT HANGS TOGETHER BELOW IT, not all that lies under its width at any depth:
+        # outside lib:0a4dcef5c4b2 p18's `\\mathrm{ch}^{\\overline{\\beta}(E)}_3` has the subscript `3`
+        # under the `\\beta`'s bar, 2 pt (0.25 em) below its ink, and `\\overline{\\beta 3}` refused the whole
+        # span. A script inside the bar (`\\overline{A_i}`) overlaps its base's ink; a fraction under the
+        # bar is the `below` case and keeps everything.
+        if len(under) > 1 and not below[bi] and all(glyphs[i].ink for i in under):
+            keep, low = [], None
+            for i in sorted(under, key=lambda i: -glyphs[i].ink[3]):
+                g = glyphs[i]
+                if low is None or g.ink[3] >= low - 0.15 * g.size:
+                    keep.append(i)
+                    low = g.ink[1] if low is None else min(low, g.ink[1])
+            under = sorted(keep)
         if not under:
             continue
         # A RADICAL is this same shape with a sign in front of it: TeX draws
@@ -2472,6 +2499,16 @@ def _merge_underlines(glyphs: list[GlyphNode],
                 if i not in consumed and g.baseline > mid
                 and r.rect[0] - 1 <= 0.5 * (g.rect[0] + g.rect[2])
                 <= r.rect[2] + 1]
+        # the mirror of the overline's rule: the bar is under what hangs together ABOVE it, not under a
+        # superscript further up that only shares its width (found by searching from lib:0a4dcef5c4b2 p18)
+        if len(over) > 1 and all(glyphs[i].ink for i in over):
+            keep, high = [], None
+            for i in sorted(over, key=lambda i: glyphs[i].ink[1]):
+                g = glyphs[i]
+                if high is None or g.ink[1] <= high + 0.15 * g.size:
+                    keep.append(i)
+                    high = g.ink[3] if high is None else max(high, g.ink[3])
+            over = sorted(keep)
         if not over:
             continue
         consumed.update(over)
