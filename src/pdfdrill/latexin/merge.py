@@ -356,7 +356,7 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
     q = DPI / 72
     out = []
     envs = environments(tex)
-    # A FIGURE'S IMAGE: `\\includegraphics` is a command, not an environment; its source line's box is the image as
+    # A FIGURE'S IMAGE: `\includegraphics` is a command, not an environment; its source line's box is the image as
     # printed. One outside a table or drawing already cut is cut too, and named on the picture line it covers.
     on_page = {l.get("source_line", 0) for l in src_page["lines"]}
     src_lines = tex.split("\n")
@@ -463,9 +463,9 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     """Give each display line of `page` (the PDF reading) the author's display it overlaps on `src_page` (latexin's
     reading of the same page). Returns the number of PDF lines merged. Changes `page` in place."""
     envs = displays(tex)
-    # A DISPLAY'S BOX IS ITS INSIDE AND ITS CLOSING LINE: the opening line (`\\[`, `\\begin{equation}`) is where
+    # A DISPLAY'S BOX IS ITS INSIDE AND ITS CLOSING LINE: the opening line (`\[`, `\begin{equation}`) is where
     # TeX ends the paragraph above, so that paragraph's lines carry the opening line's number, and its box covered the
-    # text above every display. The closing line is where TeX sets the display (measured: the `\\]` line's box is the
+    # text above every display. The closing line is where TeX sets the display (measured: the `\]` line's box is the
     # display, 576-635 px against the PDF line's 576-636). A display all on one line keeps that line.
     by_env: dict[int, list] = {}
     inner: dict[int, list] = {}
@@ -537,14 +537,14 @@ _TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 _NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl",
             "\\Bigr", "\\biggl", "\\biggr", "\\Biggl", "\\Biggr", "\\limits", "\\nolimits", "\\displaystyle",
             "\\textstyle", "\\scriptstyle", "\\mathit", "\\mathrm", "\\mathnormal", "\\,", "\\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~",
-            # an operator's name reads as its letters whatever wraps it: the page's `\\mathrm{vol}` is the author's
-            # `\\operatorname{vol}`, `\\mathop{\\mathrm{ch}}`, `\\text{im}` (27 of the census's edge refusals)
+            # an operator's name reads as its letters whatever wraps it: the page's `\mathrm{vol}` is the author's
+            # `\operatorname{vol}`, `\mathop{\mathrm{ch}}`, `\text{im}` (27 of the census's edge refusals)
             "\\operatorname", "\\mathop", "\\text", "\\textup", "\\textrm"}
 _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
          "\\rbrace": "\\}", "\\vert": "|", "\\lvert": "|", "\\rvert": "|", "\\Vert": "\\|", "\\lVert": "\\|",
          "\\rVert": "\\|", "\\dfrac": "\\frac", "\\tfrac": "\\frac", "\\varepsilon": "\\varepsilon",
          "\\leftarrow": "\\gets", "\\colon": ":", "\\varleq": "\\le", "\\vargeq": "\\ge", "*": "\\ast", "\\bm": "\\boldsymbol", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots",
-         # the reader sets a bold or typewriter letter beside a formula as prose: `\\textbf{x} $\\in \\mathbb{R}^n$`
+         # the reader sets a bold or typewriter letter beside a formula as prose: `\textbf{x} $\in \mathbb{R}^n$`
          "\\textbf": "\\mathbf", "\\texttt": "\\mathtt", "\\textsf": "\\mathsf", "#": "\\#"}
 #: an inline formula takes the author's only when this much of it matches
 INLINE_AGREE = 0.8
@@ -657,60 +657,37 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                     lines.add(n)
             if lines:
                 break
-        # keyed AFTER the author's macros are expanded: the PDF shows `\\|y\\|`, the source says `\\norm{y}`
+        # keyed AFTER the author's macros are expanded: the PDF shows `\|y\|`, the source says `\norm{y}`
         cands = []
         for f, (a, b, inner) in enumerate(formulas):
             if any(a <= n <= b for n in lines):
                 if f not in keyed:
-                    # a link the author wraps round a symbol (`\\hyperref[eqn-small-const]{\\lambda}`) is not maths
+                    # a link the author wraps round a symbol (`\hyperref[eqn-small-const]{\lambda}`) is not maths
                     body = _HYPERREF.sub("", latex_source.expand_math(inner.strip(), macros))
-                    # a fragment cut at a `$` inside the author's `\\text{..}` is no formula: its braces stay open
+                    # a fragment cut at a `$` inside the author's `\text{..}` is no formula: its braces stay open
                     keyed[f] = (body, _key(body) if _closed(body) else [])
                 cands.append(keyed[f])
         if not cands:
             continue
         hits, text, out, pos = 0, l["text"], [], 0
-        for m in _INLINE_PDF.finditer(text):
-            pdf_inner = m.group(1)
-            k = _key(pdf_inner)
-            scored = sorted(((difflib.SequenceMatcher(None, k, ck, autojunk=False).ratio(), inner, ck)
-                             for inner, ck in cands if ck), key=lambda t: -t[0]) if k else []
-            if (not scored or scored[0][0] < INLINE_AGREE
-                    or len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][2] != scored[0][2]):
-                continue                                 # no source formula, or two different ones read alike
-            ck = scored[0][2]
-            before = text[pos:m.start()]
-            ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
-            # WHAT MAY DIFFER, measured on 293 inline formulas of 2 outside documents: a token the PDF read that the
-            # source lacks means another formula (`\Psi_m^\star` against `\Psi_m`, a `)` of the prose), so a delete
-            # refuses; a misread (`\in` for `\infty`) is at most two tokens; a token the source has at the formula's
-            # edge must stand in the prose beside it (the reader set `0` before `$\in [..]$`) and is taken out there,
-            # or it is on the next line (`$M = 1, 2,$` / `3, ...`) and the match is refused.
-            # WITHOUT BOXES (window: the page-level fallback) no token may differ: `$h_{1}^{A}$` took `$h_1^F$` from the
-            # next line of the window (lib:e0c7 p5)
-            if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
-                                                           if t == "replace") > (0 if window is not None else 2):
+        ms = list(_INLINE_PDF.finditer(text))
+        i = 0
+        while i < len(ms):
+            # ONE FORMULA THE READER BROKE UP: `$\mathbf{F}[C_i] \circ$ \textbf{ID} $\to \mathbf{F}[C$]`, `Re $z \ge 0$`
+            # are the author's one formula (125 census refusals). A piece the author's formulas do not take alone is
+            # read with up to three pieces after it and the prose between them, under the same rules: a prose word
+            # the author's formula lacks is a token the PDF read and the source lacks, and refuses the run.
+            for j in range(i, min(i + 4, len(ms)) if window is None else i + 1):
+                got = _take(text, pos, ms[i], ms[j], cands, window)
+                if got is not None:
+                    break
+            if got is None:
+                i += 1
                 continue
-            ok, after_cut = True, 0
-            for t, i1, i2, j1, j2 in ops:
-                if t != "insert" or 0 < i1 < len(k):
-                    continue
-                cut = _edge_in_prose(before if i1 == 0 else text[m.end():], ck[j1:j2], i1 == 0)
-                if cut is None:
-                    ok = False
-                elif i1 == 0:
-                    before = (before[:cut].rstrip() + " ").lstrip()
-                else:
-                    after_cut = cut
-            if not ok:
-                continue
-            tail = re.search(r"[,.;]\s*$", pdf_inner)
-            # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
-            # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
-            body = re.sub(r"[,.;\s]+$", "", scored[0][1])
-            out += [before, "$" + body + (tail.group(0).strip() if tail else "") + "$"]
-            pos = m.end() + after_cut
+            before, formula, pos = got
+            out += [before, formula]
             hits += 1
+            i = j + 1
         new = "".join(out) + text[pos:]
         if hits and new != l["text"]:
             l.setdefault("text_pdf", l["text"])
@@ -718,6 +695,51 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             l.setdefault("drill", {})["merged_inline"] = hits
             done += hits
     return done
+
+
+def _take(text: str, pos: int, m0, m1, cands, window):
+    """The author's formula for the PDF's formula(s) from `m0` to `m1` with the prose between, under merge_inline's
+    rules: (prose kept before it, the `$..$` written, the position after it), or None."""
+    import difflib
+    pdf_inner = m0.group(1) if m0 is m1 else re.sub(r"\$", " ", text[m0.start():m1.end()])
+    k = _key(pdf_inner)
+    scored = sorted(((difflib.SequenceMatcher(None, k, ck, autojunk=False).ratio(), inner, ck)
+                     for inner, ck in cands if ck), key=lambda t: -t[0]) if k else []
+    if (not scored or scored[0][0] < INLINE_AGREE
+            or len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][2] != scored[0][2]):
+        return None                                      # no source formula, or two different ones read alike
+    ck = scored[0][2]
+    before = text[pos:m0.start()]
+    ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
+    # WHAT MAY DIFFER, measured on 293 inline formulas of 2 outside documents: a token the PDF read that the
+    # source lacks means another formula (`\Psi_m^\star` against `\Psi_m`, a `)` of the prose), so a delete
+    # refuses; a misread (`\in` for `\infty`) is at most two tokens; a token the source has at the formula's
+    # edge must stand in the prose beside it (the reader set `0` before `$\in [..]$`) and is taken out there,
+    # or it is on the next line (`$M = 1, 2,$` / `3, ...`) and the match is refused.
+    # WITHOUT BOXES (window: the page-level fallback) no token may differ: `$h_{1}^{A}$` took `$h_1^F$` from the
+    # next line of the window (lib:e0c7 p5)
+    if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
+                                                   if t == "replace") > (0 if window is not None else 2):
+        return None
+    after_cut, tail = 0, re.search(r"[,.;]\s*$", m1.group(1))
+    for t, i1, i2, j1, j2 in ops:
+        if t != "insert" or 0 < i1 < len(k):
+            continue
+        edge = ck[j1:j2]
+        if i1 == len(k) and tail and edge and edge[0] == tail.group(0).strip():
+            edge, tail = edge[1:], None                  # `[0,$ 1]`: the comma the key left off is the author's
+        cut = _edge_in_prose(before if i1 == 0 else text[m1.end():], edge, i1 == 0)
+        if cut is None:
+            return None
+        if i1 == 0:
+            kept = before[:cut].rstrip()                 # the prose before the edge, its own spacing kept
+            before = kept + " " if kept else ""
+        else:
+            after_cut = cut
+    # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
+    # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
+    body = re.sub(r"[,.;\s]+$", "", scored[0][1])
+    return before, "$" + body + (tail.group(0).strip() if tail else "") + "$", m1.end() + after_cut
 
 
 def _closed(latex: str) -> bool:
@@ -1270,7 +1292,7 @@ def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
         return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
     # THE DRAWN REGION, not the reader's picture region: that one takes in a figure's sub-captions -- measured on
     # a board page, "(a) 20NG-NPMI." under a plot was moved out of the prose. Only a box TeX filled with an image
-    # (`\\includegraphics`, a drawing environment) holds words the source does not say.
+    # (`\includegraphics`, a drawing environment) holds words the source does not say.
     drawn = [sb for sb, n in src if 0 < n <= len(src_lines) and _GRAPHIC.search(src_lines[n - 1])]
     if not drawn:
         return 0
@@ -1319,7 +1341,7 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
     default the same number). Each page records `merge` = {ink, merged, why}. With `crops_dir`, each table and
     drawing on a page of agreeing ink is cut from the compile into that folder (`crop_page`)."""
     pre, _ = latex_source.split_preamble(tex)
-    # the whole source, not the preamble alone: a macro defined in the body (`\\newcommand{\\Asup}{..}` before the
+    # the whole source, not the preamble alone: a macro defined in the body (`\newcommand{\Asup}{..}` before the
     # section that uses it) holds from there on, and unexpanded it refused every formula that used it (outside
     # lib:7d150bd2f751, 51 of the census's 329 low-ratio refusals)
     macros = author_macros(tex, base_dir)

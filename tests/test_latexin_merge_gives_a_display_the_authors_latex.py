@@ -235,3 +235,33 @@ def test_a_paragraph_on_one_source_line_gives_its_formulas():
            "region": {"top_left_x": 100, "top_left_y": 1746, "width": 1500, "height": 715}}
     assert merge.merge_inline(page, {"page_height": 2750, "lines": [big]}, tex, {}) == 1
     assert page["lines"][0]["text"] == r"The map $f \to g$ is fine."
+
+
+def test_a_formula_the_reader_broke_into_pieces_is_the_authors_one():
+    r"""The reader breaks one formula at a letter it sets as prose: `$\mathbf{F}[C_i] \circ$ \textbf{ID}
+    $\rightarrow \mathbf{F}[C$]`, `$f$ : $[1, \infty] \rightarrow [0,$ 1]`. The pieces with the prose between read as
+    the author's one formula (125 census refusals). Two formulas with a word between stay two."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"we have $\mathbf{F}[C_i]\circ\mathbf{ID}\to\mathbf{F}[C]$ on",
+                     r"any $f\colon[1,\infty]\to[0,1]$ with",
+                     r"if $a = b$ and $c = d$ then"])
+    page = {"lines": [_line(r"we have $\mathbf{F}[C_{i}] \circ$ \textbf{ID} $\rightarrow \mathbf{F}[C$] on", 100),
+                      _line(r"any $f$ : $[1, \infty] \rightarrow [0,$ 1] with", 200),
+                      _line(r"if $a = b$ and $c = d$ then", 300)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3), _line("", 200, n=4), _line("", 300, n=5)]}
+    merge.merge_inline(page, src, tex, {})
+    got = [l["text"] for l in page["lines"]]
+    assert got[0] == r"we have $\mathbf{F}[C_i]\circ\mathbf{ID}\to\mathbf{F}[C]$ on", got[0]
+    assert got[1] == r"any $f\colon[1,\infty]\to[0,1]$ with", got[1]
+    assert got[2] == r"if $a = b$ and $c = d$ then", got[2]
+
+
+def test_the_prose_between_two_merged_formulas_keeps_its_spaces():
+    r"""The edge taken out of the prose before a formula (`\textbf{q} $\in ..$`) cut off the space that began the
+    prose kept since the formula before: `$\mathbf{R}^n$that projects` (b80c4d6a, three census lines)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"for $x \in A$ that is, every $\mathbf{q} \in \mathbb{R}^n$ then"])
+    page = {"lines": [_line(r"for $x \in A$ that is, every \textbf{q} $\in \mathbb{R}^{n}$ then", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 2
+    assert page["lines"][0]["text"] == r"for $x \in A$ that is, every $\mathbf{q} \in \mathbb{R}^n$ then", page["lines"][0]["text"]
