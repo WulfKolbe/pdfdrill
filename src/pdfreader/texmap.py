@@ -1638,8 +1638,9 @@ BAKOMA_SHIFT = {**{0xA1 + k: k for k in range(10)}, **{0xAD + k: 10 + k for k in
 _BAKOMA_MI = re.compile(r"^(?:T[RB]MI|tbmi)\d+", re.I)
 
 
-def cm_glyphname(fontname: str | None, cid: int) -> str | None:
-    """The CM glyph name for a CID, when the font declared none."""
+def cm_glyphname(fontname: str | None, cid: int, shifted: bool = True) -> str | None:
+    """The CM glyph name for a CID, when the font declared none. `shifted=False` for a font that is no BaKoMa
+    TrueType (`outline_names.is_type1`): its code from 128 is no moved slot, and the answer is none."""
     if not fontname or cid < 0:
         return None
     w = WORD_CM.get(_CM_SUBSET.sub("", fontname))
@@ -1649,7 +1650,7 @@ def cm_glyphname(fontname: str | None, cid: int) -> str | None:
     if _BAKOMA_MI.match(base):
         base = "CMMI"
     if cid >= 128:
-        cid = BAKOMA_SHIFT.get(cid, -1)
+        cid = BAKOMA_SHIFT.get(cid, -1) if shifted else -1
     return CM_ENCODING.get(_CM_BOLD_LAYOUT.get(base, base), {}).get(cid)
 
 

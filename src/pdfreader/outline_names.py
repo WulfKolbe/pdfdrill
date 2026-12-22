@@ -280,6 +280,44 @@ def _fonts(path: str) -> dict:
     return names
 
 
+_T1 = {"key": None, "names": frozenset()}
+
+
+def is_type1(path: str, fontname: str) -> bool:
+    """Is `fontname` in `path` a Type 1 font with its program embedded (/FontFile, or /FontFile3 of Type1C)?
+
+    BaKoMa's move of TeX's slots 0-32 to 0xA1-0xC3 belongs to its TRUETYPE fonts. A real Type 1 CMSY10 under
+    pdflatex sets `\\cdot` at code 1; one with a code from 128 has re-encoded itself, and that code is not a moved
+    slot: glyphdrill3 read such a font's 183 as `\\leq` (BaKoMa 0xB7 = slot 20) where it was `\\cdot`."""
+    if not path or not fontname:
+        return False
+    try:
+        import os
+        st = os.stat(path)
+        key = (path, st.st_size, st.st_mtime)
+    except OSError:
+        return False
+    if _T1["key"] != key:
+        names = set()
+        try:
+            from pypdf import PdfReader
+            for f in _fonts_of(PdfReader(path)):
+                if f.get("/Subtype") != "/Type1":
+                    continue
+                fd = f.get("/FontDescriptor")
+                fd = fd.get_object() if fd is not None else None
+                if fd is None:
+                    continue
+                ff3 = fd.get("/FontFile3")
+                if fd.get("/FontFile") is not None or (
+                        ff3 is not None and str(ff3.get_object().get("/Subtype")) == "/Type1C"):
+                    names.add(str(f.get("/BaseFont", "")).lstrip("/"))
+        except Exception:                                      # noqa: BLE001
+            names = set()
+        _T1["key"], _T1["names"] = key, frozenset(names)
+    return fontname in _T1["names"]
+
+
 def glyph_name(path: str, fontname: str, gid: int) -> str | None:
     """The CM glyph name of glyph `gid` of `fontname` in `path`, when its outline says it; else None.
 

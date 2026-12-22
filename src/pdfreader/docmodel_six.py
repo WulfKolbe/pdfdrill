@@ -9303,7 +9303,10 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                         gname = _mx
                 elif not _outlined and untrusted_name(o.fontname, gname):
                     gname = None
-                _bakoma = bool(_outlined) or texmap.bakoma_maths_shift(o.fontname, o.cid, gname)
+                # BaKoMa's moved slots are its TrueType fonts': a Type 1 CM font keeps the names it gives a code from
+                # 128 and is not shifted (`outline_names.is_type1`)
+                _t1 = o.cid >= 128 and outline_names.is_type1(path, o.fontname)
+                _bakoma = bool(_outlined) or (not _t1 and texmap.bakoma_maths_shift(o.fontname, o.cid, gname))
                 if gname and _bakoma and not _outlined:
                     gname = None                       # WinAnsi's `cent` at BaKoMa's moved \Delta
                 if not gname:
@@ -9314,7 +9317,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                     # ambiguous). Without it a page re-rendered through
                     # MathPix deferred 24 of its 36 maths spans on `\partial`,
                     # `\prime` and `-`.
-                    gname = texmap.cm_glyphname(o.fontname, o.cid)
+                    gname = texmap.cm_glyphname(o.fontname, o.cid, shifted=not _t1)
                 if not gname and texmap.symbol_pua_latex(
                         o.get_text(), o.fontname) is not None:
                     # 787 — THE IDENTITY WAS IN THE ToUnicode ALL ALONG. A
