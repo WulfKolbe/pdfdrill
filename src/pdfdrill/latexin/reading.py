@@ -228,7 +228,7 @@ def _page_sizes(pdf: str) -> list[tuple[float, float]]:
 def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
     """The compile as a lines.json reading: one line per (source line, page) that set any material."""
     src = open(c.tex, encoding="utf-8").read().splitlines()
-    types = _types(src)
+    types = _types(latex_source.expand_display_aliases("\n".join(src)).split("\n"))   # `\beq` is a display too
     st = synctex.read(c.synctex)
     tag = next((t for t, n in st.inputs.items() if os.path.realpath(n) == os.path.realpath(c.tex)), None)
     if tag is None:

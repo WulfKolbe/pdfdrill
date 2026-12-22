@@ -128,3 +128,15 @@ def test_a_page_the_source_does_not_set_says_why_nothing_merged():
     assert "includes a ready PDF" in merge._why_nothing({"lines": []}, wrapper)
     assert "SyncTeX names no line" in merge._why_nothing({"lines": []}, "\\begin{document}x\\end{document}")
     assert merge._why_nothing({"lines": [{"source_line": 3}]}, wrapper) == ""
+
+
+def test_the_source_model_reads_a_display_set_through_an_alias(tmp_path):
+    r"""The same class on the arXiv-source route: `build_source_model` looked for `\begin{equation}` in the raw body
+    and read 78 of one outside source's 403 displays."""
+    from pdfdrill import latex_source as ls
+    tex = tmp_path / "a.tex"
+    tex.write_text("\n".join([r"\documentclass{article}", r"\def\beq{\begin{equation}}", r"\def\eeq{\end{equation}}",
+                              r"\begin{document}", "Prose.", r"\beq x^2 + y^2 = z^2 \eeq", r"\end{document}"]))
+    doc = ls.build_source_model(str(tex), bibkey="T")
+    eqs = [o for o in doc.objects.values() if o.type == "Equation"]
+    assert len(eqs) == 1 and "x^2 + y^2 = z^2" in (eqs[0].props.get("latex_original") or eqs[0].props.get("latex"))

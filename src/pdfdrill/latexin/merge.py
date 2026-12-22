@@ -30,25 +30,8 @@ _ALIGNED = {"align": "aligned", "flalign": "aligned", "alignat": "alignedat", "e
 _DROP = re.compile(r"\\(label|tag)\{[^{}]*\}|\\(nonumber|notag)\b")
 
 
-#: a preamble name whose whole body opens or closes a display: `\def\beq{\begin{equation}}`, `\newcommand{\ee}{\]}`
-_DISPLAY_ALIAS = re.compile(r"\\(?:def\s*\\([A-Za-z]+)|(?:(?:re)?newcommand|providecommand)\*?\s*\{?\\([A-Za-z]+)\}?)\s*"
-                            r"\{\s*(\\(?:begin|end)\{(?:%s)\*?\}|\\\[|\\\])\s*\}" % _ENV)
-
-
-def _display_aliases(tex: str) -> str:
-    r"""`tex` with each use of a display alias in the body written out on the line where it stands (no line moves): an author who
-    sets every display as `\beq .. \eeq` had none of them found -- measured on a page whose ink agreed at 0.953 and
-    whose 9 display lines were merged 0 times."""
-    at = tex.find("\\begin{document}")
-    if at < 0:
-        return tex
-    alias = {}
-    for m in _DISPLAY_ALIAS.finditer(tex, 0, at):
-        alias[m.group(1) or m.group(2)] = m.group(3)
-    if not alias:
-        return tex
-    use = re.compile(r"\\(%s)(?![A-Za-z])" % "|".join(sorted(alias, key=len, reverse=True)))
-    return tex[:at] + use.sub(lambda m: alias[m.group(1)], tex[at:])
+#: kept under its old name: the merge's displays and every other reader share latex_source's
+_display_aliases = latex_source.expand_display_aliases
 
 
 def displays(tex: str) -> list[tuple[int, int, str]]:

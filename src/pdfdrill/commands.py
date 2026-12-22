@@ -15038,7 +15038,7 @@ def cmd_injectlatex(pdf: Path, tex: str | None = None, force: bool = False) -> s
     full, main = ls.read_source(str(src))
     if not full:
         return f"Could not read LaTeX source from {src.name}."
-    preamble, body = ls.split_preamble(full)
+    preamble, body = ls.split_preamble(ls.expand_display_aliases(full))
     macros = ls.extract_macros(preamble)
     src_eqs = ls.extract_display_equations(body)
 
