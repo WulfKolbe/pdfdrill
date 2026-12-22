@@ -38,12 +38,12 @@ def test_a_failed_compile_is_not_rebuilt(tmp_path, monkeypatch):
     monkeypatch.setenv("PDFDRILL_LATEXIN_CACHE", str(tmp_path / "cache"))
     src = tmp_path / "src"
     src.mkdir()
-    (src / "paper.tex").write_text(TEX.replace("One line", "\\undefinedmacro"))
+    (src / "paper.tex").write_text(TEX.replace("\\begin{document}", "\\usepackage{nosuchpackageanywhere}\n\\begin{document}"))
     with pytest.raises(reading.CompileFailed):
         reading.compile_cached(str(src))
     calls = []
     monkeypatch.setattr(reading, "compile_source", lambda *a, **k: calls.append(a))
-    with pytest.raises(reading.CompileFailed, match="Undefined control sequence"):
+    with pytest.raises(reading.CompileFailed, match="nosuchpackageanywhere"):
         reading.compile_cached(str(src))
     assert calls == []
 
@@ -79,3 +79,29 @@ def test_the_compile_has_one_time_budget_and_says_when_it_ran_out(tmp_path):
     (src / "paper.tex").write_text(TEX)
     with pytest.raises(reading.CompileFailed, match="ran past 0 s"):
         reading.compile_source(str(src), str(tmp_path / "build"), timeout=0)
+
+
+def test_a_refusal_names_each_engines_own_error_and_line(tmp_path, monkeypatch):
+    """xelatex stops a pdflatex source at `\\pdfoutput`; reported alone, that hid pdflatex's own error."""
+    monkeypatch.setenv("PDFDRILL_LATEXIN_CACHE", str(tmp_path / "cache"))
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text("\\pdfoutput=1\n" + TEX.replace("\\begin{document}",
+                                   "\\usepackage{nosuchpackageanywhere}\n\\begin{document}"))
+    with pytest.raises(reading.CompileFailed) as e:
+        reading.compile_cached(str(src))
+    msg = str(e.value)
+    assert msg.startswith("pdflatex: ! LaTeX Error: File `nosuchpackageanywhere.sty' not found.")
+    assert "(l." in msg.split(";")[0] and "xelatex: " in msg
+
+
+def test_a_source_with_an_error_tex_sets_past_is_compiled_past_it(tmp_path, monkeypatch):
+    """Every engine stops at the error with -halt-on-error; without it TeX sets the pages, and the engine says so.
+    The merge keeps a page of such a compile only where its ink agrees with the PDF."""
+    monkeypatch.setenv("PDFDRILL_LATEXIN_CACHE", str(tmp_path / "cache"))
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(TEX.replace("One line", "One line \\undefinedmacro"))
+    c, _ = reading.compile_cached(str(src))
+    assert c.engine.startswith("pdflatex past 1 error(s)")
+    assert Path(c.pdf).exists() and Path(c.synctex).exists()

@@ -102,10 +102,48 @@ def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeou
         if ok:
             return Compiled(out, os.path.join(base, "latexin-main.pdf"), eng,
                             os.path.join(base, "latexin-main.synctex.gz"))
-        log = os.path.join(base, "latexin-main.log")
-        if os.path.exists(log):
-            err = next((l for l in open(log, errors="replace") if l.startswith("!")), err).strip()
+        # EACH ENGINE'S OWN ERROR, with the source line TeX stopped at: xelatex runs on the log pdflatex left, and a
+        # source made for pdflatex stops it at `\pdfoutput` ("Undefined control sequence", l.1) -- reported alone,
+        # that hid what pdflatex had said (measured in the compile census of outside sources).
+        e = _first_error(os.path.join(base, "latexin-main.log"))
+        if e:
+            err = (err + "; " if err else "") + f"{eng}: {e}"
+    # PAST THE ERRORS, AS A LAST RESORT. Every engine stopped at an error, yet TeX in nonstopmode goes on and most often
+    # still sets the pages: in the compile census of 150 outside sources, 15 failed -- each failing alike for the
+    # author's own main file on this TeX (old packages, load orders newer LaTeX refuses, the source's own slips) -- and
+    # without `-halt-on-error` 8 of the 10 not missing a file gave a PDF, 4 of them agreeing with the library PDF at
+    # ink >= 0.998 on both pages tried. A page is merged only where the ink agrees (merge.INK_AGREE), so a page TeX
+    # set wrong is refused there, as one built differently always was; the engine names the errors it was let past.
+    eng = ENGINES[0]
+    for x in (".pdf", ".synctex.gz"):                        # never the stopped engines' leftovers
+        if os.path.exists(os.path.join(base, "latexin-main" + x)):
+            os.remove(os.path.join(base, "latexin-main" + x))
+    try:
+        for _ in range(2):
+            left = end - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(eng, timeout)
+            subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "latexin-main.tex"], cwd=base,
+                           capture_output=True, timeout=left)
+    except subprocess.TimeoutExpired:
+        raise CompileFailed(err + f"; past the errors the compile ran past {timeout} s; not compiled") from None
+    pdf, sync, log = (os.path.join(base, "latexin-main" + x) for x in (".pdf", ".synctex.gz", ".log"))
+    if os.path.exists(pdf) and os.path.exists(sync):
+        n = sum(1 for l in open(log, errors="replace") if l.startswith("!")) if os.path.exists(log) else 0
+        return Compiled(out, pdf, f"{eng} past {n} error(s), pages kept only where the ink agrees", sync)
     raise CompileFailed(err or "compile failed")
+
+
+def _first_error(log: str) -> str:
+    """The log's first `!` line and the `l.NNN` line after it (where TeX stopped), or ""."""
+    if not os.path.exists(log):
+        return ""
+    lines = open(log, errors="replace").read().split("\n")
+    for i, l in enumerate(lines):
+        if l.startswith("!"):
+            at = next((lines[j].strip() for j in range(i + 1, min(i + 12, len(lines))) if re.match(r"l\.\d+", lines[j])), "")
+            return l.strip() + (f" ({at[:80]})" if at else "")
+    return ""
 
 
 def _types(lines: list[str]) -> list[str]:
