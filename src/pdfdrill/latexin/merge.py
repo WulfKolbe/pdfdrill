@@ -700,16 +700,35 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
 def _take(text: str, pos: int, m0, m1, cands, window):
     """The author's formula for the PDF's formula(s) from `m0` to `m1` with the prose between, under merge_inline's
     rules: (prose kept before it, the `$..$` written, the position after it), or None."""
-    import difflib
     pdf_inner = m0.group(1) if m0 is m1 else re.sub(r"\$", " ", text[m0.start():m1.end()])
     k = _key(pdf_inner)
-    scored = sorted(((difflib.SequenceMatcher(None, k, ck, autojunk=False).ratio(), inner, ck)
-                     for inner, ck in cands if ck), key=lambda t: -t[0]) if k else []
-    if (not scored or scored[0][0] < INLINE_AGREE
-            or len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][2] != scored[0][2]):
+    if not k:
+        return None
+    before0, tail0 = text[pos:m0.start()], re.search(r"[,.;]\s*$", m1.group(1))
+    fits = [(f, inner, ck) for inner, ck in cands if ck
+            for f in [_fit(k, ck, before0, text[m1.end():], tail0, window)] if f]
+    # THE SCORE COUNTS WHAT THE PROSE BESIDE IT HOLDS: `$M \times$ \textbf{R}` is the author's `M \times \mathbf R`
+    # though the piece alone reads 0.67 (about 40 census formulas, a short piece with its edge in the prose);
+    # among the source formulas every rule admits, the best, and two different ones alike refuse
+    # -- at one score, the one that takes less from the prose: `$B_{X}$` after "dividing it by 2," is the author's
+    # `B_X`, not a `2B_X` that takes the 2 (measured, an outside page lost its formula to the tie)
+    fits.sort(key=lambda t: (-t[0][0], t[0][4]))
+    if (not fits or fits[0][0][0] < INLINE_AGREE
+            or len(fits) > 1 and fits[1][0][:1] + fits[1][0][4:] == fits[0][0][:1] + fits[0][0][4:]
+            and fits[1][2] != fits[0][2]):
         return None                                      # no source formula, or two different ones read alike
-    ck = scored[0][2]
-    before = text[pos:m0.start()]
+    (_, before, after_cut, tail, _), inner, _ = fits[0]
+    # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
+    # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
+    body = re.sub(r"[,.;\s]+$", "", inner)
+    return before, "$" + body + (tail.group(0).strip() if tail else "") + "$", m1.end() + after_cut
+
+
+def _fit(k: list, ck: list, before: str, after: str, tail, window):
+    """One source formula's key `ck` against the PDF's `k` with the prose `before` and `after` it: (score, prose kept
+    before, cut into the prose after, the PDF's tail punctuation still to write, tokens taken from the prose), or None
+    when a rule refuses."""
+    import difflib
     ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
     # WHAT MAY DIFFER, measured on 293 inline formulas of 2 outside documents: a token the PDF read that the
     # source lacks means another formula (`\Psi_m^\star` against `\Psi_m`, a `)` of the prose), so a delete
@@ -721,25 +740,24 @@ def _take(text: str, pos: int, m0, m1, cands, window):
     if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
                                                    if t == "replace") > (0 if window is not None else 2):
         return None
-    after_cut, tail = 0, re.search(r"[,.;]\s*$", m1.group(1))
+    after_cut, taken = 0, 0
     for t, i1, i2, j1, j2 in ops:
         if t != "insert" or 0 < i1 < len(k):
             continue
         edge = ck[j1:j2]
         if i1 == len(k) and tail and edge and edge[0] == tail.group(0).strip():
-            edge, tail = edge[1:], None                  # `[0,$ 1]`: the comma the key left off is the author's
-        cut = _edge_in_prose(before if i1 == 0 else text[m1.end():], edge, i1 == 0)
+            edge, tail, taken = edge[1:], None, taken + 1  # `[0,$ 1]`: the comma the key left off is the author's
+        cut = _edge_in_prose(before if i1 == 0 else after, edge, i1 == 0)
         if cut is None:
             return None
+        taken += len(edge)
         if i1 == 0:
             kept = before[:cut].rstrip()                 # the prose before the edge, its own spacing kept
             before = kept + " " if kept else ""
         else:
             after_cut = cut
-    # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
-    # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
-    body = re.sub(r"[,.;\s]+$", "", scored[0][1])
-    return before, "$" + body + (tail.group(0).strip() if tail else "") + "$", m1.end() + after_cut
+    same = sum(i2 - i1 for t, i1, i2, *_ in ops if t == "equal")
+    return 2.0 * (same + taken) / (len(k) + taken + len(ck)), before, after_cut, tail, taken
 
 
 def _closed(latex: str) -> bool:

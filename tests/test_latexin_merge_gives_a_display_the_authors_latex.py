@@ -265,3 +265,32 @@ def test_the_prose_between_two_merged_formulas_keeps_its_spaces():
     src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
     assert merge.merge_inline(page, src, tex, {}) == 2
     assert page["lines"][0]["text"] == r"for $x \in A$ that is, every $\mathbf{q} \in \mathbb{R}^n$ then", page["lines"][0]["text"]
+
+
+def test_a_short_piece_scores_with_the_edge_its_prose_holds():
+    r"""`$M \times$ \textbf{R}` against the author's `M \times \mathbf R` reads 0.67 as a piece alone, under the 0.8
+    the merge asks; the prose beside it holds the rest. The score counts the edge the prose holds (about 40 census
+    formulas). A piece whose rest is nowhere beside it stays as read."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"of $M \times \mathbf{R}$, the front", r"we fix a $t \in \mathbf{T}$ here",
+                     r"use $v \in \prod^\omega \mathcal{M}_n$ to"])
+    page = {"lines": [_line(r"of $M \times$ \textbf{R}, the front", 100),
+                      _line(r"we fix a $t \in$ \textbf{T} here", 200),
+                      _line(r"use $v\,\in$", 300)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3), _line("", 200, n=4), _line("", 300, n=5)]}
+    assert merge.merge_inline(page, src, tex, {}) == 2
+    got = [l["text"] for l in page["lines"]]
+    assert got[0] == r"of $M \times \mathbf{R}$, the front", got[0]
+    assert got[1] == r"we fix a $t \in \mathbf{T}$ here", got[1]
+    assert got[2] == r"use $v\,\in$", got[2]
+
+
+def test_at_one_score_the_formula_that_takes_less_from_the_prose_wins():
+    r"""After "dividing it by 2," the piece `$B_{X}$` is the author's `B_X`; a `2 B_X` on the same source line scores
+    as well by taking the prose's 2. The tie refused, and an outside page lost its formula; the exact one wins."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"so $2 B_X$ is wide; after dividing it by 2, $B_X$ contains"])
+    page = {"lines": [_line(r"so $2 B_X$ is wide; after dividing it by 2, $B_{X}$ contains", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    merge.merge_inline(page, src, tex, {})
+    assert page["lines"][0]["text"].endswith(r"dividing it by 2, $B_X$ contains"), page["lines"][0]["text"]
