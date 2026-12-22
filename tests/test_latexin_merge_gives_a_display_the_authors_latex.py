@@ -106,3 +106,18 @@ def test_the_key_reads_notation_alike_and_refuses_another_formula():
     # without boxes, one differing token is another formula: refused
     assert not merge._alike(k(r"h_{1}^{A}"), k(r"h^F_1"))
     assert merge._alike(k(r"\{F_{i}^{t}\}_{i}^{r}"), k(r"\{F^t_i\}_{i = 1}^r"))
+
+
+def test_a_display_set_through_the_authors_alias_is_found():
+    r"""`\beq .. \eeq` for `\begin{equation} .. \end{equation}`: every display of such a source was missed, and a
+    page whose ink agreed merged none of them. The alias is written out where it stands, so no line number moves."""
+    tex = "\n".join([r"\documentclass{article}", r"\def\beq{\begin{equation}}", r"\newcommand{\eeq}{\end{equation}}",
+                     r"\newcommand*{\be}{\[}", r"\providecommand{\ee}{\]}", r"\begin{document}",
+                     "Some prose.", r"\beq \label{a}", r"x^2 + y^2", r"\eeq", r"\be z \ee", r"\end{document}"])
+    assert merge.displays(tex) == [(8, 10, "x^2 + y^2"), (11, 11, "z")]
+
+
+def test_an_alias_used_only_in_prose_changes_nothing():
+    tex = "\n".join([r"\documentclass{article}", r"\def\beq{\begin{equation}}", r"\begin{document}", "No display.",
+                     r"\end{document}"])
+    assert merge.displays(tex) == []

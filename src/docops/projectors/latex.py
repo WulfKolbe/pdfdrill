@@ -304,6 +304,41 @@ _BODY_PACKAGES: "tuple" = (
                                  "chi", "psi", "omega", "varepsilon", "vartheta", "varpi", "varrho", "varsigma",
                                  "varphi")),
      "\\usepackage{upgreek}", None),
+    # mathabx's own symbols. The glyph reader names a mathabx glyph by the package's table (texmap.MATHABX), and
+    # 255 of its 553 names are defined by nothing above: `\varleq` in a reading reached xelatex as "Undefined control
+    # sequence". The list is those 255, measured by `\ifdefined` against _DEFAULT_PREAMBLE; mathabx loads after
+    # that preamble with no error.
+    (tuple("\\" + n for n in """
+        Aries Asterisk Bumpedeq Cancer Capricornus DashV Dashv Earth Gemini Jupiter Leo Libra Mars Mercury
+        Neptune Pluto Sagittarius Saturn Scorpio Sun Taurus Uranus VDash Venus Virgo barin barleftharpoon
+        barrightharpoon bigboldZ bigboxasterisk bigboxbackslash bigboxbot bigboxcirc bigboxcoasterisk
+        bigboxdiv bigboxdot bigboxleft bigboxminus bigboxplus bigboxright bigboxslash bigboxtimes bigboxtop
+        bigboxtriangleup bigboxvoid bigcomplementop bigcurt bigoasterisk bigobackslash bigobot bigocirc
+        bigocoasterisk bigodiv bigoleft bigominus bigoright bigoslash bigotop bigotriangleup bigovoid
+        bigplus bigsquplus bigtruc bigvarstar blackdiamond blacktriangleup boldZ boldcap boldcomplement
+        boldcup botdoteq boxasterisk boxbackslash boxbot boxcirc boxcoasterisk boxdiv boxleft boxright
+        boxtop boxtriangleup boxvoid bracemd bracemu bracexd bracexu bumpedeq circplus coAsterisk coasterisk
+        convolution corresponds curvearrowbotleft curvearrowbotleftright curvearrowbotright
+        curvearrowleftright dashV dashVv degree diameter divdot divides dlsh dotdiv dotseq dottimes
+        downdownharpoons downtouparrow downuparrows downupharpoons drsh eqbumped fourth fullmoon ggcurly
+        hash iiintop iintop lcorners ldbrack leftbarharpoon leftleftharpoons leftmoon leftrightharpoon
+        leftsquigarrow lefttorightarrow lfilet llcurly looparrowdownleft looparrowdownright nDashV nDashv
+        nSubset nSupset nVvash napprox ncurlyeqprec ncurlyeqsucc ndashV ndashVv ndashv neqslantgtr
+        neqslantless newmoon ngtrapprox ngtrsim nlessapprox nlesssim notasymp notbot notdivides notequiv
+        notowner notpreceqq notsign notsucceqq nottop nprecapprox npreccurlyeq nprecsim nsimeq nsqSubset
+        nsqSupset nsqsubset nsqsubseteq nsqsubseteqq nsqsupset nsqsupseteq nsqsupseteqq nsubset nsuccapprox
+        nsucccurlyeq nsuccsim nsupset nvargeq nvarleq oasterisk obackslash obot ocirc ocoasterisk odiv
+        oiintop oleft oright otop otriangleup ovoid ownsbar partialslash pluscirc preceqq precneq
+        precvertneqq rcorners rdbrack rfilet rightbarharpoon rightleftharpoon rightmoon rightrightharpoons
+        righttoleftarrow ring rip second smallcoprod smallprod smallsum smalltriangledown smalltriangleleft
+        smalltriangleright smalltriangleup sprod sqSubset sqSupset sqbullet sqdoublecap sqdoublecup
+        sqsubseteqq sqsubsetneq sqsubsetneqq sqsupseteqq sqsupsetneq sqsupsetneqq squplus ssum succeqq
+        succneq succvertneqq thickvert third topdoteq udot updownarrows updownharpoons uptodownarrow
+        upupharpoons varEarth vargeq varhash varleq varnotin varnotowner varnotsign varsqsubsetneq
+        varsqsubsetneqq varsqsupsetneq varsqsupsetneqq varstar veedoublebar vvvert widearrow widebar
+        widecheck wideparen
+        """.split()),
+     "\\usepackage{mathabx}", None),
 )
 
 
@@ -322,7 +357,9 @@ def _packages_the_body_needs(tex: str) -> str:
         return tex
     head, body = tex[:at], tex[at:]
     for cmds, line, replaces in _BODY_PACKAGES:
-        if not any(_re.search(_re.escape(c) + r"(?![A-Za-z])", body) for c in cmds):
+        # a command the head already names is the author's own (`\newcommand{\ring}`), not the package's
+        if not any(_re.search(_re.escape(c) + r"(?![A-Za-z])", body)
+                   and not _re.search(_re.escape(c) + r"(?![A-Za-z])", head) for c in cmds):
             continue
         if line in head:
             continue

@@ -99,3 +99,22 @@ def test_a_command_with_no_entry_is_left_as_an_error():
     """This resolves what it knows; it does not hide an unknown command."""
     t = "\\documentclass{article}\n" + DOC % "\\someunknownmacro"
     assert fix(t) == t
+
+
+def test_a_mathabx_symbol_brings_mathabx():
+    """The glyph reader names a mathabx glyph by the package's table: `\\varleq` was an undefined control sequence."""
+    out = fix(HEAD + DOC % "$a \\varleq b$")
+    assert "\\usepackage{mathabx}" in out
+
+
+def test_every_mathabx_entry_is_a_name_of_the_package():
+    from pdfreader import texmap
+    from docops.projectors.latex import _BODY_PACKAGES
+    names = {n for table in texmap.MATHABX.values() for n in table.values()}
+    (cmds,) = [c for c, line, _ in _BODY_PACKAGES if line == "\\usepackage{mathabx}"]
+    assert {c[1:] for c in cmds} <= names
+
+
+def test_a_command_the_author_defines_brings_no_package():
+    out = fix(HEAD + "\\newcommand{\\ring}{o}\n" + DOC % "$\\ring$")
+    assert "mathabx" not in out
