@@ -131,6 +131,9 @@ def cid_tables() -> dict:
                for k, v in sorted(T.CM_ENCODING.items())},
         "mathabx": {k: {str(c): n for c, n in sorted(v.items())}
                     for k, v in sorted(T.MATHABX.items())},
+        # the slots mathabx.dcl declares as a character (`+ - = ( ) [ ] / < >`), outranking a `mathabx` name
+        "mathabx_char": {k: {str(c): ch for c, ch in sorted(v.items())}
+                         for k, v in sorted(T.MATHABX_CHAR.items())},
         "verified_slots": [[fam, slot, name] for (fam, slot), name
                            in sorted(T._TEX_SLOTS.items())],
         "esint_latex": {str(c): tex for c, tex in sorted(T._ESINT_CID.items())},

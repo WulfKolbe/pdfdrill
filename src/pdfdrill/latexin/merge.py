@@ -563,7 +563,7 @@ _NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg",
 _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
          "\\rbrace": "\\}", "\\vert": "|", "\\lvert": "|", "\\rvert": "|", "\\Vert": "\\|", "\\lVert": "\\|",
          "\\rVert": "\\|", "\\dfrac": "\\frac", "\\tfrac": "\\frac", "\\varepsilon": "\\varepsilon",
-         "\\leftarrow": "\\gets", "\\colon": ":", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots"}
+         "\\leftarrow": "\\gets", "\\colon": ":", "\\varleq": "\\le", "\\vargeq": "\\ge", "*": "\\ast", "\\bm": "\\boldsymbol", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots"}
 #: an inline formula takes the author's only when this much of it matches
 INLINE_AGREE = 0.8
 
@@ -598,9 +598,26 @@ def _scripts_in_order(ts: list) -> list:
     return out
 
 
+def _primes(ts: list) -> list:
+    """`f''` is `f^{\\prime\\prime}`: the source writes the quote, the reader the superscript (in an ink-agreeing
+    merge census, 122 refusals in 8 of 25 documents)."""
+    out, i = [], 0
+    while i < len(ts):
+        if ts[i] == "'":
+            j = i
+            while j < len(ts) and ts[j] == "'":
+                j += 1
+            out += ["^", "{"] + ["\\prime"] * (j - i) + ["}"]
+            i = j
+            continue
+        out.append(ts[i])
+        i += 1
+    return out
+
+
 def _key(m: str) -> list[str]:
     out = []
-    for t in _scripts_in_order(_TOKEN.findall(m)):
+    for t in _scripts_in_order(_primes(_TOKEN.findall(m))):
         t = _SAME.get(t, t)
         if t not in _NEUTRAL:
             out.append(t)

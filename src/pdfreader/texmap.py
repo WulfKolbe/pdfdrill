@@ -1398,9 +1398,8 @@ def _math_extension(name: str) -> TexToken:
 # is `leq` and 0xA5 is `geq`, which is what the surrounding formula
 # (`\\ell(\\theta_i^*) - l(\\theta^*) \\ge c(1)`) says those glyphs are.
 #
-# It does NOT cover everything: matha slots 112 and 113 appear 73 times each
-# and `mathabx.dcl` declares neither, so 229 of the 402 mathabx glyphs in
-# those two documents are still nameless.
+# It does NOT cover the slots declared as characters (`+ - = ( ) [ ] / < >`,
+# 112 and 113 are `(` and `)`): those are `MATHABX_CHAR`, below.
 MATHABX = {
     "matha": {2: 'times', 3: 'div', 4: 'cdotp', 5: 'circ', 6: 'ast', 7: 'coasterisk', 8: 'pm', 9: 'mp', 10: 'ltimes', 11: 'rtimes', 12: 'diamond', 13: 'bullet', 14: 'star', 15: 'varstar', 17: 'equiv', 18: 'sim', 19: 'approx', 20: 'simeq', 21: 'cong', 22: 'asymp', 23: 'divides', 24: 'neq', 25: 'notequiv', 26: 'nsim', 27: 'napprox', 28: 'nsimeq', 29: 'ncong', 30: 'notasymp', 31: 'notdivides', 32: 'neg', 33: 'll', 34: 'gg', 35: 'hash', 36: 'vdash', 37: 'dashv', 38: 'nvdash', 39: 'ndashv', 40: 'vDash', 41: 'Dashv', 42: 'nvDash', 43: 'nDashv', 44: 'Vdash', 45: 'dashV', 46: 'nVdash', 47: 'ndashV', 48: 'degree', 49: 'prime', 50: 'second', 51: 'third', 52: 'fourth', 53: 'flat', 54: 'natural', 55: 'sharp', 56: 'infty', 57: 'propto', 58: 'dagger', 59: 'ddagger', 60: 'ssum', 61: 'sprod', 62: 'amalg', 63: 'sqrt', 64: 'forall', 65: 'complement', 66: 'partial', 67: 'partialslash', 68: 'exists', 69: 'nexists', 70: 'Finv', 71: 'Game', 72: 'emptyset', 73: 'diameter', 74: 'top', 75: 'bot', 76: 'nottop', 77: 'notbot', 78: 'curlywedge', 79: 'curlyvee', 80: 'in', 81: 'owns', 82: 'notin', 83: 'notowner', 84: 'varnotin', 85: 'varnotowner', 86: 'barin', 87: 'ownsbar', 88: 'cap', 89: 'cup', 90: 'uplus', 91: 'sqcap', 92: 'sqcup', 93: 'squplus', 94: 'wedge', 95: 'vee', 96: 'oplus', 97: 'ominus', 98: 'otimes', 99: 'odiv', 100: 'odot', 101: 'ocirc', 102: 'oasterisk', 103: 'ocoasterisk', 104: 'oleft', 105: 'oright', 106: 'otop', 107: 'obot', 108: 'ovoid', 109: 'oslash', 110: 'obackslash', 111: 'otriangleup', 116: 'lbrace', 117: 'rbrace', 118: 'ldbrack', 119: 'rdbrack', 120: 'langle', 121: 'rangle', 122: 'backslash', 124: 'mid', 125: 'Vert', 126: 'vvvert', 127: 'notsign', 128: 'subset', 129: 'supset', 130: 'nsubset', 131: 'nsupset', 132: 'subseteq', 133: 'supseteq', 134: 'nsubseteq', 135: 'nsupseteq', 136: 'subsetneq', 137: 'supsetneq', 138: 'varsubsetneq', 139: 'varsupsetneq', 140: 'subseteqq', 141: 'supseteqq', 142: 'nsubseteqq', 143: 'nsupseteqq', 144: 'subsetneqq', 145: 'supsetneqq', 146: 'varsubsetneqq', 147: 'varsupsetneqq', 148: 'Subset', 149: 'Supset', 150: 'nSubset', 151: 'nSupset', 152: 'triangleleft', 153: 'triangleright', 154: 'ntriangleleft', 155: 'ntriangleright', 156: 'trianglelefteq', 157: 'trianglerighteq', 158: 'ntrianglelefteq', 159: 'ntrianglerighteq', 162: 'nless', 163: 'ngtr', 164: 'leq', 165: 'geq', 166: 'nleq', 167: 'ngeq', 168: 'varleq', 169: 'vargeq', 170: 'nvarleq', 171: 'nvargeq', 172: 'lneq', 173: 'gneq', 174: 'leqq', 175: 'geqq', 176: 'nleqq', 177: 'ngeqq', 178: 'lneqq', 179: 'gneqq', 180: 'lvertneqq', 181: 'gvertneqq', 182: 'eqslantless', 183: 'eqslantgtr', 184: 'neqslantless', 185: 'neqslantgtr', 186: 'lessgtr', 187: 'gtrless', 188: 'lesseqgtr', 189: 'gtreqless', 190: 'lesseqqgtr', 191: 'gtreqqless', 192: 'lesssim', 193: 'gtrsim', 194: 'nlesssim', 195: 'ngtrsim', 196: 'lnsim', 197: 'gnsim', 198: 'lessapprox', 199: 'gtrapprox', 200: 'nlessapprox', 201: 'ngtrapprox', 202: 'lnapprox', 203: 'gnapprox', 204: 'lessdot', 205: 'gtrdot', 206: 'lll', 207: 'ggg', 208: 'leftarrow', 209: 'rightarrow', 210: 'uparrow', 211: 'downarrow', 212: 'nwarrow', 213: 'nearrow', 214: 'swarrow', 215: 'searrow', 216: 'leftrightarrow', 217: 'updownarrow', 218: 'nleftarrow', 219: 'nrightarrow', 220: 'nleftrightarrow', 221: 'relbar', 222: 'mapstochar', 223: 'mapsfromchar', 224: 'leftharpoonup', 225: 'rightharpoonup', 226: 'leftharpoondown', 227: 'rightharpoondown', 228: 'upharpoonleft', 229: 'downharpoonleft', 230: 'upharpoonright', 231: 'downharpoonright', 232: 'leftrightharpoons', 233: 'rightleftharpoons', 234: 'updownharpoons', 235: 'downupharpoons', 240: 'Leftarrow', 241: 'Rightarrow', 242: 'Uparrow', 243: 'Downarrow', 244: 'Leftrightarrow', 245: 'Updownarrow', 246: 'nLeftarrow', 247: 'nRightarrow', 248: 'nLeftrightarrow', 249: 'Relbar', 250: 'Mapstochar', 251: 'Mapsfromchar'},
     "mathb": {0: 'dotplus', 1: 'dotdiv', 2: 'dottimes', 3: 'divdot', 4: 'udot', 5: 'square', 6: 'Asterisk', 7: 'coAsterisk', 8: 'circplus', 9: 'pluscirc', 10: 'convolution', 11: 'divideontimes', 12: 'blackdiamond', 13: 'sqbullet', 14: 'bigstar', 15: 'bigvarstar', 16: 'topdoteq', 17: 'botdoteq', 18: 'dotseq', 19: 'risingdotseq', 20: 'fallingdotseq', 21: 'coloneq', 22: 'eqcolon', 23: 'bumpedeq', 24: 'eqbumped', 25: 'Bumpedeq', 26: 'circeq', 27: 'eqcirc', 28: 'triangleq', 29: 'corresponds', 32: 'between', 33: 'smile', 34: 'frown', 35: 'varhash', 36: 'leftthreetimes', 37: 'rightthreetimes', 38: 'pitchfork', 39: 'bowtie', 40: 'VDash', 41: 'DashV', 42: 'nVDash', 43: 'nDashV', 44: 'Vvdash', 45: 'dashVv', 46: 'nVvash', 47: 'ndashVv', 54: 'therefore', 55: 'because', 56: 'ring', 57: 'dot', 58: 'ddot', 59: 'dddot', 60: 'ddddot', 61: 'angle', 62: 'measuredangle', 63: 'sphericalangle', 64: 'Sun', 65: 'Mercury', 66: 'Venus', 67: 'Earth', 68: 'Mars', 69: 'Jupiter', 70: 'Saturn', 71: 'Uranus', 72: 'Neptune', 73: 'Pluto', 74: 'varEarth', 75: 'leftmoon', 76: 'rightmoon', 77: 'fullmoon', 78: 'newmoon', 79: 'rip', 80: 'Aries', 81: 'Taurus', 82: 'Gemini', 83: 'Cancer', 84: 'Leo', 85: 'Virgo', 86: 'Libra', 87: 'Scorpio', 88: 'Sagittarius', 89: 'Capricornus', 90: 'doublebarwedge', 91: 'veedoublebar', 92: 'doublecap', 93: 'doublecup', 94: 'sqdoublecap', 95: 'sqdoublecup', 96: 'boxplus', 97: 'boxminus', 98: 'boxtimes', 99: 'boxdiv', 100: 'boxdot', 101: 'boxcirc', 102: 'boxasterisk', 103: 'boxcoasterisk', 104: 'boxleft', 105: 'boxright', 106: 'boxtop', 107: 'boxbot', 108: 'boxvoid', 109: 'boxslash', 110: 'boxbackslash', 111: 'boxtriangleup', 112: 'lgroup', 113: 'rgroup', 114: 'lceil', 115: 'rceil', 116: 'lfloor', 117: 'rfloor', 118: 'lcorners', 119: 'rcorners', 120: 'ulcorner', 121: 'urcorner', 122: 'llcorner', 123: 'lrcorner', 126: 'thickvert', 127: 'varnotsign', 128: 'sqsubset', 129: 'sqsupset', 130: 'nsqsubset', 131: 'nsqsupset', 132: 'sqsubseteq', 133: 'sqsupseteq', 134: 'nsqsubseteq', 135: 'nsqsupseteq', 136: 'sqsubsetneq', 137: 'sqsupsetneq', 138: 'varsqsubsetneq', 139: 'varsqsupsetneq', 140: 'sqsubseteqq', 141: 'sqsupseteqq', 142: 'nsqsubseteqq', 143: 'nsqsupseteqq', 144: 'sqsubsetneqq', 145: 'sqsupsetneqq', 146: 'varsqsubsetneqq', 147: 'varsqsupsetneqq', 148: 'sqSubset', 149: 'sqSupset', 150: 'nsqSubset', 151: 'nsqSupset', 152: 'smalltriangleup', 153: 'smalltriangledown', 154: 'smalltriangleleft', 155: 'smalltriangleright', 156: 'blacktriangleup', 157: 'blacktriangledown', 158: 'blacktriangleleft', 159: 'blacktriangleright', 160: 'prec', 161: 'succ', 162: 'nprec', 163: 'nsucc', 164: 'preccurlyeq', 165: 'succcurlyeq', 166: 'npreccurlyeq', 167: 'nsucccurlyeq', 168: 'preceq', 169: 'succeq', 170: 'npreceq', 171: 'nsucceq', 172: 'precneq', 173: 'succneq', 174: 'preceqq', 175: 'succeqq', 176: 'notpreceqq', 177: 'notsucceqq', 178: 'precneqq', 179: 'succneqq', 180: 'precvertneqq', 181: 'succvertneqq', 182: 'curlyeqprec', 183: 'curlyeqsucc', 184: 'ncurlyeqprec', 185: 'ncurlyeqsucc', 192: 'precsim', 193: 'succsim', 194: 'nprecsim', 195: 'nsuccsim', 196: 'precnsim', 197: 'succnsim', 198: 'precapprox', 199: 'succapprox', 200: 'nprecapprox', 201: 'nsuccapprox', 202: 'precnapprox', 203: 'succnapprox', 206: 'llcurly', 207: 'ggcurly', 208: 'leftleftarrows', 209: 'rightrightarrows', 210: 'upuparrows', 211: 'downdownarrows', 212: 'leftrightarrows', 213: 'rightleftarrows', 214: 'updownarrows', 215: 'downuparrows', 216: 'leftleftharpoons', 217: 'rightrightharpoons', 218: 'upupharpoons', 219: 'downdownharpoons', 220: 'leftbarharpoon', 221: 'rightbarharpoon', 222: 'barleftharpoon', 223: 'barrightharpoon', 224: 'leftrightharpoon', 225: 'rightleftharpoon', 226: 'rhook', 227: 'lhook', 228: 'diagup', 229: 'diagdown', 232: 'Lsh', 233: 'Rsh', 234: 'dlsh', 235: 'drsh', 236: 'looparrowleft', 237: 'looparrowright', 238: 'looparrowdownleft', 239: 'looparrowdownright', 240: 'curvearrowleft', 241: 'curvearrowright', 242: 'curvearrowleftright', 243: 'curvearrowbotleft', 244: 'curvearrowbotright', 245: 'curvearrowbotleftright', 246: 'circlearrowleft', 247: 'circlearrowright', 248: 'leftsquigarrow', 249: 'rightsquigarrow', 250: 'leftrightsquigarrow', 252: 'lefttorightarrow', 253: 'righttoleftarrow', 254: 'uptodownarrow', 255: 'downtouparrow'},
@@ -1428,12 +1427,35 @@ def names_untrusted(fontname: str | None) -> bool:
     return any(base.startswith(fam.lower()) for fam, _slot in _TEX_SLOTS)
 
 
+#: The slots `mathabx.dcl` declares as a CHARACTER, not a command (`\\DeclareMathSymbol{+}{2}{matha}{"00}`). The
+#: read-out above kept only the `\\name` declarations, so mathabx's own `+ - = ( ) [ ] / < >` had no identity and
+#: arrived as the font's StandardEncoding fallback: `\\acute` for minus, `ą` for `>` (outside lib:0d07a4c85fb2 p12,
+#: where 468 of 3,440 inline formulas of an ink-agreeing merge census matched their source below 0.8).
+#: `*` (0x06) and `|` (0x7C) stay `\\ast` and `\\mid`, which the same file declares at those slots.
+MATHABX_CHAR = {
+    "matha": {0x00: "+", 0x01: "-", 0x10: "=", 0x70: "(", 0x71: ")", 0x72: "[", 0x73: "]", 0x7B: "/",
+              0xA0: "<", 0xA1: ">"},
+}
+
+
 def mathabx_name(fontname: str | None, cid: int) -> str | None:
     """The mathabx symbol name for a CID, from the package's own tables."""
     if not fontname or cid < 0:
         return None
     m = _MATHABX_FONT.match(fontname)
     return MATHABX.get(m.group(1), {}).get(cid) if m else None
+
+
+def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
+    """The token for a mathabx slot: its character (`MATHABX_CHAR`) or its command (`MATHABX`), else None."""
+    if not fontname or cid < 0:
+        return None
+    m = _MATHABX_FONT.match(fontname)
+    ch = MATHABX_CHAR.get(m.group(1), {}).get(cid) if m else None
+    if ch:
+        return TexToken(ch, "atom", None, "corpus")
+    name = mathabx_name(fontname, cid)
+    return TexToken("\\" + name, "atom", "mathabx", "corpus") if name else None
 
 
 # --- Computer Modern encodings, by CID ------------------------------------
@@ -1864,9 +1886,9 @@ def _project(family: str, glyphname: str | None,
     # `Yacute`, both answered UNKNOWN, and their displays were refused (6 of
     # the board's 41 early refusals, B2c). The package's own table outranks
     # the fallback name whenever it knows the code.
-    abx = mathabx_name(fontname, cid)
+    abx = mathabx_token(fontname, cid)
     if abx:
-        return TexToken("\\" + abx, "atom", "mathabx", "corpus")
+        return abx
     # MATHTIME PRO 2'S OWN LAYOUT. Its symbol and italic fonts hold the
     # brackets, the comma, `+` and `=` at letters' and punctuation's codes,
     # which no TeX encoding has there: held-out lib:2e7715ad935a p202 read
@@ -2045,9 +2067,9 @@ def _project_name(family: str, glyphname: str | None,
         # One identity survives a missing glyph name: MSBM10's blackboard
         # capitals, which are keyed by CID. Everything else abstains, as
         # before -- a nameless glyph is not an identity.
-        name = mathabx_name(fontname, cid)
-        if name:
-            return TexToken("\\" + name, "atom", "mathabx", "corpus")
+        abx = mathabx_token(fontname, cid)
+        if abx:
+            return abx
         if family == "ams-symbol" and 65 <= cid <= 90:
             return TexToken(rf"\mathbb{{{chr(cid)}}}", "atom", "amssymb",
                             "corpus")

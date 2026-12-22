@@ -140,3 +140,13 @@ def test_the_source_model_reads_a_display_set_through_an_alias(tmp_path):
     doc = ls.build_source_model(str(tex), bibkey="T")
     eqs = [o for o in doc.objects.values() if o.type == "Equation"]
     assert len(eqs) == 1 and "x^2 + y^2 = z^2" in (eqs[0].props.get("latex_original") or eqs[0].props.get("latex"))
+
+
+def test_the_key_reads_primes_stars_and_bold_alike():
+    """The source writes `f''`, `x^*`, `\\bm{x}`; the reader `f^{\\prime\\prime}`, `x^{\\ast}`, `\\boldsymbol{x}`
+    (122, 56 and 20 refusals in an ink-agreeing merge census of 87 outside pages)."""
+    k = merge._key
+    assert k(r"f''_1(x)") == k(r"f_{1}^{\prime\prime}(x)")
+    assert k(r"g'(x)") == k(r"g^{\prime}(x)") and k(r"x^*") == k(r"x^{\ast}")
+    assert k(r"\bm{x}") == k(r"\boldsymbol{x}") and k(r"a \varleq b") == k(r"a \le b")
+    assert k(r"f'(x)") != k(r"f(x)") and k(r"f''") != k(r"f'")

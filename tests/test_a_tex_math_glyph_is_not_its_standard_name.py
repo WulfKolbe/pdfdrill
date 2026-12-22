@@ -73,3 +73,12 @@ def test_the_three_mathabx_names_no_longer_abstain():
         got = texmap._MATHABX_TEX.get(dcl)
         assert got is not None, "%s still abstains" % dcl
         assert texmap.project("math-symbol", got, -1, "TeX-matha12").latex == want
+
+
+def test_mathabx_characters_are_their_characters():
+    """`mathabx.dcl` declares `+ - = ( ) [ ] / < >` as characters at matha 0x00.. 0xA1; the read-out kept only the
+    `\\name` declarations, so these arrived as the font's fallback names: `\\acute` for minus, `ą` for `>`."""
+    for cid, want in ((0x00, "+"), (0x01, "-"), (0x10, "="), (0x70, "("), (0x71, ")"), (0xA0, "<"), (0xA1, ">")):
+        for name in ("aogonek", "acute", None):                 # whatever StandardEncoding name the font reports
+            assert texmap.project("math-symbol", name, cid, "OERUOW+TeX-matha10").latex == want, (cid, name)
+    assert texmap.project("math-symbol", "Yacute", 0xA8, "OERUOW+TeX-matha10").latex == r"\varleq"
