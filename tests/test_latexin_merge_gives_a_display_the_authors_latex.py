@@ -173,3 +173,14 @@ def test_a_macro_the_body_defines_and_a_footnote_line_take_the_authors_formula()
     assert merge.merge_inline(page, src, tex, macros) == 2
     assert page["lines"][0]["text"] == r"We take $B_{{\mathsf a_9} r}(U_r)$ here."
     assert page["lines"][1]["text"] == r"A note on ${{\lambda}} x$ only." and "hyperref" not in page["lines"][1]["text"]
+
+
+def test_a_display_takes_the_authors_symbol_without_its_link():
+    r"""The display merge expands the author's `\Amax` to `{\hyperref[eqn-f-def]{\mathsf A_8}}` too; the link is
+    no mathematics, and a projection without hyperref would stop at it."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"\newcommand{\Amax}{{\hyperref[f]{\mathsf A_8}}}",
+                     "Some prose.", r"\[", r"\Amax := \frac{1}{\xi}", r"\]", r"\end{document}"])
+    page = {"lines": [_line("\\[\n\\mathsf{A}_{8} := \\frac{1}{\\xi}\n\\]", 300, kind="math")]}
+    n = merge.merge_displays_by_text(page, {5, 6, 7}, tex, merge.author_macros(tex, "."))
+    text = page["lines"][0]["text"]
+    assert n == 1 and "hyperref" not in text and r"\mathsf A_8" in text, (n, text)

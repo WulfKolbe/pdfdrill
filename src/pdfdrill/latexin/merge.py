@@ -537,7 +537,7 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
             continue
         a, b, inner = envs[best]
         l["text_pdf"] = l.get("text")
-        body = latex_source.expand_math(inner, macros)
+        body = _HYPERREF.sub("", latex_source.expand_math(inner, macros))   # a link is no maths
         # the equation's number is the page's, not the source's (a \label there, stripped): the PDF reading wrote it
         tag = re.search(r"\\tag\{[^{}]*\}", l.get("text") or "")
         l["text"] = "\\[\n" + body + (tag.group(0) if tag else "") + "\n\\]"
@@ -748,7 +748,7 @@ def merge_displays_by_text(page: dict, window: set, tex: str, macros: dict) -> i
     keyed = []
     for a, b, inner in displays(tex):
         if any(a <= n <= b for n in window):
-            body = latex_source.expand_math(inner, macros)
+            body = _HYPERREF.sub("", latex_source.expand_math(inner, macros))   # a link is no maths
             keyed.append((a, b, body, _key(body)))
     merged = 0
     for l in page["lines"]:
