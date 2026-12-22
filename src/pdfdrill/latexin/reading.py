@@ -126,23 +126,28 @@ def compile_source(src_dir: str, build_dir: str, main: str | None = None, timeou
     # without `-halt-on-error` 8 of the 10 not missing a file gave a PDF, 4 of them agreeing with the library PDF at
     # ink >= 0.998 on both pages tried. A page is merged only where the ink agrees (merge.INK_AGREE), so a page TeX
     # set wrong is refused there, as one built differently always was; the engine names the errors it was let past.
-    eng = ENGINES[0]
-    for x in (".pdf", ".synctex.gz"):                        # never the stopped engines' leftovers
-        if os.path.exists(os.path.join(base, "latexin-main" + x)):
-            os.remove(os.path.join(base, "latexin-main" + x))
-    try:
-        for _ in range(2):
-            left = end - time.monotonic()
-            if left <= 0:
-                raise subprocess.TimeoutExpired(eng, timeout)
-            subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "latexin-main.tex"], cwd=base,
-                           capture_output=True, timeout=left)
-    except subprocess.TimeoutExpired:
-        raise CompileFailed(err + f"; past the errors the compile ran past {timeout} s; not compiled") from None
-    pdf, sync, log = (os.path.join(base, "latexin-main" + x) for x in (".pdf", ".synctex.gz", ".log"))
-    if os.path.exists(pdf) and os.path.exists(sync):
-        n = sum(1 for l in open(log, errors="replace") if l.startswith("!")) if os.path.exists(log) else 0
-        return Compiled(out, pdf, f"{eng} past {n} error(s), pages kept only where the ink agrees", sync)
+    # each engine in turn: a source only xelatex can set (xeCJK refuses pdflatex) gets its pages from xelatex
+    for eng in ENGINES:
+        for x in (".pdf", ".synctex.gz"):                    # never a stopped engine's leftovers
+            if os.path.exists(os.path.join(base, "latexin-main" + x)):
+                os.remove(os.path.join(base, "latexin-main" + x))
+        try:
+            for _ in range(2):
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(eng, timeout)
+                subprocess.run([eng, "-synctex=1", "-interaction=nonstopmode", "latexin-main.tex"], cwd=base,
+                               capture_output=True, timeout=left)
+        except subprocess.TimeoutExpired:
+            raise CompileFailed(err + f"; past the errors the compile ran past {timeout} s; not compiled") from None
+        pdf, sync, log = (os.path.join(base, "latexin-main" + x) for x in (".pdf", ".synctex.gz", ".log"))
+        bangs = [l for l in open(log, errors="replace") if l.startswith("!")] if os.path.exists(log) else []
+        # TeX that stopped ("Emergency stop", a fatal error) may still leave the pages set before it: not the document
+        stopped = any(l.startswith(("! Emergency stop", "!  ==> Fatal error")) for l in bangs)
+        if os.path.exists(pdf) and os.path.exists(sync) and not stopped:
+            n = len(bangs)
+            how = eng + (f" with fonts not installed replaced ({', '.join(swapped)})" if swapped else "")
+            return Compiled(out, pdf, f"{how} past {n} error(s), pages kept only where the ink agrees", sync)
     raise CompileFailed(err or "compile failed")
 
 

@@ -130,3 +130,42 @@ def test_a_cjk_source_naming_a_font_not_installed_compiles_with_an_installed_one
     assert c.engine == "xelatex with fonts not installed replaced (NoSuchCJKSong -> Noto Serif CJK SC)"
     assert Path(c.pdf).exists()
     assert "NoSuchCJKSong" in (src / "a.tex").read_text(encoding="utf-8"), "the author's file is not touched"
+
+
+def _compiles(tmp_path, files, main):
+    src = tmp_path / "src"
+    src.mkdir()
+    for name, text in files.items():
+        (src / name).write_text(text)
+    return reading.compile_source(str(src), str(tmp_path / "b"), main=main, timeout=300)
+
+
+BAD = "old notes $\\text{a^b}$\n"          # "Missing $ inserted": an error the author's build never reads
+
+
+def test_text_after_endinput_is_not_compiled(tmp_path):
+    """TeX stops reading an `\\input` file at `\\endinput`; inlining what follows compiled what the author never does."""
+    c = _compiles(tmp_path, {"part.tex": "Part one.\n\\endinput\n" + BAD,
+                             "main.tex": "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n"
+                                         "Hello \\input{part} after.\n\\end{document}\n"}, "main.tex")
+    assert c.engine == "pdflatex"
+    text = (tmp_path / "b" / "latexin-main.tex").read_text()
+    assert "Part one." in text and "old notes" not in text and "after." in text
+
+
+def test_a_chapter_left_out_by_includeonly_is_not_compiled(tmp_path):
+    c = _compiles(tmp_path, {"ch1.tex": "Chapter one.\n", "old.tex": BAD,
+                             "main.tex": "\\documentclass{article}\n\\usepackage{amsmath}\n\\includeonly{ch1}\n"
+                                         "\\begin{document}\nHello\n\\include{ch1}\n\\include{old}\n\\end{document}\n"},
+                  "main.tex")
+    assert c.engine == "pdflatex"
+    text = (tmp_path / "b" / "latexin-main.tex").read_text()
+    assert "Chapter one." in text and "old notes" not in text
+
+
+@pytest.mark.skipif(not shutil.which("xelatex"), reason="no xelatex")
+def test_a_source_only_xelatex_sets_is_compiled_past_its_error_by_xelatex(tmp_path):
+    """pdflatex refuses fontspec (and xeCJK) outright and sets no page; past an error, xelatex sets them."""
+    c = _compiles(tmp_path, {"main.tex": "\\documentclass{article}\n\\usepackage{fontspec}\n\\begin{document}\n"
+                                         "One line \\undefinedmacro\n\\end{document}\n"}, "main.tex")
+    assert c.engine.startswith("xelatex past 1 error(s)"), c.engine

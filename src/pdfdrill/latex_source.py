@@ -167,7 +167,7 @@ def _clean_frontmatter(s: str) -> str:
 
 def expand_inputs(main_path: str, base_dir: str, _depth: int = 0,
                   _seen: set | None = None, max_depth: int = 12,
-                  keep_comments: bool = False) -> str:
+                  keep_comments: bool = False, _only: "set | None" = None) -> str:
     """Inline \\input/\\include recursively; strip comments. Returns full text.
 
     `keep_comments=True` is for text that is COMPILED again (latexin): TeX drops a comment together with its line
@@ -180,17 +180,31 @@ def expand_inputs(main_path: str, base_dir: str, _depth: int = 0,
         return ""
     _seen.add(rp)
     text = open(main_path, encoding="utf-8", errors="replace").read()
+    # TeX stops reading a file at the end of the line that holds `\endinput`. What follows (old notes, a draft)
+    # was never compiled by the author; inlined, it stopped our compile where the author's passes.
+    m = re.search(r"(?m)^[ \t]*\\endinput\b[^\n]*\n?", text)
+    if m:
+        text = text[:m.end()].replace("\\endinput", "", 1) if _depth else text[:m.end()]
     if not keep_comments:
         text = strip_comments(text)
+    if _depth == 0:
+        # THE AUTHOR'S `\includeonly`: TeX reads only the listed `\include` files and sets a page break for each of
+        # the others. Inlining them all compiled what the author never compiles -- a chapter left out, with an
+        # error in it ("Missing $ inserted" at `\text{a^b}`), stopped a compile the author's build passes.
+        m = re.search(r"\\includeonly\s*\{([^}]*)\}", strip_comments(text))
+        if m:
+            _only = {re.sub(r"\.tex$", "", n.strip()).lstrip("./") for n in m.group(1).split(",") if n.strip()}
 
     def repl(m: re.Match) -> str:
         if keep_comments and re.search(r"(?<!\\)%", m.string[m.string.rfind("\n", 0, m.start()) + 1:m.start()]):
             return m.group(0)                     # inside a comment: not an input
         name = m.group(2).strip()
+        if m.group(1) == "include" and _only is not None and re.sub(r"\.tex$", "", name).lstrip("./") not in _only:
+            return "\\clearpage " if keep_comments else ""      # left out by `\includeonly`, as TeX leaves it
         for cand in (name, name + ".tex"):
             p = os.path.join(base_dir, cand)
             if os.path.exists(p):
-                body = expand_inputs(p, base_dir, _depth + 1, _seen, max_depth, keep_comments)
+                body = expand_inputs(p, base_dir, _depth + 1, _seen, max_depth, keep_comments, _only)
                 if keep_comments and m.group(1) == "include":
                     return "\\clearpage\n" + body + "\n\\clearpage "
                 return body
