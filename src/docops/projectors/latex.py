@@ -659,6 +659,8 @@ class LaTeXProjector(BaseProjector):
         # carries is folded; see `footnotes.body_math_ids` for why 'inside a
         # body' alone would be loss.
         self._skip_ids |= set(self._footnotes.body_math)
+        # and the inline maths a paragraph already prints in its sentence (`footnotes.prose_math_ids`)
+        self._skip_ids |= _fn.prose_math_ids(doc)
         # 640-a — the MATERIALISED lane. After `clean`, a paragraph's prose is
         # the TiddlyWiki projection, so its footnote markers and citations are
         # `{{<title>||FN}}` / `{{<title>||CIT}}` rather than raw LaTeX. Build

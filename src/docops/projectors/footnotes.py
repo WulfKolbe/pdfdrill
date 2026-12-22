@@ -219,6 +219,46 @@ def body_math_ids(doc: Document) -> set:
     return out
 
 
+def prose_math_ids(doc: Document) -> set:
+    r"""The INLINE formulas a running-text block already prints, so the projector does not ALSO emit them standalone.
+
+    `body_math_ids`'s rule for the prose itself: a paragraph read from a PDF keeps its inline maths as `$…$` in its own
+    text, and the same span is a `Formula` in the flow. `pdfdrill latex` printed each one twice -- in the sentence and
+    again as a `$…$` paragraph of its own (measured on 19 merged pages: 7 to 42 such paragraphs on every page that
+    has inline maths). The same two conditions: the formula sits on the block's lines AND the block's text carries its
+    latex; a display formula is never folded, it has no other place to print.
+    """
+    from docmodel import footnote_extent as _fx
+
+    blocks: list[tuple[set, str]] = []
+    for obj in doc.objects.values():
+        if obj.type not in RUNNING_TEXT_TYPES:
+            continue
+        text = object_text(obj)
+        if not text or "$" not in text and "\\(" not in text:
+            continue
+        anchors = _fx.covered_anchors(doc, obj, expand=False)
+        if anchors:
+            blocks.append((anchors, text))
+    if not blocks:
+        return set()
+    out: set = set()
+    for obj in doc.objects.values():
+        if obj.type != "Formula" or obj.props.get("display"):
+            continue
+        latex = str(obj.props.get("latex") or "").strip()
+        if not latex:
+            continue
+        anchors = _fx.covered_anchors(doc, obj, expand=False)
+        if not anchors:
+            continue
+        for block_anchors, text in blocks:
+            if anchors <= block_anchors and latex in text:
+                out.add(obj.id)
+                break
+    return out
+
+
 #: `decide(rule_a=…)`: WHO decided rule (a). The two callers mean different
 #: things by "no footnote id", and fix round 2 makes them say which.
 #: `BY_CALLER` — the caller ran rule (a) itself and `footnote_id` is its whole
