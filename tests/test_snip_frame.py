@@ -2,8 +2,8 @@
 its line's ink.
 
 The page here is drawn: lines of differing length at a fixed pitch, which is what makes a one-pitch shift look
-right to a per-box check and wrong to the whole page. The dataset never enters the repo; the volume-006 copy is
-used only where it exists (work/run-files/zbmath, git-ignored)."""
+right to a per-box check and wrong to the whole page. The dataset never enters the repo; volume 006 is read where the
+dataset is on this machine (work/zbmath/data, git-ignored), from the ORIGINAL, never a copy under work/run-files."""
 import json
 import pathlib
 import sys
@@ -94,12 +94,13 @@ def test_the_lines_json_is_moved_and_logs_its_frame():
     assert lj["pages"][0]["lines"][0]["region"]["top_left_x"] == 96      # the input is not changed
 
 
-DATA = ROOT / "work" / "run-files" / "zbmath"
+ZBMATH = ROOT / "work" / "zbmath" / "data"
 
 
-@pytest.mark.skipif(not (DATA / "tif006").is_dir(), reason="the dataset copy is local only (zbMATH terms)")
+@pytest.mark.skipif(not ZBMATH.is_dir(), reason="the zbMATH dataset is local only (zbMATH terms): a fresh clone has none")
 def test_volume_006_is_the_identity_at_tiff_equals_json_plus_4():
+    # the dataset is here, so a missing response or scan FAILS (read_text / tif_ink raise), it does not skip
     for n in range(1, 21):
-        lj, _ = response_to_lines(json.loads((DATA / "006" / f"{n:08d}.json").read_text()))
-        f = sf.fit_frame(lj, sf.tif_ink(DATA / "tif006" / f"{n + 4:08d}.tif"))
+        lj, _ = response_to_lines(json.loads((ZBMATH / "jsons_united" / "006" / f"{n:08d}.json").read_text()))
+        f = sf.fit_frame(lj, sf.tif_ink(ZBMATH / "gdz" / "PPN245319514_0006" / f"{n + 4:08d}.tif"))
         assert f["how"] == "identity" and f["share"] >= 0.95, (n, f["share"])

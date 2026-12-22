@@ -2,8 +2,9 @@
 (Zenodo 10.5281/zenodo.14253145), and `pdfdrill snip --read` turns one such response into lines.json offline.
 
 No test here calls MathPix. The dataset is under zbMATH terms and never enters the repo: the reader is tested on a
-hand-built response of the same shape, and on the local copy of 20 dataset pages only where that copy exists
-(work/run-files/zbmath/006, git-ignored)."""
+hand-built response of the same shape, and on the first 20 pages of volume 006 where the dataset is on this machine
+(work/zbmath/data, git-ignored). It reads the ORIGINAL, never a copy under work/run-files: a cleanup by folder age took
+that copy, and a gate that skips when its input is gone went silent instead of failing (pdfdrill-85, 2026-12-22)."""
 import json
 import pathlib
 import sys
@@ -111,13 +112,15 @@ def test_snip_read_writes_into_the_current_directory_not_beside_the_response(tmp
         cmd_snip_read(str(data / "plain.json"))
 
 
-DATASET = ROOT / "work" / "run-files" / "zbmath" / "006"
+ZBMATH = ROOT / "work" / "zbmath" / "data"
+DATASET = ZBMATH / "jsons_united" / "006"
 
 
-@pytest.mark.skipif(not DATASET.is_dir(), reason="the dataset copy is local only (zbMATH terms)")
+@pytest.mark.skipif(not ZBMATH.is_dir(), reason="the zbMATH dataset is local only (zbMATH terms): a fresh clone has none")
 def test_the_gate_on_the_local_dataset_copy():
-    files = sorted(DATASET.glob("*.json"))
-    assert len(files) >= 20
+    # the dataset is here, so its pages must be: a missing input FAILS, it does not skip
+    files = [DATASET / f"{n:08d}.json" for n in range(1, 21)]
+    assert all(f.is_file() for f in files), [f.name for f in files if not f.is_file()]
     for f in files:
         resp = json.loads(f.read_text())
         _lj, a = mathpix_snip.response_to_lines(resp)
