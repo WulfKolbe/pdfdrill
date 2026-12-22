@@ -150,3 +150,26 @@ def test_the_key_reads_primes_stars_and_bold_alike():
     assert k(r"g'(x)") == k(r"g^{\prime}(x)") and k(r"x^*") == k(r"x^{\ast}")
     assert k(r"\bm{x}") == k(r"\boldsymbol{x}") and k(r"a \varleq b") == k(r"a \le b")
     assert k(r"f'(x)") != k(r"f(x)") and k(r"f''") != k(r"f'")
+
+
+def _line(text, y, kind="text", n=None):
+    l = {"text": text, "type": kind, "region": {"top_left_x": 100, "top_left_y": y, "width": 1500, "height": 40}}
+    if n is not None:
+        l["source_line"] = n
+    return l
+
+
+def test_a_macro_the_body_defines_and_a_footnote_line_take_the_authors_formula():
+    r"""`\newcommand{\Asup}{..}` after `\begin{document}` holds from there on: read from the preamble alone, every
+    formula using it was refused. An abstract, a footnote or a caption line is prose like any other; and the author's
+    `\hyperref[label]{\lambda}` round a symbol is a link, not mathematics."""
+    tex = "\n".join([r"\documentclass{article}", r"\usepackage{hyperref}", r"\begin{document}",
+                     r"\newcommand{\Asup}{{\mathsf a_9}}", r"\newcommand{\llambda}{{\hyperref[c]{\lambda}}}",
+                     r"We take $B_{\Asup r}(U_r)$ here.", r"A note on $\llambda x$ only."])
+    macros = merge.author_macros(tex, ".")
+    page = {"lines": [_line(r"We take $B_{\mathsf{a}_{9} r}(U_{r})$ here.", 100),
+                      _line(r"A note on $\lambda x$ only.", 200, kind="footnote")]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=6), _line("", 200, n=7)]}
+    assert merge.merge_inline(page, src, tex, macros) == 2
+    assert page["lines"][0]["text"] == r"We take $B_{{\mathsf a_9} r}(U_r)$ here."
+    assert page["lines"][1]["text"] == r"A note on ${{\lambda}} x$ only." and "hyperref" not in page["lines"][1]["text"]

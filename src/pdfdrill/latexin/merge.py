@@ -568,6 +568,13 @@ _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge",
 INLINE_AGREE = 0.8
 
 
+#: lines whose inline formulas stand in prose. An abstract, a footnote and a figure's caption line (`figure_label`)
+#: are prose too: 54 of the census's formulas were refused only by their line's type. Not here: a table cell (the
+#: grid merge's), a maths line (the display merge's), a qed box, a heading the reader set as `$2.$`, a drawing's text.
+_PROSE = ("text", "section_header", "caption", "list_item", "abstract", "footnote", "figure_label")
+_HYPERREF = re.compile(r"\\hyperref\s*\[[^\]]*\]")
+
+
 def _group(ts: list, i: int) -> int:
     """The end of the argument starting at ts[i]: one token, or a braced group."""
     if i >= len(ts) or ts[i] != "{":
@@ -654,7 +661,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
     done, keyed = 0, {}
     for l in page["lines"]:
-        if l.get("type") not in ("text", "section_header", "caption", "list_item") or "$" not in (l.get("text") or ""):
+        if l.get("type") not in _PROSE or "$" not in (l.get("text") or ""):
             continue
         x0, y0, x1, y1 = _box(l)
         lines = set(window or ())
@@ -667,7 +674,8 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
         for f, (a, b, inner) in enumerate(formulas):
             if any(a <= n <= b for n in lines):
                 if f not in keyed:
-                    body = latex_source.expand_math(inner.strip(), macros)
+                    # a link the author wraps round a symbol (`\\hyperref[eqn-small-const]{\\lambda}`) is not maths
+                    body = _HYPERREF.sub("", latex_source.expand_math(inner.strip(), macros))
                     keyed[f] = (body, _key(body))
                 cands.append(keyed[f])
         if not cands:
@@ -1291,7 +1299,10 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
     default the same number). Each page records `merge` = {ink, merged, why}. With `crops_dir`, each table and
     drawing on a page of agreeing ink is cut from the compile into that folder (`crop_page`)."""
     pre, _ = latex_source.split_preamble(tex)
-    macros = author_macros(pre, base_dir)
+    # the whole source, not the preamble alone: a macro defined in the body (`\\newcommand{\\Asup}{..}` before the
+    # section that uses it) holds from there on, and unexpanded it refused every formula that used it (outside
+    # lib:7d150bd2f751, 51 of the census's 329 low-ratio refusals)
+    macros = author_macros(tex, base_dir)
     src = {p["page"]: p for p in latexin_reading["pages"]}
     formulas = inline_formulas(tex)
     for p in reading["pages"]:
