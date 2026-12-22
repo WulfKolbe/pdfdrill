@@ -10336,8 +10336,8 @@ def _document_macros(doc, pdf: Path | None = None) -> dict | None:
         for p in (sorted(Path(d).rglob("*.tex"))[:40]
                   + sorted(Path(d).rglob("*.sty"))[:20]):
             text = p.read_text(encoding="utf-8", errors="replace")
-            pre = ls.split_preamble(text)[0] or text
-            table.update(ls.collect_macros(pre, str(d)) or {})
+            # the whole file: a macro may be defined after \begin{document}
+            table.update(ls.collect_macros(text, str(d)) or {})
         # An EMPTY dict is a real, different answer from None: the source is
         # here and defines no macros, so the LaTeX is already final. Collapsing
         # the two sent users to re-run `injectlatex` they had already run.
@@ -10368,8 +10368,8 @@ def _document_macro_names(doc, pdf: Path | None = None) -> set[str] | None:
         for p in (sorted(Path(src_dir).rglob("*.tex"))[:40]
                   + sorted(Path(src_dir).rglob("*.sty"))[:20]):
             text = p.read_text(encoding="utf-8", errors="replace")
-            pre = ls.split_preamble(text)[0] or text
-            names |= set((ls.collect_macros(pre, src_dir) or {}).keys())
+            # the whole file: a macro may be defined after \begin{document}
+            names |= set((ls.collect_macros(text, src_dir) or {}).keys())
         return names or None
     except Exception:                            # noqa: BLE001
         return None
@@ -15039,7 +15039,6 @@ def cmd_injectlatex(pdf: Path, tex: str | None = None, force: bool = False) -> s
     if not full:
         return f"Could not read LaTeX source from {src.name}."
     preamble, body = ls.split_preamble(ls.expand_display_aliases(full))
-    macros = ls.extract_macros(preamble)
     src_eqs = ls.extract_display_equations(body)
 
     # Persist the source folder so `pdfdrill svg` can resolve the project's local
@@ -15061,6 +15060,11 @@ def cmd_injectlatex(pdf: Path, tex: str | None = None, force: bool = False) -> s
         source_dir = str(texsrc)
     else:
         source_dir = str(src.parent)
+    # THE AUTHOR'S MACROS ARE THE WHOLE SOURCE'S, with the local style files it loads: the preamble alone
+    # (`extract_macros`) missed both. On 40 outside documents, up to 514 formulas used a macro from an
+    # author's own .sty and up to 2503 one defined after \begin{document} (mergesource reads them all since e3a9325d).
+    macros = ls.collect_macros(ls.expand_display_aliases(full),
+                               str(Path(source_dir) / Path(main or "").parent))
 
     with open(model_path, "r", encoding="utf-8") as f:
         doc = Document.from_dict(json.load(f))

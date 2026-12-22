@@ -2737,7 +2737,8 @@ def build_source_model(tex_path: str, bibkey: str = "DOC") -> "object":
     full, main = read_source(tex_path)
     pre, body = split_preamble(expand_display_aliases(full))
     base_dir = os.path.dirname(os.path.abspath(tex_path))
-    macros = collect_macros(pre, base_dir)
+    # the whole source's macros: one defined after \begin{document} is the author's too
+    macros = collect_macros(expand_display_aliases(full), base_dir)
 
     doc = Document()
     doc.meta["bibkey"] = bibkey
