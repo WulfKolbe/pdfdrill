@@ -28,7 +28,7 @@ import re
 
 from docmodel.core import Document, DocObject
 from ..base import BaseProjector
-from .common import flow_ordered_content, equation_label
+from .common import flow_ordered_content, equation_label, caption_carries_number
 
 
 def _yaml_scalar(v) -> str:
@@ -249,7 +249,9 @@ class LLMCompactProjector(BaseProjector):
             depth = p.get("level", 1)
             num = p.get("section_number") or ""
             cap = p.get("caption") or ""
-            return f"{'#' * max(1, min(6, depth))} {num} {cap}".strip()
+            if caption_carries_number(num, cap):
+                num = ""
+            return " ".join(x for x in ("#" * max(1, min(6, depth)), str(num), cap) if x).strip()
         if t == "Abstract":
             return "## Abstract\n\n" + p.get("text", "")
         if t == "Paragraph":

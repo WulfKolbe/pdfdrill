@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from docmodel.core import Document
 from ..base import BaseProjector
-from .common import flow_ordered_content, equation_label, theorem_head
+from .common import flow_ordered_content, equation_label, theorem_head, caption_carries_number
 
 #: The types this projector renders beyond `common.CONTENT_TYPES`, named here
 #: because `_render` has a branch for each. See `CONTENT_TYPES`.
@@ -31,7 +31,12 @@ class PlainTextProjector(BaseProjector):
         lines.append(f"pages: {meta.get('num_pages')}")
         lines.append("")
 
+        # an inline formula its sentence already prints is not printed again as `[F: … ]` (footnotes.prose_math_ids)
+        from .footnotes import prose_math_ids
+        printed = prose_math_ids(doc)
         for obj in flow_ordered_content(doc, types=_EXTRA_FLOW_TYPES):
+            if obj.id in printed:
+                continue
             block = self._render(obj, doc)
             if block:
                 lines.append(block)
@@ -46,7 +51,9 @@ class PlainTextProjector(BaseProjector):
             num = p.get("section_number") or ""
             cap = p.get("caption") or ""
             prefix = "#" * max(1, min(6, depth))
-            return f"{prefix} {num} {cap}".strip()
+            if caption_carries_number(num, cap):
+                num = ""
+            return " ".join(x for x in (prefix, str(num), cap) if x).strip()
         if t == "Paragraph":
             return p.get("text") or ""
         if t == "Abstract":

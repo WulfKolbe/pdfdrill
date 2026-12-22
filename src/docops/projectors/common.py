@@ -132,6 +132,13 @@ def theorem_head(obj: DocObject, clean=None) -> str:
     return f"{head} ({bracket})" if bracket else head
 
 
+def caption_carries_number(num, cap: str) -> bool:
+    """True when a heading's caption already starts with its own number ("1 Introduction", `section_number` 1): a
+    heading read from the page carries it, so a writer that adds the number printed "1 1 Introduction"."""
+    num = str(num or "").strip()
+    return bool(num) and bool(re.match(re.escape(num) + r"\.?(\s|$)", str(cap or "").strip()))
+
+
 def flow_ordered_content(doc: Document,
                          types: "tuple[str, ...] | None" = None) -> list[DocObject]:
     """

@@ -45,3 +45,27 @@ def test_a_display_formula_is_never_folded():
                   {"id": "l2", "type": "math", "text": r"\[ a + b = c \]"}])
     folded = fn.prose_math_ids(doc)
     assert all(not doc.objects[i].props.get("display") for i in folded)
+
+
+def test_the_plain_text_prints_a_formula_once_too():
+    """The same class in the plain-text writer: `[F: N \\times N ]` after the sentence that already holds it."""
+    from docops.projectors.plaintext import PlainTextProjector
+    doc = _built([{"id": "l1", "type": "text", "text": r"Matrices of size $N \times N$ with entries $W_{ij}$ here."}])
+    out = PlainTextProjector(OperatorConfig(op="projector", classname="PlainTextProjector")).project(doc)
+    assert out.count(r"N \times N") == 1 and "[F:" not in out
+
+
+def test_a_heading_that_carries_its_number_is_not_numbered_again():
+    from docmodel.core import DocObject
+    from docops.projectors.common import caption_carries_number
+    from docops.projectors.llm_compact import LLMCompactProjector
+    from docops.projectors.plaintext import PlainTextProjector
+    assert caption_carries_number("1", "1 Introduction") and caption_carries_number("2.3", "2.3. Sheaves")
+    assert not caption_carries_number("1", "Introduction") and not caption_carries_number("1", "10 Results")
+    doc = Document()
+    doc.meta["bibkey"] = "T"
+    doc.add(DocObject(type="Section", props={"level": 1, "section_number": "1", "caption": "1 Introduction",
+                                              "flow_index": 0}))
+    for cls in (PlainTextProjector, LLMCompactProjector):
+        out = cls(OperatorConfig(op="projector", classname=cls.__name__)).project(doc)
+        assert "# 1 Introduction" in out and "1 1 Introduction" not in out, cls.__name__

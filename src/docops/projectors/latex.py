@@ -20,7 +20,7 @@ from pathlib import Path
 from docmodel.core import Document
 from ..base import BaseProjector
 from ..conserve import CONTAINER_TYPES as _CONTAINER_TYPES_TUPLE
-from .common import flow_ordered_content, equation_label
+from .common import flow_ordered_content, equation_label, caption_carries_number
 from . import latex_pipeline as _pipe
 from . import footnotes as _fn
 from . import citations as _cit
@@ -1916,8 +1916,7 @@ class LaTeXProjector(BaseProjector):
                 return ""
             # the caption carries the page's own number ("1 Introduction", `section_number` 1): a numbered
             # `\section` printed "1 1 Introduction". The starred form prints the number once, as the page does.
-            num = str(p.get("section_number") or "").strip()
-            star = "*" if num and re.match(re.escape(num) + r"\.?(\s|$)", cap) else ""
+            star = "*" if caption_carries_number(p.get("section_number"), cap) else ""
             s = f"\\{cmd}{star}{{{cap}}}"
             label = p.get("label")
             return s + (f"\n\\label{{{label}}}" if label else "")
