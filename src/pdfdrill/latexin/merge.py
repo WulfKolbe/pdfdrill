@@ -446,34 +446,11 @@ def crop_page(page: dict, src_page: dict, compiled_pdf: str, cp: int, pdf_raster
     return out
 
 
-_DEFINERS = ("newcommand", "renewcommand", "providecommand", "DeclareMathOperator", "DeclareRobustCommand")
-
-
-def _unalias(preamble: str) -> str:
-    r"""The preamble with each SHORT NAME for a defining command written out: an author who writes
-    `\let\nc\newcommand` (or `\def\nc{\newcommand}`, `\newcommand{\nc}{\newcommand}`) and then `\nc{\PPAD}{...}`
-    defines macros no collector saw -- measured: `\PPAD` reached the written .tex and stopped its compile."""
-    alias = {}
-    for d in _DEFINERS:
-        pats = (r"\\let\s*\\([A-Za-z]+)\s*=?\s*\\%s(?![A-Za-z*])" % d,
-                r"\\(?:def\s*\\([A-Za-z]+)|newcommand\s*\{?\\([A-Za-z]+)\}?)\s*\{\s*\\%s\s*\}" % d)
-        for pat in pats:
-            for m in re.finditer(pat, preamble):
-                alias[next(g for g in m.groups() if g)] = d
-            preamble = re.sub(pat, "", preamble)        # the alias's own definition goes; its uses are written out
-    for a, d in alias.items():
-        if a not in _DEFINERS:
-            preamble = re.sub(r"\\%s(?![A-Za-z])" % a, lambda _m: "\\" + d, preamble)
-    return preamble
-
-
-def author_macros(preamble: str, base_dir: str) -> dict:
-    """The preamble's macros, less the ones that REDEFINE a standard command: a preamble that saves `\\left` with
-    `\\let\\originalleft\\left` and renews it (a spacing fix) would otherwise have every `\\left(` written as
-    `\\mathopen{}\\mathclose\\bgroup\\originalleft(`."""
-    macros = latex_source.collect_macros(_unalias(preamble), base_dir)
-    saved = set(re.findall(r"\\let\s*\\[A-Za-z@]+\s*=?\s*\\([A-Za-z@]+)", preamble))
-    return {k: v for k, v in macros.items() if k.lstrip("\\") not in saved}
+# the author's macros and the link a formula is wrapped in are `latex_source`'s now: injectlatex and the source
+# model read them the same way (one display in lib:7d150bd2f751 p84 scored 0.272 with its links, 0.6 without)
+_DEFINERS = latex_source._DEFINERS
+_unalias = latex_source._unalias
+author_macros = latex_source.author_macros
 
 
 def _box(l: dict) -> tuple[float, float, float, float]:
@@ -572,7 +549,7 @@ INLINE_AGREE = 0.8
 #: are prose too: 54 of the census's formulas were refused only by their line's type. Not here: a table cell (the
 #: grid merge's), a maths line (the display merge's), a qed box, a heading the reader set as `$2.$`, a drawing's text.
 _PROSE = ("text", "section_header", "caption", "list_item", "abstract", "footnote", "figure_label")
-_HYPERREF = re.compile(r"\\hyperref\s*\[[^\]]*\]")
+_HYPERREF = latex_source.HYPERREF
 
 
 def _group(ts: list, i: int) -> int:

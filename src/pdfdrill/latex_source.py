@@ -802,7 +802,9 @@ def expand_math(fragment: str, macros: dict, max_iter: int = 8) -> str:
     `tests/test_a_formula_carries_no_latex_only_command.py` holds them to it.
     """
     from . import latex_only
-    return latex_only.resolve(expand_macros(fragment, macros, max_iter))
+    # an author's link round a symbol (`\\hyperref[eq]{\\mathsf A_8}`, through a macro) is no maths: every reader
+    # of an expanded formula drops it here (`strip_links`)
+    return strip_links(latex_only.resolve(expand_macros(fragment, macros, max_iter)))
 
 
 def expand_prose(text: str, macros: dict, max_iter: int = 8) -> str:
@@ -2737,8 +2739,9 @@ def build_source_model(tex_path: str, bibkey: str = "DOC") -> "object":
     full, main = read_source(tex_path)
     pre, body = split_preamble(expand_display_aliases(full))
     base_dir = os.path.dirname(os.path.abspath(tex_path))
-    # the whole source's macros: one defined after \begin{document} is the author's too
-    macros = collect_macros(expand_display_aliases(full), base_dir)
+    # the whole source's macros: one defined after \begin{document} is the author's too; less the ones that
+    # renew a standard command (`author_macros`: `\let\originalleft\left` and a new `\left`)
+    macros = author_macros(expand_display_aliases(full), base_dir)
 
     doc = Document()
     doc.meta["bibkey"] = bibkey
@@ -3055,3 +3058,41 @@ def build_source_model(tex_path: str, bibkey: str = "DOC") -> "object":
                                  "abstract": n_abs, "ltx_commands": n_ltx,
                                  "citations": n_cit, "macros": len(macros)}
     return doc
+
+
+_DEFINERS = ("newcommand", "renewcommand", "providecommand", "DeclareMathOperator", "DeclareRobustCommand")
+
+
+def _unalias(preamble: str) -> str:
+    r"""The preamble with each SHORT NAME for a defining command written out: an author who writes
+    `\let\nc\newcommand` (or `\def\nc{\newcommand}`, `\newcommand{\nc}{\newcommand}`) and then `\nc{\PPAD}{...}`
+    defines macros no collector saw -- measured: `\PPAD` reached the written .tex and stopped its compile."""
+    alias = {}
+    for d in _DEFINERS:
+        pats = (r"\\let\s*\\([A-Za-z]+)\s*=?\s*\\%s(?![A-Za-z*])" % d,
+                r"\\(?:def\s*\\([A-Za-z]+)|newcommand\s*\{?\\([A-Za-z]+)\}?)\s*\{\s*\\%s\s*\}" % d)
+        for pat in pats:
+            for m in re.finditer(pat, preamble):
+                alias[next(g for g in m.groups() if g)] = d
+            preamble = re.sub(pat, "", preamble)        # the alias's own definition goes; its uses are written out
+    for a, d in alias.items():
+        if a not in _DEFINERS:
+            preamble = re.sub(r"\\%s(?![A-Za-z])" % a, lambda _m: "\\" + d, preamble)
+    return preamble
+
+
+def author_macros(preamble: str, base_dir: str) -> dict:
+    """The preamble's macros, less the ones that REDEFINE a standard command: a preamble that saves `\\left` with
+    `\\let\\originalleft\\left` and renews it (a spacing fix) would otherwise have every `\\left(` written as
+    `\\mathopen{}\\mathclose\\bgroup\\originalleft(`."""
+    macros = collect_macros(_unalias(preamble), base_dir)
+    saved = set(re.findall(r"\\let\s*\\[A-Za-z@]+\s*=?\s*\\([A-Za-z@]+)", preamble))
+    return {k: v for k, v in macros.items() if k.lstrip("\\") not in saved}
+
+
+#: an author's link round a symbol, `\hyperref[label]{...}`: the braces stay, the link is no maths
+HYPERREF = re.compile(r"\\hyperref\s*\[[^\]]*\]")
+
+
+def strip_links(latex: str) -> str:
+    return HYPERREF.sub("", latex)

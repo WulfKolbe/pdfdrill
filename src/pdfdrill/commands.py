@@ -10337,7 +10337,7 @@ def _document_macros(doc, pdf: Path | None = None) -> dict | None:
                   + sorted(Path(d).rglob("*.sty"))[:20]):
             text = p.read_text(encoding="utf-8", errors="replace")
             # the whole file: a macro may be defined after \begin{document}
-            table.update(ls.collect_macros(text, str(d)) or {})
+            table.update(ls.author_macros(text, str(d)) or {})     # less a renewed `\left` and its kind
         # An EMPTY dict is a real, different answer from None: the source is
         # here and defines no macros, so the LaTeX is already final. Collapsing
         # the two sent users to re-run `injectlatex` they had already run.
@@ -15063,7 +15063,7 @@ def cmd_injectlatex(pdf: Path, tex: str | None = None, force: bool = False) -> s
     # THE AUTHOR'S MACROS ARE THE WHOLE SOURCE'S, with the local style files it loads: the preamble alone
     # (`extract_macros`) missed both. On 40 outside documents, up to 514 formulas used a macro from an
     # author's own .sty and up to 2503 one defined after \begin{document} (mergesource reads them all since e3a9325d).
-    macros = ls.collect_macros(ls.expand_display_aliases(full),
+    macros = ls.author_macros(ls.expand_display_aliases(full),
                                str(Path(source_dir) / Path(main or "").parent))
 
     with open(model_path, "r", encoding="utf-8") as f:
