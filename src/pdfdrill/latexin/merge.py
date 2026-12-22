@@ -536,11 +536,16 @@ _TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 #: tokens that change how maths looks, not what it says; dropped from the matching key
 _NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl",
             "\\Bigr", "\\biggl", "\\biggr", "\\Biggl", "\\Biggr", "\\limits", "\\nolimits", "\\displaystyle",
-            "\\textstyle", "\\scriptstyle", "\\mathit", "\\mathrm", "\\mathnormal", "\\,", "\\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~"}
+            "\\textstyle", "\\scriptstyle", "\\mathit", "\\mathrm", "\\mathnormal", "\\,", "\\;", "\\:", "\\!", "\\ ", "\\quad", "\\qquad", "~",
+            # an operator's name reads as its letters whatever wraps it: the page's `\\mathrm{vol}` is the author's
+            # `\\operatorname{vol}`, `\\mathop{\\mathrm{ch}}`, `\\text{im}` (27 of the census's edge refusals)
+            "\\operatorname", "\\mathop", "\\text", "\\textup", "\\textrm"}
 _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\lbrace": "\\{",
          "\\rbrace": "\\}", "\\vert": "|", "\\lvert": "|", "\\rvert": "|", "\\Vert": "\\|", "\\lVert": "\\|",
          "\\rVert": "\\|", "\\dfrac": "\\frac", "\\tfrac": "\\frac", "\\varepsilon": "\\varepsilon",
-         "\\leftarrow": "\\gets", "\\colon": ":", "\\varleq": "\\le", "\\vargeq": "\\ge", "*": "\\ast", "\\bm": "\\boldsymbol", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots"}
+         "\\leftarrow": "\\gets", "\\colon": ":", "\\varleq": "\\le", "\\vargeq": "\\ge", "*": "\\ast", "\\bm": "\\boldsymbol", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots",
+         # the reader sets a bold or typewriter letter beside a formula as prose: `\\textbf{x} $\\in \\mathbb{R}^n$`
+         "\\textbf": "\\mathbf", "\\texttt": "\\mathtt", "\\textsf": "\\mathsf", "#": "\\#"}
 #: an inline formula takes the author's only when this much of it matches
 INLINE_AGREE = 0.8
 
@@ -653,7 +658,8 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                 if f not in keyed:
                     # a link the author wraps round a symbol (`\\hyperref[eqn-small-const]{\\lambda}`) is not maths
                     body = _HYPERREF.sub("", latex_source.expand_math(inner.strip(), macros))
-                    keyed[f] = (body, _key(body))
+                    # a fragment cut at a `$` inside the author's `\\text{..}` is no formula: its braces stay open
+                    keyed[f] = (body, _key(body) if _closed(body) else [])
                 cands.append(keyed[f])
         if not cands:
             continue
@@ -683,13 +689,13 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             for t, i1, i2, j1, j2 in ops:
                 if t != "insert" or 0 < i1 < len(k):
                     continue
-                edge = "".join(ck[j1:j2]).replace("\\", "\\")
-                if i1 == 0 and before.rstrip().endswith(edge):
-                    before = before.rstrip()[:-len(edge)].rstrip() + " "
-                elif i1 == len(k) and text[m.end():].lstrip().startswith(edge):
-                    after_cut = len(text[m.end():]) - len(text[m.end():].lstrip()) + len(edge)
-                else:
+                cut = _edge_in_prose(before if i1 == 0 else text[m.end():], ck[j1:j2], i1 == 0)
+                if cut is None:
                     ok = False
+                elif i1 == 0:
+                    before = (before[:cut].rstrip() + " ").lstrip()
+                else:
+                    after_cut = cut
             if not ok:
                 continue
             tail = re.search(r"[,.;]\s*$", pdf_inner)
@@ -706,6 +712,37 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             l.setdefault("drill", {})["merged_inline"] = hits
             done += hits
     return done
+
+
+def _closed(latex: str) -> bool:
+    """Every brace of `latex` closed, none closed before it opens (`\\{` and `\\}` are signs, not braces)."""
+    depth = 0
+    for b in re.findall(r"\\.|[{}]", latex):
+        depth += {"{": 1, "}": -1}.get(b, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _edge_in_prose(side: str, edge: list, at_end: bool):
+    """Where the author's tokens missing at a formula's edge stand in the prose beside it, by KEY: the reader set
+    them outside the `$` (`\\textbf{x} $\\in ...$` for the author's `$\\mathbf x \\in ...$`, `Im $f'$`, `# $\\Xi$`).
+    `side` is the text before the formula (`at_end`: the tokens end it) or after it (they begin it). The shortest
+    stretch at a word boundary whose key is the edge; the index to cut at, or None."""
+    if at_end:
+        s = side.rstrip()
+        for i in range(len(s) - 1, max(-1, len(s) - 48), -1):
+            if (i == 0 or not s[i - 1].isalnum()) and not s[i].isspace() and _key(s[i:]) == edge:
+                return i
+        return None
+    lead = len(side) - len(side.lstrip())
+    s = side.lstrip()
+    for j in range(1, min(len(s), 48) + 1):
+        if (j == len(s) or not (s[j - 1].isalnum() and s[j].isalnum())) and _key(s[:j]) == edge:
+            while j < len(s) and s[j] == "}":                # the group the last token closes
+                j += 1
+            return lead + j
+    return None
 
 
 def _alike(k: list, ck: list) -> bool:

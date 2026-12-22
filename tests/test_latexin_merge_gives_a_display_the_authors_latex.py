@@ -184,3 +184,43 @@ def test_a_display_takes_the_authors_symbol_without_its_link():
     n = merge.merge_displays_by_text(page, {5, 6, 7}, tex, merge.author_macros(tex, "."))
     text = page["lines"][0]["text"]
     assert n == 1 and "hyperref" not in text and r"\mathsf A_8" in text, (n, text)
+
+
+def test_a_token_the_reader_set_beside_the_formula_goes_into_it():
+    r"""The reader sets a bold letter, an operator's name or `#` beside the formula as prose (`\textbf{x} $\in
+    \mathbb{R}^n$`, `Im $f'(z) \le 0$`, `# $\Xi$`); the author's formula holds it. 84 census formulas were refused
+    for it: the prose beside them is read by key now, and an operator's wrapper (`\operatorname`, `\mathop`,
+    `\text`) is no token of its own."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"for every $\mathbf{x} \in \mathbb{R}^n$ we",
+                     r"and $\operatorname{Im} f'(z) \le 0$ for",
+                     r"so $\#\Xi^+ = \infty$ iff",
+                     r"take $f : U \to \mathbf{R}$ where",
+                     r"and $\operatorname{vol}(K) = 1$ here"])
+    macros = merge.author_macros(tex, ".")
+    page = {"lines": [_line(r"for every \textbf{x} $\in \mathbb{R}^{n}$ we", 100),
+                      _line(r"and Im $f^{\prime}(z) \leq 0$ for", 200),
+                      _line(r"so # $\Xi^{+} = \infty$ iff", 300),
+                      _line(r"take $f : U \rightarrow$ \textbf{R} where", 400),
+                      _line(r"and $\mathrm{vol}(K) = 1$ here", 500),
+                      _line(r"by Sim $f'(z) \le 0$ for", 600)]}
+    src = {"page_height": 2750, "lines": [_line("", 100 * i, n=i + 2) for i in range(1, 6)] + [_line("", 600, n=4)]}
+    assert merge.merge_inline(page, src, tex, macros) == 5
+    got = [l["text"] for l in page["lines"]]
+    assert got[0] == r"for every $\mathbf{x} \in \mathbb{R}^n$ we", got[0]
+    assert got[1] == r"and $\operatorname{Im} f'(z) \le 0$ for", got[1]
+    assert got[2] == r"so $\#\Xi^+ = \infty$ iff", got[2]
+    assert got[3] == r"take $f : U \to \mathbf{R}$ where", got[3]
+    assert got[4] == r"and $\operatorname{vol}(K) = 1$ here", got[4]
+    assert got[5] == r"by Sim $f'(z) \le 0$ for", got[5]          # `Sim` is not the author's `Im`: stays as read
+
+
+def test_a_formula_cut_inside_the_authors_text_is_not_taken():
+    r"""`$\{z \in \mathbf{R} : \text{$z$ is regular}\}$` is cut by the source's `$` scan at the inner `$`; the
+    fragment ends in an open `\text{`, and a line that took it would carry `\text{$` (measured, two census lines)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"the set $\{(m,z) \in M \times \mathbf{R} : \text{$z$ is not regular}\}$ and"])
+    page = {"lines": [_line(r"the set $\{(m, z) \in M \times$ \textbf{R} : $z$ is not regular$\}$ and", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    merge.merge_inline(page, src, tex, {})
+    assert r"\text{$" not in page["lines"][0]["text"], page["lines"][0]["text"]
