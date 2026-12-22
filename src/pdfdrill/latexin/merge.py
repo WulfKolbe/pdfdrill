@@ -1274,6 +1274,17 @@ def drop_picture_words(page: dict, src_page: dict, tex: str = "") -> int:
     return len(moved)
 
 
+def _why_nothing(src_page: dict, tex: str) -> str:
+    r"""Why a page whose ink agrees can merge nothing, when the reason is the source's: SyncTeX names no line of the
+    compiled source on the page. Measured on an outside source whose main file is one `\includepdf` of a ready PDF:
+    the pages tried agreed at ink 1.000 and nothing merged, with nothing in the report to say why."""
+    if src_page.get("lines"):
+        return ""
+    if re.search(r"(?<!\\)\\includepdf\b", tex):
+        return "the author's source includes a ready PDF (\\includepdf), it does not set this page: no LaTeX to merge"
+    return "SyncTeX names no line of the source on this page: no LaTeX to merge"
+
+
 def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: str, compiled_pdf: str,
           page_map: dict[int, int] | None = None, crops_dir: str | None = None) -> dict:
     """Merge into `reading` (changed in place and returned). `page_map` maps a reading page to the compile's page (by
@@ -1306,6 +1317,9 @@ def merge(reading: dict, latexin_reading: dict, tex: str, base_dir: str, pdf: st
         name_picture_captions(p, src[cp], tex)
         drop_picture_words(p, src[cp], tex)
         p["merge"] = {"ink": round(ink, 3), "merged": n, "inline": k, "tables": t}
+        why = _why_nothing(src[cp], tex)
+        if why:
+            p["merge"]["why"] = why
         if crops_dir:
             crops = crop_page(p, src[cp], compiled_pdf, cp, mine, theirs, Path(crops_dir), tex)
             if crops:

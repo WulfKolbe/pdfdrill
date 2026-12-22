@@ -121,3 +121,10 @@ def test_an_alias_used_only_in_prose_changes_nothing():
     tex = "\n".join([r"\documentclass{article}", r"\def\beq{\begin{equation}}", r"\begin{document}", "No display.",
                      r"\end{document}"])
     assert merge.displays(tex) == []
+
+
+def test_a_page_the_source_does_not_set_says_why_nothing_merged():
+    wrapper = "\\documentclass{article}\n\\usepackage{pdfpages}\n\\begin{document}\n\\includepdf[pages=1-last]{a.pdf}\n\\end{document}"
+    assert "includes a ready PDF" in merge._why_nothing({"lines": []}, wrapper)
+    assert "SyncTeX names no line" in merge._why_nothing({"lines": []}, "\\begin{document}x\\end{document}")
+    assert merge._why_nothing({"lines": [{"source_line": 3}]}, wrapper) == ""
