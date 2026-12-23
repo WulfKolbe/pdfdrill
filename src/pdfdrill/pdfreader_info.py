@@ -285,6 +285,21 @@ def answer(cmd: list, timeout: float = 300.0) -> "str | None":
     return pdfinfo_text(inf, first, last)
 
 
+def words(pdf, timeout: float = 300.0) -> "dict | None":
+    """`pdfreader --words FILE`: the text layer's pages, each with its words and their boxes in points; None when
+    pdfreader is missing or does not read the file. Nothing is written."""
+    b = binary()
+    if b is None:
+        return None
+    try:
+        p = subprocess.run([str(b), "--words", str(Path(pdf).resolve())], capture_output=True, text=True,
+                           errors="replace", timeout=timeout, cwd=str(Path(pdf).resolve().parent))
+        res = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    return res if res.get("status") == "read" and isinstance(res.get("page_list"), list) else None
+
+
 def poppler(cmd: list, timeout: float = 300.0) -> "str | None":
     """`cmd` run under Poppler, as the sites did before T-0211: stdout, or None when the tool is missing or fails."""
     try:

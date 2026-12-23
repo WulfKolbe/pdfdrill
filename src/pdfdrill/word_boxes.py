@@ -29,6 +29,7 @@ expected is a wrong measurement rather than a missing one — the failure class
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -74,7 +75,22 @@ def text_layer_tsv(pdf: Path, *, timeout: int = 120) -> str:
 
 
 def has_text_layer(pdf: Path) -> bool:
-    """True when the text layer carries at least one word with a box."""
+    """True when the text layer carries at least one word with a box.
+
+    Asked of pdfreader (`--words`, D-13), and of Poppler's `pdftotext` only where pdfreader is missing or cannot read
+    the file. Asked of pdftotext alone, a machine without Poppler (a release under a minimal PATH) took every born
+    page for a scan, and the born-digital lane passed it by without a line. Where neither can answer, one stderr line
+    says so.
+    """
+    from . import pdfreader_info
+    res = pdfreader_info.words(pdf)
+    if res is not None:
+        return any(str(w.get("text") or "").strip() for pg in res["page_list"] for w in pg.get("words") or [])
+    import shutil
+    if shutil.which("pdftotext") is None:
+        print("pdfdrill: neither pdfreader nor Poppler's pdftotext is here to read the text layer; "
+              "the PDF is taken as having none", file=sys.stderr)
+        return False
     tsv = text_layer_tsv(pdf)
     if not tsv:
         return False

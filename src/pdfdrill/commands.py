@@ -2288,7 +2288,10 @@ def _write_pdfreader_lines(pdf: Path) -> bool:
         return fall_back(pdfreader_info.why_unavailable().split(":")[0])
     from .word_boxes import has_text_layer
     if not has_text_layer(pdf):
-        return False                                 # a scan: not this lane's (the glyph reader declines it too)
+        # a scan: not this lane's (the glyph reader declines it too); a lane that declines says why
+        print("pdfdrill: the PDF has no text layer; the born-digital lane (pdfreader) does not read it",
+              file=sys.stderr)
+        return False
     work = blob_dir_for(pdf)[0] / "pdfreader"
     try:
         work.mkdir(parents=True, exist_ok=True)

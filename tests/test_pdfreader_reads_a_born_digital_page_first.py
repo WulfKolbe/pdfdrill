@@ -108,7 +108,8 @@ def test_an_existing_reading_is_never_displaced(tmp_path, pdf, monkeypatch):
 
 def test_a_scan_is_left_to_the_lanes_after_this_one(tmp_path, pdf, monkeypatch, capsys):
     """A PDF with no text layer is not read here: pdfreader would read it with its scan route, and the born-digital
-    lane is the PDF's own text. Nothing is written and nothing is said; the caller's next lane decides."""
+    lane is the PDF's own text. Nothing is written; the lane says why it declines, and the caller's next lane
+    decides."""
     from pdfdrill import word_boxes
     monkeypatch.setattr(word_boxes, "has_text_layer", lambda pdf: False)
     monkeypatch.setenv("PDFDRILL_PDFREADER", str(_fake(tmp_path)))
@@ -116,3 +117,4 @@ def test_a_scan_is_left_to_the_lanes_after_this_one(tmp_path, pdf, monkeypatch, 
     assert not commands._lines_json_path(pdf).exists()
     from pdfdrill.sidecar import blob_dir_for
     assert not (blob_dir_for(pdf)[0] / "pdfreader").exists()
+    assert "no text layer" in capsys.readouterr().err
