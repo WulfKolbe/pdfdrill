@@ -8194,6 +8194,11 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     sc.set_evidence("model_object_counts", by_type)
     sc.set_evidence("model_equations_with_cdn", eq_with_cdn)
     sc.set_evidence("model_source", lines_source)
+    try:                                         # the reading's own frame, as the crops were made in it
+        from docmodel.main import declared_px_per_pt
+        sc.set_evidence("model_px_per_pt", declared_px_per_pt(json.loads(lines_path.read_text())))
+    except Exception:                            # noqa: BLE001
+        sc.set_evidence("model_px_per_pt", None)
     # `_format_model` only receives the sidecar, so hand it these two facts here
     # (where lines_path is in scope): whether --force upgraded OCR → text layer,
     # and any private-use glyphs left unmapped in the built text.
@@ -8431,7 +8436,7 @@ def _format_model(sc: Sidecar, built: bool = True) -> str:
         # place that decides it, so the prose and the crop URL cannot disagree.
         from docmodel.mathpix import _is_page_pixel_source
         unit = ("the reading's own page pixels"
-                if _is_page_pixel_source(source) else "PDF points")
+                if (sc.get_evidence("model_px_per_pt", None) or _is_page_pixel_source(source)) else "PDF points")
         img_line = (f"{eq_cdn} equations are located in OUR coordinate system "
                     f"({unit}, source={source!r}); high-res crops come from "
                     f"the local pyramid. ")

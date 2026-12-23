@@ -816,7 +816,7 @@ class EquationProcessor(BaseModule):
                 # source-aware crop: MathPix pixels via cdn.mathpix.com, or OUR
                 # local pyramid in PDF points (pdfminer/DRILLPDFse) — never mixed.
                 "cdn_url": image_ref(item["image_id"], item["region"],
-                                     doc.meta.get("source", "mathpix")),
+                                     doc.meta.get("source", "mathpix"), doc.meta.get("px_per_pt")),
                 "bibkey": self.bibkey,
             },
         )

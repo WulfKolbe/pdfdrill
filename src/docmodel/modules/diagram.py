@@ -164,7 +164,8 @@ class DiagramProcessor(BaseModule):
                 "crop": item.get("crop", ""),
                 # A code listing is not an image: no CDN crop.
                 "cdn_url": "" if is_code else image_ref(
-                    item["image_id"], item["region"], doc.meta.get("source", "mathpix")),
+                    item["image_id"], item["region"], doc.meta.get("source", "mathpix"),
+                    doc.meta.get("px_per_pt")),
                 "bibkey": self.bibkey,
             },
         )

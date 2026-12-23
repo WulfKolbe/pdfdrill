@@ -134,7 +134,7 @@ class PictureProcessor(BaseModule):
             if ltype in _SKIP_TYPES:
                 continue
             if ltype == "figure":
-                items.extend(self._from_figure_line(anchor, payload, by_id, source))
+                items.extend(self._from_figure_line(anchor, payload, by_id, source, doc.meta.get("px_per_pt")))
             else:
                 items.extend(self._from_inline(anchor, payload, cands))
         if cands:
@@ -142,7 +142,7 @@ class PictureProcessor(BaseModule):
         return items
 
     @staticmethod
-    def _from_figure_line(anchor, payload, by_id, source="mathpix") -> list[dict[str, Any]]:
+    def _from_figure_line(anchor, payload, by_id, source="mathpix", px_per_pt=None) -> list[dict[str, Any]]:
         text = payload.get("text_display") or payload.get("text") or ""
         # Caption from a child of type='caption', else from a \caption{} in the
         # line's own figure-env text.
@@ -159,7 +159,7 @@ class PictureProcessor(BaseModule):
         # line is rotated, its bbox is used instead: a box round rotated text is
         # wider than the text.
         region = crop_region(payload)
-        url = image_ref(payload.get("_image_id"), region, source)
+        url = image_ref(payload.get("_image_id"), region, source, px_per_pt)
         if not url:
             return []
         return [{

@@ -72,6 +72,21 @@ def declared_source(lines_json: dict) -> str:
     return ""
 
 
+def declared_px_per_pt(lines_json: dict) -> "float | None":
+    """The page-pixel scale every page of a reading declares (`px_per_pt` beside `page_width`), or None.
+
+    The frame of a reading's regions is the reading's to say, not its reader's name to imply: a page that states
+    `px_per_pt` has its regions in pixels at that scale. Only a unanimous, positive declaration counts; a reading
+    that says nothing keeps the frame its source name gives (`docmodel.mathpix._is_page_pixel_source`)."""
+    said = set()
+    for pg in lines_json.get("pages") or []:
+        v = pg.get("px_per_pt") if isinstance(pg, dict) else None
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
+            return None
+        said.add(round(float(v), 6))
+    return said.pop() if len(said) == 1 else None
+
+
 def run(
     lines_path: str,
     config_path: str,
@@ -101,6 +116,9 @@ def run(
     # "mathpix" — recorded in HANDOVER rather than papered over, because the
     # value here selects a COORDINATE SYSTEM and both names mean pixels.
     doc.meta["source"] = declared_source(lines_json) or "mathpix"
+    _ppt = declared_px_per_pt(lines_json)
+    if _ppt:
+        doc.meta["px_per_pt"] = _ppt
     # 575 — the code that decided this object graph. Written once, here, and
     # never overwritten by a later save: an enrichment pass changes props, not
     # the structure whose counts a corpus measurement sums.

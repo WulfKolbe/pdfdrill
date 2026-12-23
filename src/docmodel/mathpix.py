@@ -94,7 +94,7 @@ def _is_page_pixel_source(source: str) -> bool:
 
 
 def image_ref(image_id: Optional[str], region: Optional[dict],
-              source: str = "mathpix") -> str:
+              source: str = "mathpix", px_per_pt: Optional[float] = None) -> str:
     """Source-aware crop reference, in THREE cases, because there are three:
 
       * `mathpix` — the CDN pixel URL. MathPix hosts the page image.
@@ -110,7 +110,9 @@ def image_ref(image_id: Optional[str], region: Optional[dict],
     """
     if (source or "mathpix").lower() == "mathpix":
         return crop_url(image_id, region)
-    if _is_page_pixel_source(source):
+    if px_per_pt or _is_page_pixel_source(source):
+        # a reading that declares `px_per_pt` on its pages has its regions in those pixels, whoever wrote it: our
+        # glyph reader's `pdfminer-docmodel` pages do (3.47 px/pt), and their crops were asked for as points
         return local_crop_url(image_id, region, units=None)
     return local_crop_url(image_id, region)
 
