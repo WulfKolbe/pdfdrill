@@ -446,6 +446,26 @@ def test_an_operator_name_is_no_licence_for_another():
     assert merge.merge_inline(page, src, tex, {}) == 0, page["lines"][0]["text"]
 
 
+def test_a_letter_whose_alphabet_the_reader_lost_takes_the_authors():
+    r"""The reader reads the letter and loses its alphabet: `\hat\lambda` for the author's `\boldsymbol{\hat\lambda}`,
+    `S` for `\mathfrak S` (63 of 74 edge refusals in a census of pdfreader readings). The author's key without the
+    alphabets the PDF's formula never names reads alike, and the author's formula, alphabet and all, is written."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"with $\boldsymbol{\hat\lambda}$ and $\mathfrak S(\mathcal H)\le 1$ here.", ""])
+    page = {"lines": [_line(r"with \(\hat{\lambda}\) and \(S(\mathcal{H})\leq1\) here.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 2, page["lines"][0]["text"]
+    assert page["lines"][0]["text"] == r"with $\boldsymbol{\hat\lambda}$ and $\mathfrak S(\mathcal H)\le 1$ here."
+
+
+def test_an_alphabet_the_reader_named_is_never_another():
+    r"""One way only: the PDF's `\mathcal S` names an alphabet, and the author's `\mathfrak S` is another letter."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"so $\mathfrak S_n$ acts.", ""])
+    page = {"lines": [_line(r"so \(\mathcal{S}_{n}\) acts.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 0, page["lines"][0]["text"]
+
+
 def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
     r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
     `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the

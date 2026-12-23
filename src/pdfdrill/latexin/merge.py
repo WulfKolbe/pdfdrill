@@ -964,10 +964,34 @@ def _swaps_a_letter(ops, k: list, ck: list) -> bool:
                for t, i1, i2, j1, j2 in ops)
 
 
+#: the commands that set a letter in another alphabet; a reader that loses the alphabet reads the bare letter
+_ALPHABETS = frozenset(("\\mathsf", "\\mathfrak", "\\boldsymbol", "\\mathscr", "\\EuScript", "\\mathbf",
+                        "\\mathcal", "\\mathbb", "\\mathbbm", "\\mathtt", "\\pmb", "\\mathbfit", "\\mathbfcal"))
+
+
+def _unstyled(ck: list, k: list) -> list:
+    """The author's key without the alphabets the PDF's formula never names: the reader read `\\hat\\lambda` where the
+    author set `\\boldsymbol{\\hat\\lambda}`, `S` for `\\mathfrak S` (63 of 74 edge refusals in a census of pdfreader
+    readings, each the letter the author wrote). One way only: an alphabet the PDF names stays in both keys, so the
+    PDF's `\\mathcal S` is never the author's `\\mathfrak S` -- its `\\mathcal` is a token the source lacks, and refuses."""
+    named = {t for t in k if t in _ALPHABETS}
+    return [t for t in ck if t not in _ALPHABETS or t in named]
+
+
 def _fit(k: list, ck: list, before: str, after: str, tail, window):
     """One source formula's key `ck` against the PDF's `k` with the prose `before` and `after` it: (score, prose kept
     before, cut into the prose after, the PDF's tail punctuation still to write, tokens taken from the prose), or None
-    when a rule refuses."""
+    when a rule refuses. The author's alphabets the PDF lost are forgiven only when the whole key is refused: an
+    alphabet the reader set in the prose beside the formula (`\\textbf{q} $\\in ..$`) is taken from there first."""
+    got = _fit_key(k, ck, before, after, tail, window)
+    if got is None and window is None:
+        bare = _unstyled(ck, k)
+        if bare != ck:
+            got = _fit_key(k, bare, before, after, tail, window)
+    return got
+
+
+def _fit_key(k: list, ck: list, before: str, after: str, tail, window):
     import difflib
     ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
     # WHAT MAY DIFFER, measured on 293 inline formulas of 2 outside documents: a token the PDF read that the
