@@ -393,6 +393,26 @@ def test_the_lines_above_a_display_are_named_by_the_line_that_opens_it():
         page["lines"][0]["text"]
 
 
+def test_an_item_is_named_by_the_next_item_and_an_argument_by_its_closing_line():
+    r"""SyncTeX names a paragraph's lines by the source line where TeX ends it: an `\item`'s by the next `\item`, a
+    caption's or a footnote's by the line holding its closing `}` even with text before it (outside pages: 14
+    formulas of one list item refused, a figure's caption over two lines)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"\begin{itemize}",
+                     r"\item There are $\ve_k$-accurate cones with $C_\infty$ fixed.", r"\item Next.", r"\end{itemize}"])
+    page = {"lines": [_line(r"There are $\varepsilon_{k}$ -accurate cones with $C_{\infty}$ fixed.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=5)]}
+    macros = merge.author_macros(r"\newcommand{\ve}{\varepsilon}" + "\n" + tex, ".")
+    assert merge.merge_inline(page, src, tex, macros) == 2, page["lines"][0]["text"]
+    assert page["lines"][0]["text"] == r"There are $\varepsilon_k$ -accurate cones with $C_\infty$ fixed.", \
+        page["lines"][0]["text"]
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"\begin{figure}",
+                     r"\caption{An example with $n=6$ at the top $Z_6^*$ drawn.", r"The circles are blue.}", r"\end{figure}"])
+    page = {"lines": [_line(r"An example with $n = 6$ at the top $Z_{6}^{\ast}$ drawn.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=5)]}
+    merge.merge_inline(page, src, tex, {})
+    assert page["lines"][0]["text"] == r"An example with $n=6$ at the top $Z_6^*$ drawn.", page["lines"][0]["text"]
+
+
 def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
     r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
     `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the
