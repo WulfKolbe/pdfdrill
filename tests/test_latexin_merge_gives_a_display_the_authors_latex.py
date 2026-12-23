@@ -367,3 +367,19 @@ def test_a_caption_is_named_by_the_brace_that_closes_it():
     merge.merge_inline(page, src, tex, {})
     assert page["lines"][0]["text"] == r"Since $\mathsf f_{z,r}$ is large on $U_{z,r},$ the path is short.", \
         page["lines"][0]["text"]
+
+
+def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
+    r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
+    `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the
+    author's formula is cut where its halves read as the pieces, outside every group."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"the divisor $(K_X+B+N+M+P)$ is nef and $\frac{a}{b+c}$ is", r"positive."])
+    page = {"lines": [_line(r"the divisor $(K_{X} + B +$", 100), _line(r"$N + M + P)$ is nef and $\frac{a}{b+$", 145),
+                      _line(r"$c}$ is positive.", 190)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3), _line("", 145, n=3), _line("", 190, n=4)]}
+    merge.merge_inline(page, src, tex, {})
+    got = [l["text"] for l in page["lines"]]
+    assert got[0] == r"the divisor $(K_X+B+$", got
+    assert got[1].startswith(r"$N+M+P)$ is nef and"), got
+    assert r"$\frac{a}{b+$" in got[1] and got[2] == r"$c}$ is positive.", got   # a group is never cut

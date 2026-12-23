@@ -740,7 +740,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     # had no other): it is taken only for a line no short box covers
     high = [(n, b) for n, b in sboxes if b[3] - b[1] > tall]
     sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
-    done, keyed = 0, {}
+    done, keyed, line_cands = 0, {}, {}
     texlines = tex.split("\n")
     sbody, spans = _source_spans(tex) if window is None else ("", [])   # not `body`: the loop names a formula so
     for l in page["lines"]:
@@ -766,6 +766,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                     k -= 1
         # keyed AFTER the author's macros are expanded: the PDF shows `\|y\|`, the source says `\norm{y}`
         cands, idxs = [], []
+        line_cands[id(l)] = cands
         for f, (a, b, inner) in enumerate(formulas):
             if any(a <= n <= b for n in lines):
                 idxs.append(f)
@@ -804,6 +805,75 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             l["text"] = new
             l.setdefault("drill", {})["merged_inline"] = hits
             done += hits
+    if window is None:
+        done += _across_lines(page, line_cands)
+    return done
+
+
+def _cuts(body: str):
+    """The places `body` may be cut into two formulas that each compile: between tokens, outside every brace group
+    and every `\\left..\\right` pair. Yields (first half, second half)."""
+    depth = lr = 0
+    for m in _TOKEN.finditer(body):
+        if depth == 0 and lr == 0 and m.start() > 0:
+            yield body[:m.start()].strip(), body[m.start():].strip()
+        t = m.group(0)
+        depth += (t == "{") - (t == "}")
+        lr += (t == "\\left") - (t == "\\right")
+
+
+def _halves_fit(k: list, ck: list) -> bool:
+    import difflib
+    ops = difflib.SequenceMatcher(None, k, ck, autojunk=False).get_opcodes()
+    return not (any(t in ("delete", "insert") for t, *_ in ops)
+                or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops if t == "replace") > 2
+                or _swaps_a_letter(ops, k, ck))
+
+
+def _across_lines(page: dict, line_cands: dict) -> int:
+    """ONE FORMULA OVER TWO LINES: the reader ends a line with `$(K_X + B +$` and begins the next with `$N + M + P)$`,
+    the author wrote `(K_X+B+N+M+P)` once (about 30 census refusals, each piece a part of the author's formula). The
+    two pieces read together against the formulas of both lines' boxes, under the one-formula rules (no token added
+    or lost, two misread at most, no letter for another, one source formula alone), and the author's formula is cut
+    where its halves read as the pieces, outside every group, so each line keeps a formula that compiles."""
+    lines = page["lines"]
+    done = 0
+    for a, b in zip(lines, lines[1:]):
+        if id(a) not in line_cands or id(b) not in line_cands:
+            continue
+        ta, tb = a["text"], b["text"]
+        ma = list(_INLINE_PDF.finditer(ta))
+        mb = list(_INLINE_PDF.finditer(tb))
+        if not ma or not mb or ta[ma[-1].end():].strip() or tb[:mb[0].start()].strip():
+            continue
+        pa, pb = ma[-1], mb[0]
+        # still the reader's: a piece merge_inline already took is the author's formula
+        if pa.group(0) not in a.get("text_pdf", ta) or pb.group(0) not in b.get("text_pdf", tb):
+            continue
+        tail = re.search(r"[,.;]\s*$", pb.group(1))
+        k1, k2 = _key(pa.group(1)), _key(pb.group(1))
+        if not k1 or not k2:
+            continue
+        found = {}
+        for body, ck in line_cands[id(a)] + line_cands[id(b)]:
+            if not ck or not _halves_fit(k1 + k2, ck):
+                continue
+            body = re.sub(r"\s+", " ", re.sub(r"[,.;\s]+$", "", body))
+            for h1, h2 in _cuts(body):
+                if _key(h1) and _key(h2) and _halves_fit(k1, _key(h1)) and _halves_fit(k2, _key(h2)):
+                    found.setdefault(tuple(ck), (h1, h2))
+                    break
+        if len(found) != 1:
+            continue                                      # none, or two different formulas read alike
+        h1, h2 = next(iter(found.values()))
+        a.setdefault("text_pdf", ta)
+        b.setdefault("text_pdf", tb)
+        a["text"] = ta[:pa.start()] + "$" + h1 + "$" + ta[pa.end():]
+        b["text"] = "$" + h2 + (tail.group(0).strip() if tail else "") + "$" + tb[pb.end():]
+        for l in (a, b):
+            d = l.setdefault("drill", {})
+            d["merged_inline"] = d.get("merged_inline", 0) + 1
+        done += 1
     return done
 
 
