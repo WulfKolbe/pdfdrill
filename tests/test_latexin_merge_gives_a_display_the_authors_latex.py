@@ -413,6 +413,18 @@ def test_an_item_is_named_by_the_next_item_and_an_argument_by_its_closing_line()
     assert page["lines"][0]["text"] == r"An example with $n=6$ at the top $Z_6^*$ drawn.", page["lines"][0]["text"]
 
 
+def test_a_reading_in_mathpix_delimiters_is_merged_too():
+    r"""pdfreader, like MathPix, sets inline maths as `\(..\)`; the merge read `$..$` only, and every inline formula of
+    a pdfreader reading was refused unseen (an 87-page census: 0 inline merged). The merged line is written in `$..$`,
+    the reader's text kept in `text_pdf`."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"Let $\mathcal O_X(m)$ be ample on $X$.", ""])
+    page = {"lines": [_line(r"Let \(\mathcal{O}_{X} (m)\) be ample on \(X\).", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 2, page["lines"][0]["text"]
+    assert page["lines"][0]["text"] == r"Let $\mathcal O_X(m)$ be ample on $X$.", page["lines"][0]["text"]
+    assert page["lines"][0]["text_pdf"] == r"Let \(\mathcal{O}_{X} (m)\) be ample on \(X\)."
+
+
 def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
     r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
     `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the

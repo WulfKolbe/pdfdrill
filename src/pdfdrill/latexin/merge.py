@@ -532,6 +532,18 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
 _COMMENT = latex_source.COMMENT
 _INLINE_SRC = re.compile(r"(?<![\\$])\$(?!\$)((?:\\.|[^$\\])+?)(?<!\\)\$|\\\((.+?)\\\)", re.S)
 _INLINE_PDF = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])+?)(?<!\\)\$")
+_PAREN_PDF = re.compile(r"\\\((.+?)\\\)")
+
+
+def _dollars(text: str) -> str:
+    """A reading in MathPix's delimiters (pdfreader's, MathPix's own) sets inline maths as `\\(..\\)`; the merge reads
+    `$..$`. A line that holds no `$` is read with its `\\(..\\)` as `$..$`; a merged line is written so, the reader's
+    text kept in `text_pdf`. Measured: every inline formula of a pdfreader reading was invisible to the merge."""
+    if not text or "$" in text or "\\(" not in text:
+        return text
+    return _PAREN_PDF.sub(lambda m: "$" + m.group(1).strip() + "$", text)
+
+
 _TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 #: tokens that change how maths looks, not what it says; dropped from the matching key
 _NEUTRAL = {"{", "}", "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl",
@@ -768,7 +780,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     texlines = tex.split("\n")
     sbody, spans = _source_spans(tex) if window is None else ("", [])   # not `body`: the loop names a formula so
     for l in page["lines"]:
-        if l.get("type") not in _PROSE or "$" not in (l.get("text") or ""):
+        if l.get("type") not in _PROSE or "$" not in _dollars(l.get("text") or ""):
             continue
         x0, y0, x1, y1 = _box(l)
         lines = set(window or ())
@@ -803,7 +815,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                 cands.append(keyed[f])
         if not cands:
             continue
-        hits, text, out, pos = 0, l["text"], [], 0
+        hits, text, out, pos = 0, _dollars(l["text"]), [], 0
         ms = list(_INLINE_PDF.finditer(text))
         i = 0
         while i < len(ms):
@@ -866,14 +878,14 @@ def _across_lines(page: dict, line_cands: dict) -> int:
     for a, b in zip(lines, lines[1:]):
         if id(a) not in line_cands or id(b) not in line_cands:
             continue
-        ta, tb = a["text"], b["text"]
+        ta, tb = _dollars(a["text"]), _dollars(b["text"])
         ma = list(_INLINE_PDF.finditer(ta))
         mb = list(_INLINE_PDF.finditer(tb))
         if not ma or not mb or ta[ma[-1].end():].strip() or tb[:mb[0].start()].strip():
             continue
         pa, pb = ma[-1], mb[0]
         # still the reader's: a piece merge_inline already took is the author's formula
-        if pa.group(0) not in a.get("text_pdf", ta) or pb.group(0) not in b.get("text_pdf", tb):
+        if pa.group(0) not in _dollars(a.get("text_pdf", ta)) or pb.group(0) not in _dollars(b.get("text_pdf", tb)):
             continue
         tail = re.search(r"[,.;]\s*$", pb.group(1))
         k1, k2 = _key(pa.group(1)), _key(pb.group(1))
