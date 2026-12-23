@@ -756,9 +756,10 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             if lines:
                 break
         # TeX breaks a paragraph into lines at its `\\par`, and SyncTeX names the lines so made by the line of the blank
-        # that ended it: a paragraph the author wrote on one long source line has its formulas there, one line up
+        # that ended it: a paragraph the author wrote on one long source line has its formulas there, one line up. An
+        # argument TeX sets when it closes (`\\caption{..}` over lines, the `}` alone on the last) is named by its `}`
         for n in list(lines if window is None else ()):
-            if isinstance(n, int) and 1 <= n <= len(texlines) and not texlines[n - 1].strip():
+            if isinstance(n, int) and 1 <= n <= len(texlines) and not texlines[n - 1].replace("}", "").strip():
                 k = n - 1
                 while k >= 1 and texlines[k - 1].strip() and n - k <= 40:
                     lines.add(k)

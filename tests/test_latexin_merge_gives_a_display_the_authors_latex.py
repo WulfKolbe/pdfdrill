@@ -354,3 +354,16 @@ def test_a_paragraph_is_named_by_the_blank_line_that_ends_it():
     assert merge.merge_inline(page, src, tex, {}) == 3, page["lines"][0]["text"]
     assert page["lines"][0]["text"] == r"Given a $C^*$-algebra $A,$ its completion $\overline{A}^{T(A)}$ is a factor.", \
         page["lines"][0]["text"]
+
+
+def test_a_caption_is_named_by_the_brace_that_closes_it():
+    r"""A `\caption{..}` over source lines is set when its argument closes; SyncTeX names the caption's lines by the
+    line holding the closing `}` alone (an outside page: every formula of a figure's caption refused, 'no source line
+    in box')."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", "", r"\begin{figure}", r"\caption{\label{f}",
+                     r"Since $\mathsf f_{z,r}$ is large on $U_{z,r}$, the path is short.", "}", r"\end{figure}"])
+    page = {"lines": [_line(r"Since $\mathsf{f}_{z,r}$ is large on $U_{z,r},$ the path is short.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=7)]}
+    merge.merge_inline(page, src, tex, {})
+    assert page["lines"][0]["text"] == r"Since $\mathsf f_{z,r}$ is large on $U_{z,r},$ the path is short.", \
+        page["lines"][0]["text"]
