@@ -25438,6 +25438,20 @@ def cmd_mergesource(pdf: Path, source: str, page: int | None = None) -> str:
                     f"{m.get('tables', 0)} table(s) merged"
                     + (f"; {m['crops']} crop(s) cut, {m['crops_refused']} refused by ink" if "crops" in m else "")
                     + (f" — {m['why']}" if m.get("why") else ""))
+    # A PAIRING THAT DOES NOT AGREE IS SAID, with the page that reads like it: a page copied out of a document and
+    # merged without --page was paired with compile page 1 (ink 0.212) and went on by text alone, silently
+    low = [p for p in merged.get("pages", []) if p.get("merge", {}).get("ink", 1.0) < _lm.INK_AGREE]
+    if low:
+        cpages = {q["page"]: q for q in _lr.to_lines_json(c).get("pages", [])}
+        for p in low:
+            best = _lm.reads_like(p, cpages)
+            if best is not None and best != page_map.get(p["page"]):
+                rows.append(f"  page {p['page']} reads like compile page {best}, not {page_map.get(p['page'])}: "
+                            f"`pdfdrill mergesource {pdf.name} --source {source} --page "
+                            f"{best - (p['page'] - 1)}` pairs them by ink")
+            elif page is None and len(cpages) > 1:
+                rows.append(f"  page {p['page']}: its ink is not compile page {page_map.get(p['page'])}'s and no "
+                            f"page reads clearly like it; --page names the compile page of a page copied out")
     n = sum(p.get("merge", {}).get("merged", 0) for p in merged.get("pages", []))
     k = sum(p.get("merge", {}).get("inline", 0) for p in merged.get("pages", []))
     t = sum(p.get("merge", {}).get("tables", 0) for p in merged.get("pages", []))

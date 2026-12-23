@@ -615,6 +615,21 @@ def _key(m: str) -> list[str]:
     return out
 
 
+def reads_like(page: dict, cpages: dict):
+    """The compile page whose words are the reading page's, when one clearly is: the most words of five letters or
+    more in common (half of the page's at least, and twice the next page's), else None. Words, not ink: no raster
+    of every compile page for a hint."""
+    def words(p):
+        return set(re.findall(r"[A-Za-z]{5,}", " ".join(l.get("text") or "" for l in p.get("lines", []))))
+    mine = words(page)
+    if len(mine) < 10:
+        return None
+    score = sorted(((len(mine & words(q)), n) for n, q in cpages.items()), reverse=True)
+    if not score or score[0][0] < 0.5 * len(mine) or len(score) > 1 and score[0][0] < 2 * score[1][0]:
+        return None
+    return score[0][1]
+
+
 def inline_formulas(tex: str) -> list[tuple[int, int, str]]:
     """[(first line, last line, inner LaTeX)] of every `$...$` and `\\(...\\)` in the source, comments left out."""
     body = "\n".join(_COMMENT.sub(lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), ln) for ln in tex.split("\n"))
