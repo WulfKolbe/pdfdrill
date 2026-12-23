@@ -8567,6 +8567,10 @@ def _format_model(sc: Sidecar, built: bool = True) -> str:
         pua_note += ("\nAMENDED: %d place(s) the reader corrected (applied), %d offered and not applied; each is an "
                      "`Amendment` object in the model with its `before` value (the undo), its source and the "
                      "judge's ink before and after." % (am.get("applied", 0), am.get("candidate", 0)))
+        # the statuses are pdfreader's (--amend); one this line does not know is named, never dropped
+        other = sorted((k, n) for k, n in am.items() if k not in ("applied", "candidate"))
+        if other:
+            pua_note += " Other status: " + ", ".join("%d %s" % (n, k) for k, n in other) + "."
     if built:
         head = f"Built unified model: {total} objects ({top}). "
         where = f"Stored at {sc.get_evidence('model_path')}."

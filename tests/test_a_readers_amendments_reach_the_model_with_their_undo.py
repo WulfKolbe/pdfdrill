@@ -80,3 +80,22 @@ def test_amendments_change_nothing_else_in_the_model(tmp_path):
     assert not [o for o in _objects(without) if o["type"] == "Amendment"]
     assert "amendments_applied" not in without["meta"]
     assert canon(with_am) == canon(without)
+
+
+def test_the_model_line_names_every_status(tmp_path):
+    """The statuses are the reader's (pdfreader --amend). `model` says applied and offered, and names any other
+    status with its count rather than leaving it out of the sum."""
+    from pdfdrill import commands as C
+    from pdfdrill.sidecar import Sidecar
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    sc = Sidecar(pdf)
+    sc.set_evidence("model_object_counts", {"Equation": 2, "Amendment": 4})
+    sc.set_evidence("model_source", "pdfreader-test")
+    sc.set_evidence("model_path", "model.docmodel.json")
+    sc.set_evidence("model_amendments", {"applied": 2, "candidate": 1, "withdrawn": 1})
+    out = C._format_model(sc)
+    assert "AMENDED: 2 place(s) the reader corrected (applied), 1 offered and not applied" in out
+    assert "Other status: 1 withdrawn." in out
+    sc.set_evidence("model_amendments", {})
+    assert "AMENDED" not in C._format_model(sc)
