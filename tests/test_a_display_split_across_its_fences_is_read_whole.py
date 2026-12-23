@@ -503,14 +503,17 @@ def test_a_pair_of_tall_brackets_over_its_display_takes_the_c_reading(monkeypatc
     assert _spliced(monkeypatch, ours, c, (500, 690, 400, 100)) == (1, [c])
 
 
-@pytest.mark.parametrize("c_text, n", [
+@pytest.mark.parametrize("inner, c_text, n", [
     # a sum over its limit read as a binomial is no fraction ours lost
-    (r"\[ A^{\mathrm{total}}=\sum_{R_{i}\in\mathrm{Left}}A(R_{i})=A\binom{\bigoplus R_{i}}{i}. \]", 0),
-    # a binomial coefficient still is one
-    (r"\[ A^{\mathrm{total}}=\sum_{R_{i}\in\mathrm{Left}}A(R_{i})=A\binom{n}{i}. \]", 1)])
-def test_an_operator_over_its_limit_read_as_a_binomial_is_no_fraction(monkeypatch, c_text, n):
+    (r"\bigoplus\limits_{i} R_{i}",
+     r"\[ A^{\mathrm{total}}=\sum_{R_{i}\in\mathrm{Left}}A(R_{i})=A\binom{\bigoplus R_{i}}{i}. \]", 0),
+    # a binomial coefficient still is one, where ours read it flat (as `\bigl(q2\bigr)` for `\tbinom{q}{2}`).
+    # Ours has no `\bigoplus\limits` here: a C reading that drops a limit ours read is refused for that alone.
+    (r"n\,i",
+     r"\[ A^{\mathrm{total}}=\sum_{R_{i}\in\mathrm{Left}}A(R_{i})=A\binom{n}{i}. \]", 1)])
+def test_an_operator_over_its_limit_read_as_a_binomial_is_no_fraction(monkeypatch, inner, c_text, n):
     """1511.08771 p73: ours `A\\,\\Biggl(\\bigoplus\\limits_{i} R_{i}\\Biggr)`, the C route `A\\binom{\\bigoplus R_{i}}{i}`"""
-    ours = [_ln(1, r"\[ A^{\mathrm{total}} = \sum\limits_{R_{i}\in\mathrm{Left}} A(R_{i}) = A\,\Biggl(\bigoplus\limits_{i} R_{i}\Biggr)\,. \]",
+    ours = [_ln(1, r"\[ A^{\mathrm{total}} = \sum\limits_{R_{i}\in\mathrm{Left}} A(R_{i}) = A\,\Biggl(" + inner + r"\Biggr)\,. \]",
                 729, 1155, 616, 117)]
     assert _spliced(monkeypatch, ours, c_text, (729, 1155, 616, 117))[0] == n
 

@@ -369,7 +369,17 @@ _COVER = 0.5
 #: other (held-out lib:5ff8fa17ee85 p6, sdisoth2013 p6; T-0181 arm b). A
 #: flat 0.8 coverage instead cost arm (a) real gains (8fb4 p4, 58b0 p263).
 _SHARED = 0.2
-_OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|bigotimes|bigvee|bigwedge|lim|max|min|sup|inf)(?:\\limits)?\s*[_^]")
+#: `\nolimits` too: the C route writes `\prod\nolimits_{r=1}^{n}` inside a fraction, and those are limits it read
+_OPLIM = re.compile(r"\\(?:sum|prod|coprod|int|iint|oint|bigcup|bigcap|bigoplus|bigotimes|bigvee|bigwedge|lim|max|min|sup|inf)(?:\\(?:no)?limits)?\s*[_^]")
+_TEXT_GROUP = re.compile(r"\\(?:text|mathrm|textrm|mbox)\{([^{}]*)\}")
+_TEXT_WORD = re.compile(r"(?<![A-Za-z\\])([A-Za-z]{2,})\\ ")
+
+
+def _text_words(text) -> "collections.Counter":
+    """The words a reading sets as TEXT inside maths: in `\\text{..}` (`\\mathrm`, `\\mbox`) or followed by `\\ `."""
+    t = text or ""
+    return collections.Counter([w for g in _TEXT_GROUP.findall(t) for w in re.findall(r"[A-Za-z]{2,}", g)]
+                               + _TEXT_WORD.findall(t))
 #: a fraction or a binomial: held-out lib:2e7715ad935a p202 read
 #: `\bigl(q2\bigr)` where the C route has `\tbinom{q}{2}` (glyphdrill3-66)
 _FRAC = re.compile(r"\\[dt]?(?:frac|binom)(?![A-Za-z])")
@@ -780,6 +790,18 @@ def splice(pdf: Path, data: dict) -> tuple:
             # ...AND NOT A READING THAT HUNG A WHOLE DISPLAY AS A SCRIPT (`hung_display`): a parser fault of the C
             # route, and ours, broken as it may be, sets the display's own baseline.
             if hung_display(c.get("text")):
+                continue
+            # ...AND NOT A READING THAT LOST LIMITS OURS READ on a big operator: 73753d3e p8 (outside) set
+            # `\Bigl( .. + \sum\limits_{\ell(\tau')<\ell(\tau)} .. \Bigr)`, the C route a `\binom` with a bare
+            # `\sum\quad`, its limits made the binomial's lower row. The judge (inkdrill 2ee9aa0, 305 outside pages):
+            # page 0 -> 2 findings; the guard refuses 5 of 195 splices, the 2 there and 3 the judge called equal.
+            if (len(_OPLIM.findall(c.get("text") or ""))
+                    < sum(len(_OPLIM.findall(lines[i].get("text") or "")) for i in mine)):
+                continue
+            # ...AND NOT A READING THAT TOOK A WORD OURS SET AS TEXT for maths: e1ccf949 p26 (outside), three cases
+            # blocks whose `if\ d_{\alpha}(..)` the C route wrote `ifd_{\alpha}(..)`, the word in maths italics.
+            # Judge: page 0 -> 2 findings; the guard refuses 7 of 195 splices, the 3 there and 4 the judge called equal.
+            if sum((_text_words(lines[i].get("text")) for i in mine), collections.Counter()) - _text_words(c.get("text")):
                 continue
             # ...AND NOT A READING THAT LOST A RELATION ours read: a display's
             # `=`, `<`, `\leq`, `\in` carry what it says, and a C reading with
