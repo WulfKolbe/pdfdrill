@@ -294,3 +294,39 @@ def test_at_one_score_the_formula_that_takes_less_from_the_prose_wins():
     src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
     merge.merge_inline(page, src, tex, {})
     assert page["lines"][0]["text"].endswith(r"dividing it by 2, $B_X$ contains"), page["lines"][0]["text"]
+
+
+def test_one_pdf_formula_that_is_several_of_the_authors():
+    r"""The reader joins what the author wrote apart: `$\mathbb{P}, \mathbb{E},$` for `$\mathbb{P}$, $\mathbb{E}$,`,
+    `$\text{level}\text{-}d$` for `level-$d$`, `$(\mu$-semistable)` for `($\mu$-semistable)` (73 census refusals).
+    A formula the author's prose cannot fill out stays as read."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"are denoted by $\mathbb{P}$, $\mathbb{E}$, and $\mathbb{V}$ respectively.",
+                     r"The first level-$d$ inequality was",
+                     r"is stable ($\mu$-semistable) if",
+                     r"take $x$ and $y$ here", r"unramified outside $\mathfrak{p}$,", r"$\Xi$ is"])
+    page = {"lines": [_line(r"are denoted by $\mathbb{P}, \mathbb{E},$ and $\mathbb{V}$ respectively.", 100),
+                      _line(r"The first $\text{level}\text{-}d$ inequality was", 200),
+                      _line(r"is stable $(\mu$-semistable) if", 300),
+                      _line(r"take $x + y$ here", 400),
+                      _line(r"unramified outside $\mathfrak{p},\,\Xi$ is", 500)]}
+    src = {"page_height": 2750, "lines": [_line("", 100 * i, n=i + 2) for i in range(1, 5)] + [
+        {"text": "", "type": "text", "source_line": n, "region": {"top_left_x": 100, "top_left_y": 500, "width": 1500,
+                                                                 "height": 40}} for n in (7, 8)]}
+    merge.merge_inline(page, src, tex, {})
+    got = [l["text"] for l in page["lines"]]
+    assert got[0] == r"are denoted by $\mathbb{P}$, $\mathbb{E}$, and $\mathbb{V}$ respectively.", got[0]
+    assert got[1] == r"The first level-$d$ inequality was", got[1]
+    assert got[2] == r"is stable ($\mu$-semistable) if", got[2]
+    assert got[3] == r"take $x + y$ here", got[3]                  # `+` is not the author's `and`
+    assert got[4] == r"unramified outside $\mathfrak{p}$, $\Xi$ is", got[4]   # the source's line break is a space
+
+
+def test_a_formula_over_two_source_lines_is_one_line_of_the_reading():
+    r"""An author's formula that runs over two source lines kept the line break in the reading's line (6 census
+    lines: `$K_X - f^{\ast} K_Y \equiv` / `K_{X/Y}$`); in a line of the reading it is a space."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"Since $K_X - f^* K_Y \equiv", r"K_{X/Y}$, we get"])
+    page = {"lines": [_line(r"Since $K_{X} - f^{\ast} K_{Y} \equiv K_{X/Y}$, we get", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3), _line("", 100, n=4)]}
+    assert merge.merge_inline(page, src, tex, {}) == 1
+    assert page["lines"][0]["text"] == r"Since $K_X - f^* K_Y \equiv K_{X/Y}$, we get", page["lines"][0]["text"]

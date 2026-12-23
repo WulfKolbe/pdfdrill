@@ -645,6 +645,87 @@ def inline_formulas(tex: str) -> list[tuple[int, int, str]]:
     return out
 
 
+def _source_spans(tex: str) -> tuple[str, list[tuple[int, int]]]:
+    """The source with its comments blanked, and the (start, end) of each formula `inline_formulas` lists, in its
+    order: the author's prose between two formulas is read from here."""
+    body = "\n".join(_COMMENT.sub(lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), ln) for ln in tex.split("\n"))
+    return body, [(m.start(), m.end()) for m in _INLINE_SRC.finditer(body)]
+
+
+#: the author's prose a split writes back: words, spaces and plain punctuation only, never a command or a brace
+_PLAIN = re.compile(r"[^\\{}$%~&#^_]{0,40}")
+
+
+def _split(text: str, pos: int, m, idxs: list, keyed: dict, body: str, spans: list):
+    """ONE PDF FORMULA THAT IS SEVERAL OF THE AUTHOR'S: `$\\mathbb{P}, \\mathbb{E},$` is the author's `$\\mathbb P$,
+    $\\mathbb E$`, `$\\text{level}\\text{-}d$` the author's `level-$d$` (73 census refusals). Up to four consecutive
+    formulas of the boxed source lines with the author's plain prose between them, and the author's prose beside them
+    for the PDF's tokens at either edge, read as the PDF's formula: no token of the author's the PDF lacks, at most two
+    misread, the best one alone. (prose kept before it, the text written, the position after it), or None."""
+    import difflib
+    k = _key(m.group(1))
+    if len(k) < 2:
+        return None
+    have = set(idxs)
+    found = []
+    for f in idxs:
+        for g in range(f, f + 4):
+            if g not in have or not keyed[g][1] or g >= len(spans):
+                break
+            J, parts, ok = [], [], True
+            for x in range(f, g + 1):
+                if x > f:
+                    prose = body[spans[x - 1][1]:spans[x][0]]
+                    if "\n\n" in prose or not _PLAIN.fullmatch(prose):
+                        ok = False
+                        break
+                    J += [_SAME.get(t, t) for t in _TOKEN.findall(prose) if t not in _NEUTRAL]   # its comma too
+                    parts.append(re.sub(r"\s+", " ", prose))   # a line break of the source is a space here
+                J += keyed[x][1]
+                parts.append("$" + re.sub(r"\s*\n\s*", " ", re.sub(r"[,.;\s]+$", "", keyed[x][0])) + "$")
+            if not ok:
+                break
+            ops = difflib.SequenceMatcher(None, k, J, autojunk=False).get_opcodes()
+            if any(t == "insert" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
+                                                          if t == "replace") > 2:
+                continue
+            pre = post = ""
+            edge = 0
+            for t, i1, i2, j1, j2 in ops:
+                if t != "delete":
+                    continue
+                if i1 == 0:                              # the PDF's first tokens: the author's prose before
+                    side = body[max(0, spans[f][0] - 60):spans[f][0]]
+                    cut = _edge_in_prose(side, k[i1:i2], True)
+                    if cut is None or not _PLAIN.fullmatch(side[cut:]):
+                        ok = False
+                        break
+                    pre = re.sub(r"\s+", " ", side[cut:])
+                elif i2 == len(k):                       # its last: the author's prose after
+                    side = body[spans[g][1]:spans[g][1] + 60]
+                    cut = _edge_in_prose(side, k[i1:i2], False)
+                    if cut is None or not _PLAIN.fullmatch(side[:cut]):
+                        ok = False
+                        break
+                    post = re.sub(r"\s+", " ", side[:cut])
+                else:
+                    ok = False                           # a token inside that the author lacks: another formula
+                    break
+                edge += i2 - i1
+            if not ok or (g == f and not pre and not post):
+                continue                                 # one formula and nothing beside it: the single rule's case
+            same = sum(i2 - i1 for t, i1, i2, *_ in ops if t == "equal")
+            score = 2.0 * (same + edge) / (len(k) + len(J) + edge)
+            if score >= INLINE_AGREE:
+                found.append((score, pre + "".join(parts) + post))
+    found.sort(key=lambda t: -t[0])
+    if not found or len(found) > 1 and found[1][0] == found[0][0] and found[1][1] != found[0][1]:
+        return None
+    tail = re.search(r"[,.;]\s*$", m.group(1))
+    written = found[0][1] + (tail.group(0).strip() if tail and not found[0][1].endswith(tail.group(0).strip()) else "")
+    return text[pos:m.start()], written, m.end()
+
+
 def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=None,
                  window: set | None = None) -> int:
     """Give each inline formula of a text line of `page` the author's formula it reads as, among the inline formulas
@@ -660,6 +741,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     high = [(n, b) for n, b in sboxes if b[3] - b[1] > tall]
     sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
     done, keyed = 0, {}
+    sbody, spans = _source_spans(tex) if window is None else ("", [])   # not `body`: the loop names a formula so
     for l in page["lines"]:
         if l.get("type") not in _PROSE or "$" not in (l.get("text") or ""):
             continue
@@ -673,9 +755,10 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
             if lines:
                 break
         # keyed AFTER the author's macros are expanded: the PDF shows `\|y\|`, the source says `\norm{y}`
-        cands = []
+        cands, idxs = [], []
         for f, (a, b, inner) in enumerate(formulas):
             if any(a <= n <= b for n in lines):
+                idxs.append(f)
                 if f not in keyed:
                     # a link the author wraps round a symbol (`\hyperref[eqn-small-const]{\lambda}`) is not maths
                     body = _HYPERREF.sub("", latex_source.expand_math(inner.strip(), macros))
@@ -696,6 +779,8 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                 got = _take(text, pos, ms[i], ms[j], cands, window)
                 if got is not None:
                     break
+            if got is None and window is None:
+                got, j = _split(text, pos, ms[i], idxs, keyed, sbody, spans), i
             if got is None:
                 i += 1
                 continue
@@ -735,7 +820,7 @@ def _take(text: str, pos: int, m0, m1, cands, window):
     (_, before, after_cut, tail, _), inner, _ = fits[0]
     # the PDF's punctuation, not the source's: the source's comma may sit outside its `$`, or the formula
     # may be another occurrence of the same symbols (`$\Phi^0,\Psi^0,$` against `$\Phi^{0}, \Psi^{0}$ are`)
-    body = re.sub(r"[,.;\s]+$", "", inner)
+    body = re.sub(r"\s*\n\s*", " ", re.sub(r"[,.;\s]+$", "", inner))   # a source line break is a space here
     return before, "$" + body + (tail.group(0).strip() if tail else "") + "$", m1.end() + after_cut
 
 
