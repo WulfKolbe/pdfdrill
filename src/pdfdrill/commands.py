@@ -2263,6 +2263,92 @@ def _write_glyph_lines(pdf: Path) -> bool:
     return True
 
 
+def _write_pdfreader_lines(pdf: Path) -> bool:
+    """pdfreader's reading, as the born-digital default (D-13: pdfreader replaces pdfdrill's own PDF reading, and
+    pdfdrill starts at lines.json; owner, 2026-12-21).
+
+    pdfreader writes `<stem>.lines.json` into its working directory, so it runs in `<blob_dir>/pdfreader/` and the
+    reading is copied to the path every consumer reads. It reads a born page from the PDF's own text stream, or
+    with its glyph route where the stream reads under half the maths it found, and it never buys a reading: a
+    reading whose route is not local is refused rather than served. Returns False with one stderr line naming the
+    reason whenever the glyph reader has to read instead (no binary, a failed run, no text layer).
+
+    pdfreader's result (the route each page took) is kept beside its reading and printed in the model report."""
+    from . import pdfreader_info
+    from .sidecar import blob_dir_for
+    if _lines_json_path(pdf).exists():
+        return False
+    b = pdfreader_info.binary()
+
+    def fall_back(why: str) -> bool:
+        print(f"pdfdrill: {why}; reading with the glyph reader", file=sys.stderr)
+        return False
+
+    if b is None:
+        return fall_back(pdfreader_info.why_unavailable().split(":")[0])
+    from .word_boxes import has_text_layer
+    if not has_text_layer(pdf):
+        return False                                 # a scan: not this lane's (the glyph reader declines it too)
+    work = blob_dir_for(pdf)[0] / "pdfreader"
+    try:
+        work.mkdir(parents=True, exist_ok=True)
+        got = work / f"{pdf.stem}.lines.json"
+        if got.exists():
+            got.unlink()                             # our own output of an earlier run: never served stale
+        run = subprocess.run([str(b), str(pdf.resolve())], cwd=work, capture_output=True, text=True,
+                             errors="replace", timeout=1800)
+        res = json.loads(run.stdout.strip().splitlines()[-1]) if run.stdout.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:
+        return fall_back(f"pdfreader failed ({type(e).__name__})")
+    if res.get("status") not in ("read", "cached") or not got.exists():
+        return fall_back(f"pdfreader did not read the PDF (status {res.get('status')!r})")
+    routes = [str(r.get("route") or "") for r in (res.get("route") or []) if isinstance(r, dict)]
+    if any(not r.startswith("local-") for r in routes) or res.get("requests"):
+        return fall_back("pdfreader's reading was not local")
+    try:
+        data = json.loads(got.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fall_back("pdfreader's lines.json did not parse")
+    if sum(len(pg.get("lines") or []) for pg in data.get("pages", [])) < 2:
+        return fall_back("pdfreader found no text layer")
+    try:
+        from . import model_io
+        model_io._atomic_write(_lines_json_path(pdf), json.dumps(data))
+    except Exception:                                # noqa: BLE001
+        return False
+    try:                                             # pdfreader's own account, for the model report
+        (work / "result.json").write_text(json.dumps(res), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+def _pdfreader_route_note(pdf: Path, source: str) -> str:
+    """`pdfreader-9eda25b (local-stream 12 pages, local-gd3 1 page)`: the reader and the route each page took, from
+    the result pdfreader printed when it wrote this reading; "" when the reading is not pdfreader's."""
+    from collections import Counter
+    from .sidecar import blob_dir_for
+    if not str(source).startswith("pdfreader"):
+        return ""
+    try:
+        res = json.loads((blob_dir_for(pdf)[0] / "pdfreader" / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return str(source) + _unmeasured_reader(source)
+    said = Counter(str(r.get("route") or "?") for r in (res.get("route") or []) if isinstance(r, dict))
+    note = "%s (%s)" % (source, ", ".join(f"{r} {n} page{'s' if n != 1 else ''}" for r, n in sorted(said.items())))
+    return note + _unmeasured_reader(source)
+
+
+def _unmeasured_reader(source: str) -> str:
+    """`; NOT the measured pdfreader-9eda25b` when the reading came from another pdfreader commit: a later binary
+    may read differently, and the lane's numbers were measured on one commit."""
+    from .pdfreader_info import MEASURED_READER
+    sha = str(source).split("-", 1)[1] if "-" in str(source) else ""
+    if sha and (sha.startswith(MEASURED_READER) or MEASURED_READER.startswith(sha)):
+        return ""
+    return f"; NOT the measured pdfreader-{MEASURED_READER}"
+
+
 def _write_born_digital_lines(pdf: Path) -> bool:
     """Born-digital TEXT-LAYER route: read the PDF's own text layer with
     **pdfminer.six** (pdfplumber fallback) and write a MathPix-shape
@@ -2291,7 +2377,7 @@ def _write_born_digital_lines(pdf: Path) -> bool:
     # and the extra characters are LaTeX, not duplication: with control words
     # and delimiters stripped, both readings match the page's own text
     # (pdftotext 65,939 / chars 65,920 / glyph 64,306 — ratios 1.00 and 0.98).
-    if _write_glyph_lines(pdf):
+    if _write_pdfreader_lines(pdf) or _write_glyph_lines(pdf):
         return True
     # PRODUCER POLICY (the cheapest signal — pdfinfo — decides the lane BEFORE
     # any parsing). Some writers emit font subsets this lane mishandles;
@@ -8194,6 +8280,7 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     sc.set_evidence("model_object_counts", by_type)
     sc.set_evidence("model_equations_with_cdn", eq_with_cdn)
     sc.set_evidence("model_source", lines_source)
+    sc.set_evidence("born_digital_reader", _pdfreader_route_note(pdf, lines_source))
     try:                                         # the reading's own frame, as the crops were made in it
         from docmodel.main import declared_px_per_pt
         sc.set_evidence("model_px_per_pt", declared_px_per_pt(json.loads(lines_path.read_text())))
@@ -8455,6 +8542,9 @@ def _format_model(sc: Sidecar, built: bool = True) -> str:
     lane = str(sc.get_evidence("lane_policy") or "")
     if lane:
         pua_note = "\nLANE: " + lane + pua_note
+    reader = str(sc.get_evidence("born_digital_reader") or "")
+    if reader:
+        pua_note = "\nREAD BY: " + reader + pua_note
     if built:
         head = f"Built unified model: {total} objects ({top}). "
         where = f"Stored at {sc.get_evidence('model_path')}."

@@ -36,6 +36,10 @@ from . import config
 
 #: the pdfreader trunk commit this module was measured against (coordinator, 2026-12-21)
 PINNED = "ad4a3a5"
+#: the pdfreader commit whose readings the born-digital lane was measured on (two-reader census, 87 outside pages,
+#: 2026-12-23: 2875 inline and 294 displays merged against the glyph reader's 2659 and 297, at 0.04 s a page against
+#: 0.66); a reading from any other commit is served, and the model report says it was not measured
+MEASURED_READER = "db70588"
 #: the built trunk next to the user's home; tests point it elsewhere
 SIBLING = Path.home() / "pdfreader" / "build" / "pdfreader"
 
