@@ -29,3 +29,12 @@ def test_only_a_unanimous_positive_declaration_counts():
     assert declared_px_per_pt({"pages": [{"px_per_pt": 3.47}, {"px_per_pt": 5.555556}]}) is None
     assert declared_px_per_pt({"pages": [{"px_per_pt": 0}]}) is None
     assert declared_px_per_pt({"pages": []}) is None
+
+
+def test_a_page_that_names_no_image_is_named_as_pdfdrill_crops_it():
+    """Every crop of the model is asked for by the page image's name; a reading pdfreader wrote beside the PDF names
+    none on its text-stream pages, and each equation had an empty crop. Named `<stem>-<NN>`; a named page keeps its."""
+    from docmodel.main import name_page_images
+    reading = {"pages": [{"page": 1}, {"page": 12, "image_id": "own-12"}]}
+    assert name_page_images(reading, "/x/acta.lines.json") == 1
+    assert [p["image_id"] for p in reading["pages"]] == ["acta-01", "own-12"]

@@ -87,6 +87,24 @@ def declared_px_per_pt(lines_json: dict) -> "float | None":
     return said.pop() if len(said) == 1 else None
 
 
+def name_page_images(lines_json: dict, lines_path: str) -> int:
+    """Name each page's image `<stem>-<NN>` where the reading names none, as the glyph reader names it; returns how
+    many were named. Every crop of the model is asked for by that name: pdfreader's text-stream pages name none, and
+    a reading pdfreader wrote beside the PDF (the drillui add) gave every equation an empty crop. A page that names
+    its image keeps its own."""
+    stem = os.path.basename(lines_path)
+    for suffix in (".lines.json", ".json"):
+        if stem.endswith(suffix):
+            stem = stem[: -len(suffix)]
+            break
+    named = 0
+    for pg in lines_json.get("pages") or []:
+        if isinstance(pg, dict) and not pg.get("image_id") and isinstance(pg.get("page"), int):
+            pg["image_id"] = f"{stem}-{pg['page']:02d}"
+            named += 1
+    return named
+
+
 def run(
     lines_path: str,
     config_path: str,
@@ -98,6 +116,7 @@ def run(
     with open(lines_path, "r", encoding="utf-8") as f:
         lines_json = json.load(f)
     print(f"[main] loaded {lines_path}", file=sys.stderr)
+    name_page_images(lines_json, lines_path)
 
     # ----- Step 2: prepare Document and ingest the raw stream -----
     doc = Document()
