@@ -41,9 +41,9 @@ from . import config
 PINNED = "ad4a3a5"
 #: the pdfreader commit whose readings the born-digital lane was measured on (two-reader census, 87 outside pages,
 #: 2026-12-23, the release copy, static: 3029 inline and 294 displays merged against the glyph reader's 2664 and
-#: 297, at 0.04 s a page against 0.85); a reading from any other commit is served, and the model report says it was
-#: not measured
-MEASURED_READER = "57a555a"
+#: 297, at 0.09 s a page against 0.74; e08e95e reads every page and every merged line as 57a555a did); a reading
+#: from any other commit is served, and the model report says it was not measured
+MEASURED_READER = "e08e95e"
 #: the release copy next to the user's home: replaced only by a clean build of a pushed commit
 RELEASE = Path.home() / "pdfreader" / "build" / "release" / "pdfreader"
 #: the development build beside it, rewritten by every `make`; tests point both elsewhere
