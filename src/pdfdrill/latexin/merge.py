@@ -558,7 +558,13 @@ _HYPERREF = latex_source.HYPERREF
 
 
 def _group(ts: list, i: int) -> int:
-    """The end of the argument starting at ts[i]: one token, or a braced group."""
+    """The end of the argument starting at ts[i]: one token, a braced group, or a command with the braced groups
+    it takes (`x^\\mathrm{f}_{i}`: the author's `{\\rm f}` comes out of the macros as `\\mathrm{f}`, unbraced)."""
+    if i < len(ts) and ts[i].startswith("\\") and ts[i][1:].isalpha():
+        j = i + 1
+        while j < len(ts) and ts[j] == "{":
+            j = _group(ts, j)
+        return j
     if i >= len(ts) or ts[i] != "{":
         return i + 1
     depth = 0

@@ -108,6 +108,17 @@ def test_the_key_reads_notation_alike_and_refuses_another_formula():
     assert merge._alike(k(r"\{F_{i}^{t}\}_{i}^{r}"), k(r"\{F^t_i\}_{i = 1}^r"))
 
 
+def test_a_superscript_set_by_a_command_is_put_after_the_subscript():
+    r"""The author's `{\rm f}` comes out of the macros as `\mathrm{f}`, unbraced: `x^\mathrm{f}_{i}` is the
+    reader's `x_{i}^{f}`. The superscript was taken to be `\mathrm` alone, so the order was not swapped (6 refusals
+    in 2 documents of an outside-page census)."""
+    k = merge._key
+    assert k(r"\mu^\mathrm{f}_{\beta_c}") == k(r"\mu_{\beta_{c}}^{f}")
+    assert k(r"x^\frac{1}{2}_{i}") == k(r"x_{i}^{\frac{1}{2}}")
+    assert k(r"x^\alpha_i") == k(r"x_i^\alpha")
+    assert not merge._alike(k(r"x^\mathrm{f}_{i}"), k(r"x_{f}^{i}"))
+
+
 def test_a_display_set_through_the_authors_alias_is_found():
     r"""`\beq .. \eeq` for `\begin{equation} .. \end{equation}`: every display of such a source was missed, and a
     page whose ink agreed merged none of them. The alias is written out where it stands, so no line number moves."""
