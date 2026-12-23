@@ -12078,7 +12078,9 @@ def _join_cases(po: dict) -> None:
                      region={"top_left_x": a0, "top_left_y": b0, "width": a1 - a0, "height": b1 - b0},
                      cnt=[[a0, b0], [a1, b0], [a1, b1], [a0, b1]],
                      complete=all(q.get("complete", True) for q in parts),
-                     confidence=min(q.get("confidence", 1.0) for q in parts))
+                     # a row with no stated confidence (None, e.g. a C-route line) makes the join's unknown
+                     confidence=(None if any(q.get("confidence", 1.0) is None for q in parts)
+                                 else min(q.get("confidence", 1.0) for q in parts)))
         for key in ("_rels", "_row", "_after"):
             first.pop(key, None)
         gone = {id(q) for q in parts if q is not first}
@@ -12522,7 +12524,9 @@ def join_aligned_rows(data: dict) -> dict:
                 first["cnt"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
                 first["text"] = first["text_display"] = text
                 first["complete"] = all(r.get("complete", True) for r in rs)
-                first["confidence"] = min(r.get("confidence", 1.0) for r in rs)
+                # a row that states no confidence (a C-route line: None) leaves the joined display's unknown
+                first["confidence"] = (None if any(r.get("confidence", 1.0) is None for r in rs)
+                                       else min(r.get("confidence", 1.0) for r in rs))
                 first["rules"] = [x for r in rs for x in r.get("rules", [])]
                 drop.update(id(r) for r in rs[1:])
                 a = b

@@ -582,6 +582,10 @@ def _c_line(first: dict, c: dict, who: str, ours: list) -> dict:
               type="math", region=dict(c["region"]),
               cnt=[[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
               deferred_glyphs=[], complete=True,
+              # the C route states no confidence; ours' (copied with `first`) is ours' verdict on ours' text, and a 0.0
+              # there (a line ours left incomplete) said "certainly wrong" of the C reading (71 of 195 spliced lines on
+              # 305 outside pages). Unknown is null (coordinator's ruling, 2026-12-23).
+              confidence=None, confidence_rate=None,
               drill=dict(first.get("drill") or {}, source="c-route " + who, replaced=[ln.get("id") for ln in ours]))
     return nl
 

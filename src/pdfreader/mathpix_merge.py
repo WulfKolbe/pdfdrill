@@ -46,7 +46,7 @@ class Entry:
     kind: str                      # text, math, diagram, table, ...
     region: tuple[float, float, float, float]   # pixels, y down
     text: str                      # LaTeX for math and tables, else plain
-    confidence: float
+    confidence: "float | None"     # None: the reading states none (unknown, never 0.0 = certainly wrong)
 
     @property
     def is_table(self) -> bool:
@@ -78,7 +78,8 @@ class Reference:
     def best(self, page: int, rect_pts, page_height_pts: float,
              min_confidence: float = 0.0) -> Entry | None:
         for e in self.covering(page, rect_pts, page_height_pts):
-            if e.confidence >= min_confidence and e.text.strip():
+            # an unknown confidence passes no floor but zero
+            if ((e.confidence >= min_confidence) if e.confidence is not None else min_confidence <= 0) and e.text.strip():
                 return e
         return None
 
@@ -109,7 +110,7 @@ def load(path: str) -> Reference:
                 region=(x, y, x + float(reg["width"]),
                         y + float(reg["height"])),
                 text=str(line.get("text") or ""),
-                confidence=float(line.get("confidence") or 0.0)))
+                confidence=(None if line.get("confidence") is None else float(line["confidence"]))))
         if entries:
             by_page[pno] = entries
     return Reference(by_page=by_page)
