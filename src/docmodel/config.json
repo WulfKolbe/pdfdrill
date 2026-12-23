@@ -121,6 +121,12 @@
     "procOrder": 1000
   },
   {
+    "title": "AmendmentProcessor",
+    "type": "application/python",
+    "classname": "AmendmentProcessor",
+    "procOrder": 1001
+  },
+  {
     "op": "mutator",
     "classname": "Dehyphenate"
   },

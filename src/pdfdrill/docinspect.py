@@ -590,6 +590,10 @@ def collect_elements(model: dict, sidx: dict, *, with_blobs: bool = False):
             ],
         }
         # type-specific payloads used by reflow + inspector
+        if obj["type"] == "Amendment":
+            # T-0217: a place the reader corrected (or offered to), with what stood there before -- the undo
+            rec.update({k: pr.get(k) for k in ("status", "field", "span", "before", "value", "source", "judge",
+                                                "ink_before", "ink_after", "line_id", "host") if k in pr})
         if obj["type"] in ("Formula", "Equation"):
             rec["latex"] = pr.get("latex", "")
             rec.update(_author_latex(obj))

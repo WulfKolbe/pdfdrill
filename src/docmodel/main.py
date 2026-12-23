@@ -135,6 +135,9 @@ def run(
     # "mathpix" — recorded in HANDOVER rather than papered over, because the
     # value here selects a COORDINATE SYSTEM and both names mean pixels.
     doc.meta["source"] = declared_source(lines_json) or "mathpix"
+    # T-0217: the reader's own record of the amendment runs applied to this reading (pdfreader --amend)
+    if lines_json.get("amendments_applied"):
+        doc.meta["amendments_applied"] = lines_json["amendments_applied"]
     _ppt = declared_px_per_pt(lines_json)
     if _ppt:
         doc.meta["px_per_pt"] = _ppt

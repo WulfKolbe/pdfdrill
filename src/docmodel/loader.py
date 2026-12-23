@@ -53,6 +53,8 @@ DEFAULT_REGISTRY: dict[str, str] = {
     "UnclaimedLineProcessor":      "docmodel.modules.unclaimed",
     "DocumentFlowProcessor":       "docmodel.modules.document_flow",
     "DocumentStructureProcessor":  "docmodel.modules.document_structure",
+    # 1001: the corrections a reader made (pdfreader --amend), with their undo (D-19, T-0217)
+    "AmendmentProcessor":          "docmodel.modules.amendment",
 }
 
 

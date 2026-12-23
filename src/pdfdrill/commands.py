@@ -8287,6 +8287,14 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
     sc.set_evidence("model_path", str(model_path.relative_to(sc.pdf_path.parent)))
     sc.set_evidence("model_object_counts", by_type)
     sc.set_evidence("model_equations_with_cdn", eq_with_cdn)
+    # T-0217: the corrections the reader made in this reading (pdfreader --amend), by status -- each is an
+    # `Amendment` object in the model, with its before value, so it can be seen and undone
+    _am: dict[str, int] = {}
+    for o in objects:
+        if o["type"] == "Amendment":
+            _st = str((o.get("props") or {}).get("status") or "unstated")
+            _am[_st] = _am.get(_st, 0) + 1
+    sc.set_evidence("model_amendments", _am)
     sc.set_evidence("model_source", lines_source)
     sc.set_evidence("born_digital_reader", _pdfreader_route_note(pdf, lines_source))
     try:                                         # the reading's own frame, as the crops were made in it
@@ -8553,6 +8561,12 @@ def _format_model(sc: Sidecar, built: bool = True) -> str:
     reader = str(sc.get_evidence("born_digital_reader") or "")
     if reader:
         pua_note = "\nREAD BY: " + reader + pua_note
+    am = sc.get_evidence("model_amendments", None) or {}
+    if am:
+        # T-0217: what the reader corrected is said, and where its undo is
+        pua_note += ("\nAMENDED: %d place(s) the reader corrected (applied), %d offered and not applied; each is an "
+                     "`Amendment` object in the model with its `before` value (the undo), its source and the "
+                     "judge's ink before and after." % (am.get("applied", 0), am.get("candidate", 0)))
     if built:
         head = f"Built unified model: {total} objects ({top}). "
         where = f"Stored at {sc.get_evidence('model_path')}."
