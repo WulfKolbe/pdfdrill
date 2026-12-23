@@ -741,6 +741,7 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
     high = [(n, b) for n, b in sboxes if b[3] - b[1] > tall]
     sboxes = [(n, b) for n, b in sboxes if b[3] - b[1] <= tall]
     done, keyed = 0, {}
+    texlines = tex.split("\n")
     sbody, spans = _source_spans(tex) if window is None else ("", [])   # not `body`: the loop names a formula so
     for l in page["lines"]:
         if l.get("type") not in _PROSE or "$" not in (l.get("text") or ""):
@@ -754,6 +755,14 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                     lines.add(n)
             if lines:
                 break
+        # TeX breaks a paragraph into lines at its `\\par`, and SyncTeX names the lines so made by the line of the blank
+        # that ended it: a paragraph the author wrote on one long source line has its formulas there, one line up
+        for n in list(lines if window is None else ()):
+            if isinstance(n, int) and 1 <= n <= len(texlines) and not texlines[n - 1].strip():
+                k = n - 1
+                while k >= 1 and texlines[k - 1].strip() and n - k <= 40:
+                    lines.add(k)
+                    k -= 1
         # keyed AFTER the author's macros are expanded: the PDF shows `\|y\|`, the source says `\norm{y}`
         cands, idxs = [], []
         for f, (a, b, inner) in enumerate(formulas):

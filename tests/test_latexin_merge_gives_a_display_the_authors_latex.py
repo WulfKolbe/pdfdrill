@@ -341,3 +341,16 @@ def test_a_letter_read_as_another_is_another_formula():
     src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
     assert merge.merge_inline(page, src, tex, {}) == 1
     assert page["lines"][0]["text"] == r"Let $\mathcal{O}_{X} (m)$ be ample and $x \in [0,\infty)$.", page["lines"][0]["text"]
+
+
+def test_a_paragraph_is_named_by_the_blank_line_that_ends_it():
+    r"""TeX breaks a paragraph into lines at its `\par`; SyncTeX names those lines by the blank source line that ended
+    the paragraph. A paragraph the author wrote on one long source line had its formulas one line above every box
+    (an outside page: `Given a $C^*$-algebra $A$, ...` refused, 'no $ formula on the boxed source lines')."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", "",
+                     r"Given a $C^*$-algebra $A$, its completion $\overline{A}^{T(A)}$ is a factor.", "", "Next."])
+    page = {"lines": [_line(r"Given a $C^{\ast}$-algebra $A,$ its completion $\overline{A}^{T (A)}$ is a factor.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=5)]}
+    assert merge.merge_inline(page, src, tex, {}) == 3, page["lines"][0]["text"]
+    assert page["lines"][0]["text"] == r"Given a $C^*$-algebra $A,$ its completion $\overline{A}^{T(A)}$ is a factor.", \
+        page["lines"][0]["text"]
