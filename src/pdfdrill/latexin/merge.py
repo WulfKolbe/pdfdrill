@@ -640,10 +640,21 @@ def _primes(ts: list) -> list:
     return out
 
 
+#: the operator names TeX prints in upright letters (`\log` is "log" on the page): a reader that sets the word as
+#: prose between two pieces of maths (`$x\geq$ log${}_{1/p}n$` for the author's `$x \ge \log_{1/p} n$`) reads the
+#: letters, so the command keys as its letters on both sides
+_OPERATOR_NAMES = frozenset(
+    "arccos arcsin arctan arg cos cosh cot coth csc deg det dim exp gcd hom inf ker lg lim liminf limsup ln log max "
+    "min sec sin sinh sup tan tanh Pr".split())
+
+
 def _key(m: str) -> list[str]:
     out = []
     for t in _scripts_in_order(_primes(_TOKEN.findall(m))):
         t = _SAME.get(t, t)
+        if t[:1] == "\\" and t[1:] in _OPERATOR_NAMES:
+            out.extend(t[1:])
+            continue
         if t not in _NEUTRAL:
             out.append(t)
     while out and out[-1] in (",", ".", ";"):

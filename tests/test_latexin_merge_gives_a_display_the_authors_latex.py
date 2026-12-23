@@ -425,6 +425,27 @@ def test_a_reading_in_mathpix_delimiters_is_merged_too():
     assert page["lines"][0]["text_pdf"] == r"Let \(\mathcal{O}_{X} (m)\) be ample on \(X\)."
 
 
+def test_an_operator_name_set_as_prose_joins_the_pieces_it_cut():
+    r"""A reader sets the author's `\log` as the word "log" between two pieces of maths: `$x\geq$ log${}_{1/p}n$` is
+    the author's one `$x \ge \log_{1/p} n$`. The run of pieces was read, but "log" keyed as three letters against
+    the author's one command, and the run was refused (a census of pdfreader readings, 12 formulas)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}",
+                     r"never take $x \ge \log_{1/p} n$ when $d\le \min(1,\log n)$ holds.", ""])
+    page = {"lines": [_line(r"never take \(x\geq\) log\({}_{1/p}n\) when \(d\leq\) min\((1,\) log \(n)\) holds.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 2, page["lines"][0]["text"]
+    assert page["lines"][0]["text"] == r"never take $x \ge \log_{1/p} n$ when $d\le \min(1,\log n)$ holds."
+
+
+def test_an_operator_name_is_no_licence_for_another():
+    r"""The letters stand for the command on both sides, so `\lim` is never taken for a PDF's `log`: a letter read as
+    another refuses, as it does for any formula."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"so $\lim_n a_n = 0$ here.", ""])
+    page = {"lines": [_line(r"so \(\log_{n}a_{n}=0\) here.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 0, page["lines"][0]["text"]
+
+
 def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
     r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
     `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the
