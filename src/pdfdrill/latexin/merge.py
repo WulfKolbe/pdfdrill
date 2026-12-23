@@ -546,6 +546,8 @@ _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge",
          "\\leftarrow": "\\gets", "\\colon": ":", "\\varleq": "\\le", "\\vargeq": "\\ge", "*": "\\ast", "\\bm": "\\boldsymbol", "\\cdots": "\\dots", "\\ldots": "\\dots", "\\dotsc": "\\dots",
          # the reader sets a bold or typewriter letter beside a formula as prose: `\textbf{x} $\in \mathbb{R}^n$`
          "\\textbf": "\\mathbf", "\\texttt": "\\mathtt", "\\textsf": "\\mathsf", "#": "\\#"}
+#: a source line that opens a display: SyncTeX names the paragraph's lines above it by this line
+_OPENS_DISPLAY = re.compile(r"\s*(\\\[|\$\$|\\begin\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign)\*?\})")
 #: an inline formula takes the author's only when this much of it matches
 INLINE_AGREE = 0.8
 
@@ -763,9 +765,11 @@ def merge_inline(page: dict, src_page: dict, tex: str, macros: dict, formulas=No
                 break
         # TeX breaks a paragraph into lines at its `\\par`, and SyncTeX names the lines so made by the line of the blank
         # that ended it: a paragraph the author wrote on one long source line has its formulas there, one line up. An
-        # argument TeX sets when it closes (`\\caption{..}` over lines, the `}` alone on the last) is named by its `}`
+        # argument TeX sets when it closes (`\\caption{..}` over lines, the `}` alone on the last) is named by its `}`,
+        # and the lines a display breaks off its paragraph by the line that opens the display (`\\[`)
         for n in list(lines if window is None else ()):
-            if isinstance(n, int) and 1 <= n <= len(texlines) and not texlines[n - 1].replace("}", "").strip():
+            if isinstance(n, int) and 1 <= n <= len(texlines) and (not texlines[n - 1].replace("}", "").strip()
+                                                                   or _OPENS_DISPLAY.match(texlines[n - 1])):
                 k = n - 1
                 while k >= 1 and texlines[k - 1].strip() and n - k <= 40:
                     lines.add(k)

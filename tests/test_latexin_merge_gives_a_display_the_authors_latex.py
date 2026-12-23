@@ -380,6 +380,19 @@ def test_a_caption_is_named_by_the_brace_that_closes_it():
         page["lines"][0]["text"]
 
 
+def test_the_lines_above_a_display_are_named_by_the_line_that_opens_it():
+    r"""A display breaks its paragraph: SyncTeX names the lines above it by the source line holding `\[`, which has no
+    `$` of its own (an outside page: `Now if $\mathbb{E}$ is ... on $U$, then` refused, 'no $ formula on the boxed
+    source lines')."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", "",
+                     r"Now if $\mathbb E$ is a $\hat{\mathbb Z}_p$-local system on $U$, then", r"\[", r"a = b", r"\]", "holds.", ""])
+    page = {"lines": [_line(r"Now if $\mathbb{E}$ is a $\hat{\mathbb{Z}}_{p}$-local system on $U$, then", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=5)]}
+    merge.merge_inline(page, src, tex, {})
+    assert page["lines"][0]["text"] == r"Now if $\mathbb E$ is a $\hat{\mathbb Z}_p$-local system on $U$, then", \
+        page["lines"][0]["text"]
+
+
 def test_one_formula_over_two_lines_is_cut_where_the_lines_break():
     r"""The reader ends a line with `$(K_{X} + B +$` and begins the next with `$N + M + P)$`; the author wrote
     `(K_X+B+N+M+P)` once. Each piece alone is a part of it and was refused; the two read together are it, and the
