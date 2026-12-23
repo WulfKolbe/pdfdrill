@@ -459,6 +459,21 @@ def _box(l: dict) -> tuple[float, float, float, float]:
             r.get("top_left_x", 0) + r.get("width", 0), r.get("top_left_y", 0) + r.get("height", 0))
 
 
+def _only_display(src_lines: list, n: int, a: int, b: int) -> bool:
+    """Whether source line `n` of the display on lines `a`..`b` holds the display and nothing else: a line after its
+    opening, and on its closing line no prose after the closing (a comma or full stop of the display's own kept)."""
+    if not 1 <= n <= len(src_lines):
+        return False
+    t = latex_source.COMMENT.sub(r"\1", src_lines[n - 1]).strip()
+    # the opening line is never the display's alone: TeX ends the paragraph above there, so that paragraph's lines carry
+    # its number (a display all on one line, `\[ .. \]`, gives a prose line no box at all)
+    if n == a:
+        return False
+    if n == b and not _CLOSES_DISPLAY.search(t):
+        return False
+    return True
+
+
 def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     """Give each display line of `page` (the PDF reading) the author's display it overlaps on `src_page` (latexin's
     reading of the same page). Returns the number of PDF lines merged. Changes `page` in place."""
@@ -469,6 +484,8 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     # display, 576-635 px against the PDF line's 576-636). A display all on one line keeps that line.
     by_env: dict[int, list] = {}
     inner: dict[int, list] = {}
+    pure: dict[int, list] = {}
+    src_lines = tex.split("\n")
     for sl in src_page["lines"]:
         n = sl.get("source_line")
         for k, (a, b, _) in enumerate(envs):
@@ -476,6 +493,8 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
                 by_env.setdefault(k, []).append(_box(sl))
                 if a < n <= b:
                     inner.setdefault(k, []).append(_box(sl))
+                if _only_display(src_lines, n, a, b):
+                    pure.setdefault(k, []).append(_box(sl))
                 break
     by_env.update(inner)
     # NO ONE SOURCE LINE IS A QUARTER PAGE TALL: the line where TeX ships a page out also carries the page's header and
@@ -486,9 +505,34 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     by_env = {k: bs for k, bs in by_env.items() if bs}
     boxes = {k: (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))
              for k, bs in by_env.items()}
+    # the box a line the reader typed as prose is measured against: built only from source lines that hold the display
+    # and nothing else. A display written on the line of its paragraph (`... the space spanned by \[ f(g)=\varphi g(v).
+    # \] ...`) has that paragraph's box, and prose lines inside it were taken for the display and folded away.
+    # and no box that lies on a source line outside every display: TeX ships a page out while it reads the closing line
+    # of a display set on the next page, and that line's box here is the footnotes and the footer (2397-2604 px, over
+    # the footnote's own line); a footnote line was taken for the display and the two below it were folded away
+    outside = [_box(sl) for sl in src_page["lines"]
+               if not any(a <= (sl.get("source_line") or 0) <= b for a, b, _ in envs)]
+    def _on_outside(bx):
+        return any(min(bx[3], o[3]) - max(bx[1], o[1]) > 0.5 * max(min(bx[3] - bx[1], o[3] - o[1]), 1)
+                   and min(bx[2], o[2]) - max(bx[0], o[0]) > 0 for o in outside)
+    pure = {k: [b for b in bs if b[3] - b[1] <= tall and not _on_outside(b)] for k, bs in pure.items()}
+    prose_boxes = {k: (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))
+                   for k, bs in pure.items() if bs}
+    # and only a box about as tall as the display's rows: SyncTeX gives a display's closing line (`$$`) a box of
+    # paragraph material too (645 px on a page whose prose lines are 44, the display itself on the next page), and the
+    # prose lines inside it were folded away. A row may stand twice a prose line's height (fractions, sums), and a
+    # display of one or two rows is allowed three.
+    hs = sorted(_box(l)[3] - _box(l)[1] for l in page["lines"] if l.get("type") == "text")
+    h_line = hs[len(hs) // 2] if hs else 40.0
+    for k in list(prose_boxes):
+        rows = envs[k][2].count("\\\\") + 1
+        if prose_boxes[k][3] - prose_boxes[k][1] > 2 * h_line * max(3, rows + 1):
+            del prose_boxes[k]
     merged, done, drop, first = 0, set(), [], {}
     for i, l in enumerate(page["lines"]):
-        if l.get("type") not in ("math", "equation"):
+        prose = l.get("type") == "text"
+        if l.get("type") not in ("math", "equation") and not prose:
             continue
         x0, y0, x1, y1 = _box(l)
         best, cover = None, 0.0
@@ -501,6 +545,21 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
                 best, cover = k, c
         if best is None or cover < 0.5:
             continue
+        # A DISPLAY THE READER TYPED AS PROSE: the author's source says where a display is, the reader's type does not.
+        # pdfreader writes a display it flattened as one `text` line (`Fq=14∑i,j∣Qij∣2qˆλi+2λj˙, (2.4)`), and 79 of the
+        # 85 displays the glyph reader's reading merged and pdfreader's did not were such lines (218 outside pages). A
+        # prose line takes the display only where it lies on the display's own box, built from source lines that hold
+        # nothing but the display, so a line of text beside or above a display is never written over.
+        if prose:
+            if best not in prose_boxes:
+                continue
+            a0, b0, a1, b1 = prose_boxes[best]
+            v = min(y1, b1) - max(y0, b0)
+            h = min(x1, a1) - max(x0, a0)
+            # the reader's box of a flattened display is looser than TeX's (761-880 px against 773-882; 1834-1992
+            # against 1845-1928, the equation number set below): most of the smaller height, half the line's width
+            if v < 0.8 * min(y1 - y0, b1 - b0) or h < 0.5 * (x1 - x0):
+                continue
         if best in done:
             # another row of a display already written whole -- dropped only if it lies wholly inside that display's
             # box, so a wrong match can never delete a line
@@ -559,6 +618,7 @@ _SAME = {"\\mid": "|", "\\rightarrow": "\\to", "\\leq": "\\le", "\\geq": "\\ge",
          # the reader sets a bold or typewriter letter beside a formula as prose: `\textbf{x} $\in \mathbb{R}^n$`
          "\\textbf": "\\mathbf", "\\texttt": "\\mathtt", "\\textsf": "\\mathsf", "#": "\\#"}
 #: a source line that opens a display: SyncTeX names the paragraph's lines above it by this line
+_CLOSES_DISPLAY = re.compile(r"(\\\]|\$\$|\\end\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?\})\s*[.,;]?\s*$")
 _OPENS_DISPLAY = re.compile(r"\s*(\\\[|\$\$|\\begin\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign)\*?\})")
 _BREAKS_PARAGRAPH = re.compile(r"\s*\\(item\b|begin\{|end\{)")
 
