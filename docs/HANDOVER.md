@@ -160,7 +160,7 @@ until it is understood — the user's instruction of 2026-09-14.
 
 A MathPix conversion can return HTTP success with two thirds of the document
 missing, and nothing in the result says so. Measured on
-`20260620_Sach_Beitragsrechnung_999391621.pdf` (LVM, 3 pages), both through the
+a private document (not named), 3 pages, both through the
 API and by hand in the web app:
 
 | page | fonts | text layer (`pdftotext`) | in MathPix output |
