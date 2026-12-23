@@ -330,3 +330,14 @@ def test_a_formula_over_two_source_lines_is_one_line_of_the_reading():
     src = {"page_height": 2750, "lines": [_line("", 100, n=3), _line("", 100, n=4)]}
     assert merge.merge_inline(page, src, tex, {}) == 1
     assert page["lines"][0]["text"] == r"Since $K_X - f^* K_Y \equiv K_{X/Y}$, we get", page["lines"][0]["text"]
+
+
+def test_a_letter_read_as_another_is_another_formula():
+    r"""The merge allows a command misread as another (`\in` for `\infty`), not a letter or digit read as another:
+    the PDF's `$\mathcal{O}_{X} (m)$` took the author's `\mathcal O_X(1)` from the same source line (an outside page;
+    the author's `\mathcal O_X(m)` stood in a longer formula broken over two lines)."""
+    tex = "\n".join([r"\documentclass{article}", r"\begin{document}", r"Let $\mathcal{O}_X(1)$ be ample and $x \in [0,\infty)$."])
+    page = {"lines": [_line(r"Let $\mathcal{O}_{X} (m)$ be ample and $x \in [0,\in)$.", 100)]}
+    src = {"page_height": 2750, "lines": [_line("", 100, n=3)]}
+    assert merge.merge_inline(page, src, tex, {}) == 1
+    assert page["lines"][0]["text"] == r"Let $\mathcal{O}_{X} (m)$ be ample and $x \in [0,\infty)$.", page["lines"][0]["text"]

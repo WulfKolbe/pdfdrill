@@ -687,7 +687,7 @@ def _split(text: str, pos: int, m, idxs: list, keyed: dict, body: str, spans: li
                 break
             ops = difflib.SequenceMatcher(None, k, J, autojunk=False).get_opcodes()
             if any(t == "insert" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
-                                                          if t == "replace") > 2:
+                                                          if t == "replace") > 2 or _swaps_a_letter(ops, k, J):
                 continue
             pre = post = ""
             edge = 0
@@ -824,6 +824,18 @@ def _take(text: str, pos: int, m0, m1, cands, window):
     return before, "$" + body + (tail.group(0).strip() if tail else "") + "$", m1.end() + after_cut
 
 
+_GLYPH = re.compile(r"[A-Za-z0-9]")
+
+
+def _swaps_a_letter(ops, k: list, ck: list) -> bool:
+    """A misread the merge allows is a command read as another (`\\in` for `\\infty`); a letter or digit replaced by
+    another is another formula -- the PDF's `\\mathcal{O}_X(m)` took the author's `\\mathcal O_X(1)`, `\\varepsilon_3(H,..)`
+    the author's `\\varepsilon_3(n,..)`: the only two such merges of the census, both wrong."""
+    return any(t == "replace" and any(_GLYPH.fullmatch(a) and _GLYPH.fullmatch(b) and a != b
+                                      for a in k[i1:i2] for b in ck[j1:j2])
+               for t, i1, i2, j1, j2 in ops)
+
+
 def _fit(k: list, ck: list, before: str, after: str, tail, window):
     """One source formula's key `ck` against the PDF's `k` with the prose `before` and `after` it: (score, prose kept
     before, cut into the prose after, the PDF's tail punctuation still to write, tokens taken from the prose), or None
@@ -838,7 +850,8 @@ def _fit(k: list, ck: list, before: str, after: str, tail, window):
     # WITHOUT BOXES (window: the page-level fallback) no token may differ: `$h_{1}^{A}$` took `$h_1^F$` from the
     # next line of the window (lib:e0c7 p5)
     if any(t == "delete" for t, *_ in ops) or sum(max(i2 - i1, j2 - j1) for t, i1, i2, j1, j2 in ops
-                                                   if t == "replace") > (0 if window is not None else 2):
+                                                   if t == "replace") > (0 if window is not None else 2) \
+            or _swaps_a_letter(ops, k, ck):
         return None
     after_cut, taken = 0, 0
     for t, i1, i2, j1, j2 in ops:
