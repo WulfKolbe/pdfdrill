@@ -83,12 +83,14 @@ def local_crop_url(image_id: Optional[str], region: Optional[dict],
 #: region and the source. Naming the reader is the same answer pdf2mmd2 got,
 #: and it is a list that has to be extended for each new one, which is the
 #: cost of not reading the declaration.
-_PAGE_PIXEL_SOURCES = ("mathpix", "pdf2mmd2", "glyphdrill3")
+#: `pdfreader` writes its pages in the same 400 dpi pixels; its source is `pdfreader-<commit>`, and was
+#: `pdfreader modules/stream` before that (a space, not a dash, after the name).
+_PAGE_PIXEL_SOURCES = ("mathpix", "pdf2mmd2", "glyphdrill3", "pdfreader")
 
 
 def _is_page_pixel_source(source: str) -> bool:
     src = (source or "mathpix").lower()
-    return any(src == s or src.startswith(s + "-") for s in _PAGE_PIXEL_SOURCES)
+    return any(src == s or src.startswith(s + "-") or src.startswith(s + " ") for s in _PAGE_PIXEL_SOURCES)
 
 
 def image_ref(image_id: Optional[str], region: Optional[dict],
