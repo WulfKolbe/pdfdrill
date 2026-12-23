@@ -71,6 +71,14 @@ def test_a_reading_from_another_pdfreader_commit_says_it_was_not_measured(tmp_pa
     assert "NOT the measured" not in commands._pdfreader_route_note(pdf, f"pdfreader-{MEASURED_READER}-static")
 
 
+def test_each_page_of_the_reading_names_its_image_as_pdfdrill_crops_it(tmp_path, pdf, monkeypatch):
+    """pdfreader's pages name no page image; the model asks every crop by it, so a pdfreader reading gave every
+    equation an empty crop. The page is named `<stem>-<NN>`, as the glyph reader names it."""
+    monkeypatch.setenv("PDFDRILL_PDFREADER", str(_fake(tmp_path)))
+    assert commands._write_pdfreader_lines(pdf)
+    assert [p["image_id"] for p in json.loads(commands._lines_json_path(pdf).read_text())["pages"]] == ["p-01"]
+
+
 def test_without_pdfreader_the_glyph_reader_is_named_and_reads(tmp_path, pdf, monkeypatch, capsys):
     monkeypatch.setenv("PDFDRILL_PDFREADER", str(tmp_path / "missing"))
     assert not commands._write_pdfreader_lines(pdf)

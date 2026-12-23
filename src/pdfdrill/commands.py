@@ -2311,6 +2311,11 @@ def _write_pdfreader_lines(pdf: Path) -> bool:
         return fall_back("pdfreader's lines.json did not parse")
     if sum(len(pg.get("lines") or []) for pg in data.get("pages", [])) < 2:
         return fall_back("pdfreader found no text layer")
+    # the page image's name is pdfdrill's (`<stem>-<NN>`, as the glyph reader writes it): every crop of the model is
+    # asked for by it, and a pdfreader page without one gave every equation an empty crop
+    for pg in data.get("pages", []):
+        if isinstance(pg, dict) and not pg.get("image_id") and isinstance(pg.get("page"), int):
+            pg["image_id"] = f"{pdf.stem}-{pg['page']:02d}"
     try:
         from . import model_io
         model_io._atomic_write(_lines_json_path(pdf), json.dumps(data))
