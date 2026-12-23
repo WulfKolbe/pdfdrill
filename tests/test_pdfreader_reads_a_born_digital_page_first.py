@@ -67,6 +67,8 @@ def test_a_reading_from_another_pdfreader_commit_says_it_was_not_measured(tmp_pa
         f"pdfreader-{MEASURED_READER} (local-stream 1 page)"
     assert commands._pdfreader_route_note(pdf, "pdfreader-0000000").endswith(
         f"; NOT the measured pdfreader-{MEASURED_READER}")
+    # a build kind after the commit (`-static`, `-dynamic`) is the same commit
+    assert "NOT the measured" not in commands._pdfreader_route_note(pdf, f"pdfreader-{MEASURED_READER}-static")
 
 
 def test_without_pdfreader_the_glyph_reader_is_named_and_reads(tmp_path, pdf, monkeypatch, capsys):

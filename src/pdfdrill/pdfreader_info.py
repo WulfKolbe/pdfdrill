@@ -15,7 +15,10 @@ Where the program comes from, in this order (the same order `gd3.home()` uses):
 1. `PDFDRILL_PDFREADER`, the path of the binary;
 2. `pdfreader` on PATH;
 3. `pdfreader_bin` in ~/.config/pdfdrill/config.json;
-4. a built `~/pdfreader/build/pdfreader`.
+4. the release copy `~/pdfreader/build/release/pdfreader`, which pdfreader's own `make` never writes: it is replaced
+   only by a clean build of a pushed commit (pdfreader-f2, 2026-12-23);
+5. a built `~/pdfreader/build/pdfreader`, the development build, which `make` rewrites whenever a source changes
+   (it changed under two censuses in one afternoon), so it is the last resort.
 `PINNED` is the trunk commit the emulation was measured against.
 
 Differences from Poppler a reader of this text sees: dates are ISO 8601 (`pdfinfo -isodates`) whatever the flags; a
@@ -40,7 +43,9 @@ PINNED = "ad4a3a5"
 #: 2026-12-23: 2875 inline and 294 displays merged against the glyph reader's 2659 and 297, at 0.04 s a page against
 #: 0.66); a reading from any other commit is served, and the model report says it was not measured
 MEASURED_READER = "db70588"
-#: the built trunk next to the user's home; tests point it elsewhere
+#: the release copy next to the user's home: replaced only by a clean build of a pushed commit
+RELEASE = Path.home() / "pdfreader" / "build" / "release" / "pdfreader"
+#: the development build beside it, rewritten by every `make`; tests point both elsewhere
 SIBLING = Path.home() / "pdfreader" / "build" / "pdfreader"
 
 _CACHE: dict = {}
@@ -72,13 +77,17 @@ def binary() -> "Path | None":
     if cfg:
         p = Path(cfg).expanduser()
         return p if _exe(p) else None
-    return SIBLING if _exe(SIBLING) else None
+    for p in (RELEASE, SIBLING):
+        if _exe(p):
+            return p
+    return None
 
 
 def why_unavailable() -> str:
     if binary() is not None:
         return ""
-    return ("pdfreader not found: none declared and no built ~/pdfreader/build/pdfreader. Setup: build the pdfreader "
+    return ("pdfreader not found: none declared and no ~/pdfreader/build/release/pdfreader or built "
+            "~/pdfreader/build/pdfreader. Setup: build the pdfreader "
             "trunk (`make` in ~/pdfreader), or name the binary as `pdfreader_bin` in ~/.config/pdfdrill/config.json "
             "or in PDFDRILL_PDFREADER.")
 

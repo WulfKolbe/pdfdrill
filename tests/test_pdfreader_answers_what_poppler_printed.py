@@ -104,9 +104,18 @@ def test_the_program_is_found_declared_then_on_path_then_built_beside_home(tmp_p
     monkeypatch.setattr(R.shutil, "which", lambda name: None)
     monkeypatch.setattr(R.config, "get", lambda key, default=None: default)
     monkeypatch.setattr(R, "SIBLING", tmp_path / "none" / "pdfreader")
+    monkeypatch.setattr(R, "RELEASE", tmp_path / "none" / "release" / "pdfreader")
     assert R.binary() is None and "pdfreader not found" in R.why_unavailable()
     monkeypatch.setattr(R, "SIBLING", exe)
     assert R.binary() == exe
+    # the release copy, which `make` never writes, comes before the development build
+    rel = tmp_path / "release" / "pdfreader"
+    rel.parent.mkdir()
+    rel.write_text("#!/bin/sh\n")
+    rel.chmod(0o755)
+    monkeypatch.setattr(R, "RELEASE", rel)
+    assert R.binary() == rel
+    monkeypatch.setattr(R, "RELEASE", tmp_path / "none" / "release" / "pdfreader")
     monkeypatch.setenv("PDFDRILL_PDFREADER", str(tmp_path / "missing"))
     assert R.binary() is None          # a declared path is the only answer, even when it is wrong
     monkeypatch.setenv("PDFDRILL_PDFREADER", str(exe))
