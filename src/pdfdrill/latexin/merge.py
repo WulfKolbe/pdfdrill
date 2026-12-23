@@ -511,10 +511,14 @@ def merge_page(page: dict, src_page: dict, tex: str, macros: dict) -> int:
     # and no box that lies on a source line outside every display: TeX ships a page out while it reads the closing line
     # of a display set on the next page, and that line's box here is the footnotes and the footer (2397-2604 px, over
     # the footnote's own line); a footnote line was taken for the display and the two below it were folded away
-    outside = [_box(sl) for sl in src_page["lines"]
-               if not any(a <= (sl.get("source_line") or 0) <= b for a, b, _ in envs)]
+    # (a box a quarter page tall is the line TeX shipped the page out on, over every display, and says nothing)
+    outside = [bx for sl in src_page["lines"]
+               if not any(a <= (sl.get("source_line") or 0) <= b for a, b, _ in envs)
+               for bx in [_box(sl)] if bx[3] - bx[1] <= tall]
+    # the outside line must lie within the box (most of ITS height): a taller outside box over a display (an
+    # `\end{lemma}` line's, 194-645 px over a display at 339-382) is that line's paragraph, not the display's box
     def _on_outside(bx):
-        return any(min(bx[3], o[3]) - max(bx[1], o[1]) > 0.5 * max(min(bx[3] - bx[1], o[3] - o[1]), 1)
+        return any(min(bx[3], o[3]) - max(bx[1], o[1]) > 0.5 * max(o[3] - o[1], 1)
                    and min(bx[2], o[2]) - max(bx[0], o[0]) > 0 for o in outside)
     pure = {k: [b for b in bs if b[3] - b[1] <= tall and not _on_outside(b)] for k, bs in pure.items()}
     prose_boxes = {k: (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))

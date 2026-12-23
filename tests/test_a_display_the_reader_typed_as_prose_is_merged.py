@@ -91,3 +91,16 @@ def test_a_display_whose_body_is_on_the_next_page_takes_no_footnote():
     before = [l["text"] for l in page["lines"]]
     assert merge.merge_page(page, src, tex, {}) == 0
     assert [l["text"] for l in page["lines"]] == before
+
+
+def test_a_page_tall_box_outside_the_displays_refuses_none():
+    """The line where TeX ships the page out lies outside every display and carries a box over the whole page (162-2292
+    px): it says nothing about one display, and the flattened display under it still takes the author's."""
+    src = _source_page()
+    src["lines"].append(_line("text", "", 100, 162, 1500, 2292, source_line=1))
+    src["lines"][0]["source_line"] = 1
+    page = {"lines": [_line("text", "Some prose before the display.", 100, 400, 1500, 440),
+                      _line("text", "Fq=14∑i,j∣Qij∣2", 510, 505, 1090, 555),
+                      _line("text", "Some prose after it.", 100, 600, 1500, 640)]}
+    assert merge.merge_page(page, src, TEX, {}) == 1
+    assert page["lines"][1]["drill"]["merged"] == "latexin display"
