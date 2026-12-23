@@ -3,6 +3,7 @@ r"""A source compiles once: the second call takes the compile from the cache, ke
 The board merges several pages of one document from several folders; the compile is minutes for a book, so without the
 cache every page paid for it again. A changed byte is another key; a source that fails is not rebuilt.
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -169,3 +170,22 @@ def test_a_source_only_xelatex_sets_is_compiled_past_its_error_by_xelatex(tmp_pa
     c = _compiles(tmp_path, {"main.tex": "\\documentclass{article}\n\\usepackage{fontspec}\n\\begin{document}\n"
                                          "One line \\undefinedmacro\n\\end{document}\n"}, "main.tex")
     assert c.engine.startswith("xelatex past 1 error(s)"), c.engine
+
+
+def test_a_failure_cached_by_another_compile_is_compiled_again(tmp_path, monkeypatch):
+    """The compile learned to go past TeX's errors under the same cache version, and a failure the older compile had
+    cached was served on as the reason a page was not merged. The compile's own code is part of the key: a failure
+    cached under other code is not this compile's answer."""
+    monkeypatch.setenv("PDFDRILL_LATEXIN_CACHE", str(tmp_path / "cache"))
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "paper.tex").write_text(TEX)
+    old = reading.source_key(str(src))
+    monkeypatch.setattr(reading, "_compile_code", lambda: "another compile")
+    assert reading.source_key(str(src)) != old
+    root = reading.cache_root()
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, old[:32] + ".failed"), "w") as fh:     # the older compile's refusal
+        fh.write("! Missing $ inserted.")
+    c, cached = reading.compile_cached(str(src))
+    assert not cached and os.path.exists(c.pdf)

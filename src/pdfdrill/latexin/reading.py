@@ -12,6 +12,7 @@ path; TEN-LINES in the task).
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -268,6 +269,22 @@ def to_lines_json(c: Compiled, stem: str = "latexin") -> dict:
 CACHE_VERSION = 1
 
 
+@functools.lru_cache(maxsize=1)
+def _compile_code() -> str:
+    """sha256 of the code that decides what a compile builds or why it fails: the compile, its error and font readers,
+    and the input expansion and main-file pick it runs. It is part of every cache key. A bump by hand was forgotten
+    once: the compile learned to go past TeX's errors (fd5e44bb) under the same version, and a failure cached by the
+    older code was served on as the reason a page was not merged (board state 188's two compile errors). Read once,
+    from the code as imported."""
+    import hashlib
+    import inspect
+    h = hashlib.sha256()
+    for f in (compile_source, _first_error, _swap_missing_font, latex_source.expand_inputs,
+              latex_source.main_tex_from_readme, latex_source.find_main_tex):
+        h.update(inspect.getsource(f).encode())
+    return h.hexdigest()[:16]
+
+
 def cache_root(near: str | None = None) -> str:
     """Where compiles are kept: $PDFDRILL_LATEXIN_CACHE, else a `latexin-cache` folder beside `near` (the input PDF's
     folder), else under TMPDIR. Never a hidden folder and never outside the work: the owner's house rule (no hidden
@@ -279,10 +296,11 @@ def cache_root(near: str | None = None) -> str:
 
 
 def source_key(src_dir: str, main: str | None = None) -> str:
-    """sha256 over every file of the source (relative path and bytes), the main file named, the engines and the
-    cache version: the same source compiles to the same key on any machine."""
+    """sha256 over every file of the source (relative path and bytes), the main file named, the engines, the cache
+    version and the compile's own code: the same source compiles to the same key on any machine running the same
+    compile, and a changed compile builds again."""
     import hashlib
-    h = hashlib.sha256(f"latexin/{CACHE_VERSION}/{','.join(ENGINES)}/{main or ''}\n".encode())
+    h = hashlib.sha256(f"latexin/{CACHE_VERSION}/{_compile_code()}/{','.join(ENGINES)}/{main or ''}\n".encode())
     for dp, dns, fs in os.walk(src_dir):
         dns.sort()
         for f in sorted(fs):
@@ -336,3 +354,6 @@ def compile_cached(src_dir: str, main: str | None = None, timeout: int = 600,
         if not os.path.exists(done):
             raise
     return compile_cached(src_dir, main, timeout, near)[0], False
+
+
+_compile_code()                               # now, from the code as imported, before anything can replace it
