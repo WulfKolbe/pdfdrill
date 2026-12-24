@@ -5142,19 +5142,38 @@ def _fold_fence_stacks(groups: list, span_pt: float) -> dict[int, int]:
                 break
         else:
             cols.append([(i, g)])
+    # ONE COLUMN MAY HOLD SEVERAL FENCES: two displays' tall parentheses one above the other at the same x (outside
+    # page 84cbd2dc p20, two 3-row matrices). TeX builds each from the bottom piece up through its repeats to the top
+    # piece, so a stack ends at a top piece (`..tp`); read as one stack, the two matrices shared a host and both broke.
+    stacks: list[list] = []
+    for c in cols:
+        cur: list = []
+        for i, g in sorted(c, key=lambda t: t[1].rect[1]):    # y up: bottom piece first
+            cur.append((i, g))
+            if (g.glyphname or "").endswith("tp"):
+                stacks.append(cur)
+                cur = []
+        if cur:
+            stacks.append(cur)
+    cols = stacks
     moved: dict[int, int] = {}
     for c in cols:
         rows = {i for i, _ in c}
         if len(rows) < 2:
             continue
-        y0 = min(g.rect[1] for _, g in c)
+        # ...a piece HANGS from its reference point: TeX's extensible pieces have no height and a depth of about 1.8 em
+        # (cmex10.tfm, mathx10.tfm 1.77). A box from the font's bounding box can stand above the baseline instead, and
+        # mathabx's two-piece parenthesis then missed the baseline of the display it encloses (outside page 0d07a4c8 p18)
+        y0 = min(min(g.rect[1], g.baseline - 1.8 * g.size) for _, g in c)
         y1 = max(g.rect[3] for _, g in c)
         cx0 = min(g.rect[0] for _, g in c)
         cx1 = max(g.rect[2] for _, g in c)
         mid = 0.5 * (y0 + y1)
         host, host_d = None, None
         for j, grp in enumerate(groups):
-            if not grp or j in rows:
+            # ...a row holding a piece may be the host itself: mathabx's two-piece parenthesis stands with its bottom
+            # piece on the display's baseline (outside page 0d07a4c8 p18)
+            if not grp:
                 continue
             full = [g for g in grp if g.tex.kind != "fragment"
                     and g.size >= 0.95 * span_pt]
@@ -5167,13 +5186,17 @@ def _fold_fence_stacks(groups: list, span_pt: float) -> dict[int, int]:
             hx1 = max(g.rect[2] for g in grp)
             if cx1 < hx0 - 2.0 * span_pt or cx0 > hx1 + 2.0 * span_pt:
                 continue
-            if host is None or abs(bl - mid) < host_d:
-                host, host_d = j, abs(bl - mid)
+            # ...but a row of its own pieces only where no other row qualifies: 7d7f3fcb p25's (outside) tall fences
+            # enclose the row below, and the row holding their bottom pieces took the fold for lying nearer the middle
+            d = (j in rows, abs(bl - mid))
+            if host is None or d < host_d:
+                host, host_d = j, d
         if host is None:
             continue
+        rows.discard(host)
         hsize = max(g.size for g in groups[host])
-        if any(g.tex.kind != "fragment" and g.size >= 0.95 * hsize
-               for r in rows for g in groups[r]):
+        if not rows or any(g.tex.kind != "fragment" and g.size >= 0.95 * hsize
+                           for r in rows for g in groups[r]):
             continue                     # a row of its own is not folded
         for r in rows:
             moved[r] = host

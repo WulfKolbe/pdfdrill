@@ -1473,9 +1473,13 @@ _MATHX_BIGOP = {0xB0: r"\sum", 0xB1: r"\prod", 0xB2: r"\coprod", 0xB3: r"\int", 
 _MATHX_FENCE = {base + i: side + suffix
                 for base, side in ((0x00, "parenleft"), (0x08, "parenright"), (0x10, "bracketleft"), (0x18, "bracketright"))
                 for i, suffix in enumerate(("big", "Big", "bigg", "Bigg"))}
-#: The extensible pieces ("04/"05/"06 and the like) are left as they were: no pass assembles a top, repeat and bottom
-#: into one tall delimiter (cmex's are not assembled either), and named, a display kept them as an empty
-#: `\\left( \\right)` row of its own (outside page 0d07a4c8 p18, 119 -> 258 findings).
+#: The extensible pieces: ( is "04 top, "05 bottom, "06 repeat, ) "0C/"0D/"0E, [ "14/"15/"16, ] "1C/"1D/"1E
+#: (mathx10.tfm's recipes). Named as cmex's pieces, `_fold_fence_stacks` folds them into the display they enclose.
+#: Unnamed they were unread glyphs; named before that fold knew how mathabx's pieces hang, a display kept them as an
+#: empty `\\left( \\right)` row of its own (outside page 0d07a4c8 p18, 119 -> 258 findings).
+_MATHX_FENCE.update({base + i: side + piece
+                     for base, side in ((0x04, "parenleft"), (0x0C, "parenright"), (0x14, "bracketleft"), (0x1C, "bracketright"))
+                     for i, piece in enumerate(("tp", "bt", "ex"))})
 #: ...and its root sign: \\sqrt is `\\DeclareMathRadical{\\sqrt}{mathx}{"60}{mathx}{"61}`, "61 grows by NEXTLARGER to "62,
 #: "63, "64 and then extends from "65 (bottom), "66 (repeat), "67 (top). As cmex's radical names these project as a
 #: radical the radicand is hung on; as the declared symbol `\\sqrt` they were an atom, and a display read
