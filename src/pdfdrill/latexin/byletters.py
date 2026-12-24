@@ -61,13 +61,14 @@ def units(tex: str) -> list[tuple[str, str]]:
     def prose(t: str) -> None:
         t = re.sub(r"\\(?:begin|end)\{(?:itemize|enumerate)\}", " ", t)
         t = re.sub(r"\\item\[([^\]]*)\]", r" \1 ", t)
-        t = t.replace("\\\\", " ")
+        # a line break \\\\ in the text is a space; inside an inline formula it is an array's row break and stays
+        # (an inline 2x2 array `A & B \\\\ 0 & D` lost its row break)
         pos = 0
         for m in _INLINE.finditer(t):
-            out.extend(("word", w) for w in t[pos:m.start()].split())
+            out.extend(("word", w) for w in t[pos:m.start()].replace("\\\\", " ").split())
             out.append(("inline", (m.group(1) or m.group(2)).strip()))
             pos = m.end()
-        out.extend(("word", w) for w in t[pos:].split())
+        out.extend(("word", w) for w in t[pos:].replace("\\\\", " ").split())
 
     def between(t: str) -> None:          # the text between displays: its section titles, and prose
         for part in _SECTION.split(t):

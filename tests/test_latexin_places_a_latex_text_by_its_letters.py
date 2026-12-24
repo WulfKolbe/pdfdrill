@@ -224,3 +224,9 @@ def test_a_title_is_a_heading_and_an_author_line_its_words():
     assert us[:6] == [("header", "On"), ("header", "the"), ("header", "growth"), ("header", "of"), ("header", "entire"),
                       ("header", "functions.")]
     assert [t for _, t in us[6:]] == ["(By", "A.", "Writer,", "at", "Lund.)", "We", "begin."]
+
+
+def test_a_row_break_inside_an_inline_array_is_kept():
+    us = B.units("and $\\left(\\begin{array}{cc}A & B \\\\ 0 & D\\end{array}\\right)=0$ if \\\\ so\n")
+    assert ("inline", "\\left(\\begin{array}{cc}A & B \\\\ 0 & D\\end{array}\\right)=0") in us
+    assert [t for k, t in us if k == "word"] == ["and", "if", "so"]
