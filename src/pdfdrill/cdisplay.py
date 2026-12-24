@@ -342,6 +342,64 @@ def _c_page(cfg, pdf: Path, page: int) -> list:
     return (pages[0].get("lines") or []) if pages else []
 
 
+def pdfreader_bin() -> "Path | None":
+    """The pdfreader release that rule (a) takes displays from: $PDFDRILL_PDFREADER, else `pdfreader` on PATH, else
+    `pdfreader_path` in `pdfdrill config`."""
+    return _found("PDFDRILL_PDFREADER", "pdfreader", "pdfreader_path")
+
+
+_PR_PAGES: dict = {}
+
+
+def _pr_page(pdf: Path, page: int) -> list:
+    """pdfreader's lines of one page of `pdf`, its whole reading made once per file in a folder of its own"""
+    b = pdfreader_bin()
+    if b is None:
+        return []
+    st = os.stat(pdf)
+    key = (str(Path(pdf).resolve()), st.st_mtime_ns, str(b))
+    if key not in _PR_PAGES:
+        import tempfile
+        pages: dict = {}
+        with tempfile.TemporaryDirectory(prefix="pdfreader-") as d:
+            try:
+                r = subprocess.run([str(b), str(Path(pdf).resolve())], cwd=d, capture_output=True, timeout=TIMEOUT)
+                out = Path(d) / (Path(pdf).stem + ".lines.json")
+                if r.returncode == 0 and out.is_file():
+                    for pg in json.loads(out.read_text(encoding="utf-8")).get("pages") or []:
+                        pages[int(pg.get("page") or 0)] = pg.get("lines") or []
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pages = {}
+        _PR_PAGES[key] = pages
+    return _PR_PAGES[key].get(int(page), [])
+
+
+#: RULE (a), coordinator 2026-12-24: a C-route display whose LaTeX holds \text{X}, X a non-ASCII letter, read a maths
+#: glyph it has no name for as a letter (outside page 0d07a4c8 p18: `\text{ż}`, `\text{ś}` for mathabx's sized
+#: fences). Where pdfreader reads a display over the same box, its display is taken; otherwise the C line is kept.
+_UNMAPPED = re.compile(r"\\text\{\s*([^\x00-\x7f])\s*\}")
+
+
+def _unmapped(text) -> bool:
+    return any(m.group(1).isalpha() for m in _UNMAPPED.finditer(text or ""))
+
+
+def _pr_display(pdf: Path, page: int, cb) -> "dict | None":
+    """pdfreader's display over the box cb: a maths line that holds half of cb and half of which cb holds"""
+    best, area = None, 0.0
+    for ln in _pr_page(pdf, page):
+        if not isinstance(ln.get("region"), dict) or ln.get("type") != "math":
+            continue
+        if not (ln.get("text") or "").lstrip().startswith("\\["):
+            continue
+        pb = _box(ln["region"])
+        if _inside_frac(cb, pb) >= _COVER and _inside_frac(pb, cb) >= _COVER:
+            a = _inside_frac(cb, pb) + _inside_frac(pb, cb)
+            if a > area:
+                best, area = ln, a
+    return best
+
+
 def _covers(a, b) -> bool:
     ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
     iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
@@ -621,7 +679,7 @@ def _c_line(first: dict, c: dict, who: str, ours: list) -> dict:
               # there (a line ours left incomplete) said "certainly wrong" of the C reading (71 of 195 spliced lines on
               # 305 outside pages). Unknown is null (coordinator's ruling, 2026-12-23).
               confidence=None, confidence_rate=None,
-              drill=dict(first.get("drill") or {}, source="c-route " + who, replaced=[ln.get("id") for ln in ours]))
+              drill=dict(first.get("drill") or {}, source=(who if who.startswith("pdfreader ") else "c-route " + who), replaced=[ln.get("id") for ln in ours]))
     return nl
 
 
@@ -863,7 +921,12 @@ def splice(pdf: Path, data: dict) -> tuple:
                 who = identity(cfg[:2])
             taken.update(mine)
             used.add(id(c))
-            add[mine[0]] = [_c_line(lines[mine[0]], c, who, [lines[i] for i in mine])]
+            src = who
+            if _unmapped(c.get("text")):
+                alt = _pr_display(Path(pdf), int(pg.get("page") or 1), cb)
+                if alt is not None:
+                    c, src = alt, "pdfreader " + identity([pdfreader_bin()])
+            add[mine[0]] = [_c_line(lines[mine[0]], c, src, [lines[i] for i in mine])]
             _text_size_ops(add[mine[0]][0], [lines[i] for i in mine])
             if more_roots:
                 # the display holds the sign now
