@@ -12,6 +12,7 @@ Before this, 58 parsers read `text_display or text`, and MathPix's text_display 
 starts a line: on one library document 118,333 inline formulas had no host line (inkdrill 694).
 """
 import copy
+import pytest
 import json
 import re
 import sys
@@ -102,3 +103,22 @@ def test_a_mathpix_display_whose_spans_do_not_balance_gives_way_to_text():
     assert line_content(ok) == scan_text(ok, "mathpix") == "\n\\(a+b\\) is the sum of the two"
     both = {**ln, "text": "a+b\\) is"}                      # neither balances: as before
     assert line_content(both) == both["text_display"]
+
+
+#: the three shapes MathPix writes when its display carries one span across a line break (measured on one library
+#: document: 43,388 of 267,319 lines with spans, 21,694 opening halves and 21,694 closing halves; letters invented)
+_SPLIT_SPAN = [
+    # an opening half: the display opens the span and leaves it open, `text` closes it on this line
+    ("a. b.c.d \\(\\mathrm{x y}_{i} \\leq", "a. b.c.d \\(\\mathrm{x y}_{i} \\leq\\)"),
+    # its closing half: the display closes a span it never opened here, `text` opens it again
+    (" \\alpha{u} \\beta{v} \\gamma{w}_{k}(\\delta{t})\\)", "\\(\\alpha{u} \\beta{v} \\gamma{w}_{k}(\\delta{t})\\)"),
+    # an opening half after a block start
+    ("\n\nwords of the line \\(\\mathbf{p q r}_{n} \\times", "words of the line \\(\\mathbf{p q r}_{n} \\times\\)"),
+]
+
+
+@pytest.mark.parametrize("display, text", _SPLIT_SPAN)
+def test_a_span_mathpix_carries_across_a_line_break_is_read_per_line(display, text):
+    from docmodel.line_content import scan_text
+    ln = {"type": "text", "text": text, "text_display": display}
+    assert line_content(ln) == scan_text(ln, "mathpix") == text
