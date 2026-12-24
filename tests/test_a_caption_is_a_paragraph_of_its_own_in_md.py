@@ -46,7 +46,7 @@ def test_a_caption_at_the_head_of_a_page_does_not_continue_the_sentence_before_i
         [_line(t, 100 + 12 * k) for k, t in enumerate(BODY)],
         [_line("Fig. 2. The rows seen from the valley floor in spring.", 100, size=9.0, font="ABCDEF+CMR9"),
          _line("water drains away towards the stream at the bottom of the field.", 140)]])
-    assert "\n\nFig. 2. The rows seen from the valley floor in spring.\n\n" in md
+    assert "\nFig. 2. The rows seen from the valley floor in spring.\n" in md + "\n"
     assert "light andFig" not in md and "light and Fig" not in md
 
 
@@ -55,3 +55,23 @@ def test_a_page_turn_inside_a_paragraph_is_a_space(tmp_path):
         [_line(t, 100 + 12 * k) for k, t in enumerate(BODY)],
         [_line("water drains away towards the stream at the bottom of the field.", 100)]])
     assert "light and water drains" in md
+
+
+def test_the_sentence_a_caption_interrupts_is_one_paragraph_and_the_caption_follows_it(tmp_path):
+    md = _md(tmp_path, [
+        [_line(t, 100 + 12 * k) for k, t in enumerate(BODY)],
+        [_line("Fig. 2. The rows seen from the valley floor in spring.", 100, size=9.0, font="ABCDEF+CMR9"),
+         _line("water drains away towards the stream at the bottom of the field.", 140),
+         _line("A second paragraph begins here with a sentence of its own today.", 170, x=90.0)]])
+    assert "every tree gets light and water drains away" in md
+    para, cap = md.index("light and water drains"), md.index("Fig. 2. The rows")
+    assert para < cap < md.index("A second paragraph")
+    assert md.count("Fig. 2. The rows") == 1
+
+
+def test_a_capital_after_the_caption_starts_a_new_paragraph(tmp_path):
+    md = _md(tmp_path, [
+        [_line("The orchard was planted along the northern slope in rows.", 100)],
+        [_line("Fig. 2. The rows seen from the valley floor in spring.", 100, size=9.0, font="ABCDEF+CMR9"),
+         _line("Water drains away towards the stream at the bottom of the field.", 140)]])
+    assert md.index("in rows.") < md.index("Fig. 2. The rows") < md.index("Water drains")

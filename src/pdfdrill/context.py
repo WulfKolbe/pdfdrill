@@ -231,6 +231,9 @@ HEADING = "heading"
 #: runs over the page turn. Recorded rather than dropped, so a reader can see
 #: what was taken out and the grapheme offsets of everything else do not move.
 FURNITURE = "furniture"
+#: A caption a figure set into the middle of a paragraph: its range is taken out where it stands and the
+#: projection prints it after the paragraph (`captions_after` on that paragraph names the ranges).
+CAPTION_MOVED = "caption_moved"
 
 # L3
 TOKEN = "token"

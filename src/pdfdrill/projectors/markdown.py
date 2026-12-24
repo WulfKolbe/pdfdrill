@@ -92,13 +92,30 @@ class MarkdownProjector(Projector):
         # Paragraph ends and hyphen skips. FURNITURE is neither: a folio does
         # not end a paragraph, and its own end must not become a break — the
         # paragraph it sits inside continues after it (T-0011).
+        def _caption(cs: int, ce: int) -> str:
+            """A moved caption, with its inline maths and references rendered as in place."""
+            out, j = [], cs
+            while j < ce:
+                a = ann_at.get(j)
+                if a and a[1] <= ce and a[2] in ("math_inline", "citation", "eq_ref", "struct_ref", "eq_num"):
+                    out.append(f"${a[3]}$" if a[2] == "math_inline" else a[3])
+                    j = a[1]
+                    continue
+                out.append(text[j])
+                j += 1
+            return _clean("".join(out))
+
         para_ends: set[int] = set()
         band: list[tuple[int, int]] = []
+        #: a caption a figure set into a sentence: skipped where it stands, printed after its paragraph
+        after: dict[int, list[str]] = {}
         for s in ctx.L2:
-            if s.kind == FURNITURE:
+            if s.kind == FURNITURE or s.kind == "caption_moved":
                 band.append((s.start, s.end))
                 continue
             para_ends.add(s.end)
+            for cs, ce in (s.props or {}).get("captions_after") or []:
+                after.setdefault(s.end, []).append(_caption(cs, ce))
         band.sort()
         band_starts = [b[0] for b in band]
 
@@ -184,7 +201,7 @@ class MarkdownProjector(Projector):
             # foot of a page ran into the next page's first one, with no space: "actions to beFig. 1. The pixel".
             if ch == "\f":
                 if i in para_ends or (i > 0 and i - 1 in para_ends):
-                    output.append("\n\n")
+                    output.append("".join(f"\n\n{c}" for c in after.get(i, after.get(i - 1, []))) + "\n\n")
                     i += 1
                     while i < len(text) and text[i] in "\n\f ":
                         i += 1
@@ -194,7 +211,7 @@ class MarkdownProjector(Projector):
                 continue
             if ch == "\n":
                 if i in para_ends or (i > 0 and i - 1 in para_ends):
-                    output.append("\n\n")
+                    output.append("".join(f"\n\n{c}" for c in after.get(i, after.get(i - 1, []))) + "\n\n")
                     i += 1
                     while i < len(text) and text[i] in "\n\f ":
                         i += 1
@@ -207,6 +224,9 @@ class MarkdownProjector(Projector):
             output.append(_LIGATURES.get(ch, ch))
             i += 1
 
+        for e in sorted(after):
+            if e >= len(text):                      # a paragraph that ends the text has no break after it
+                output.append("".join(f"\n\n{c}" for c in after[e]))
         result = "".join(output)
         result = re.sub(r"\n{3,}", "\n\n", result)
         result = re.sub(r"  +", " ", result)

@@ -28,6 +28,7 @@ from ..context import (
     CharMeta,
     DocumentContext,
     Span,
+    CAPTION_MOVED,
     FURNITURE,
     PARAGRAPH,
     HEADING,
@@ -503,11 +504,15 @@ def _detect_paragraphs_with_positions(
     prev_page = -1
     turned = False
     caption_size = 0.0                  # > 0 while the open paragraph is a caption, its first line's size
+    moved: list[list[int]] = []         # captions taken out of the open paragraph, printed after it
+    before_caption = None               # (span, its last line) of the body paragraph a caption interrupted
 
     def _flush() -> None:
-        nonlocal para_start, para_end, para_text, holes, pending, para_pages
+        nonlocal para_start, para_end, para_text, holes, pending, para_pages, moved
         if para_start >= 0 and para_end > para_start:
             props: dict = {}
+            if moved:
+                props["captions_after"] = [list(m) for m in moved]
             if len(para_pages) > 1:
                 props["pages"] = list(para_pages)
                 props["continued_over_page_turn"] = True
@@ -518,7 +523,10 @@ def _detect_paragraphs_with_positions(
             spans.append(Span(start=para_start, end=para_end, kind=PARAGRAPH,
                               props=props or None))
         para_start, para_end, para_text = -1, -1, ""
-        holes, pending, para_pages = [], [], []
+        holes, pending, para_pages, moved = [], [], [], []
+
+    def stripped_of(a: int, b: int) -> str:
+        return text[a:b].strip()
 
     for i, (ls, le, page, lclass, lsize) in enumerate(classified):
         if page != prev_page:
@@ -553,7 +561,9 @@ def _detect_paragraphs_with_positions(
         # one mid-page as the middle of the paragraph around it. Its lines in the caption's size continue it;
         # the first line back in the body's size starts a new paragraph.
         if lclass == LINE_CAPTION:
+            body = (para_start >= 0 and not caption_size, para_text)
             _flush()
+            before_caption = (spans[-1], body[1]) if body[0] and spans and spans[-1].kind == PARAGRAPH else None
             para_start, para_end, para_text = ls, le, text[ls:le]
             para_pages = [page]
             caption_size = lsize
@@ -567,6 +577,22 @@ def _detect_paragraphs_with_positions(
                 turned = False
                 continue
             _flush()
+            # THE SENTENCE A FIGURE INTERRUPTED GOES ON. The paragraph before the caption broke off mid-sentence
+            # and this line goes on in lower case: the two halves are one paragraph, and the caption is printed
+            # after it ("... in an image, an [Fig. 1. ...] performed on the current pixel" was two paragraphs).
+            first = stripped_of(ls, le)
+            if (before_caption is not None and len(spans) >= 2 and spans[-2] is before_caption[0]
+                    and spans[-1].kind == PARAGRAPH and not _terminal(before_caption[1])
+                    and lclass in (LINE_TEXT, LINE_SHORT) and first[:1].islower()):
+                cap = spans.pop()
+                prev = spans.pop()
+                pp = prev.props or {}
+                para_start, para_end = prev.start, prev.end
+                para_pages = list(pp.get("pages") or [page])
+                holes = [list(h) for h in pp.get("furniture_holes") or []]
+                moved = [list(m) for m in pp.get("captions_after") or []] + [[cap.start, cap.end]]
+                spans.append(Span(start=cap.start, end=cap.end, kind=CAPTION_MOVED, props={"page": page}))
+        before_caption = None
         caption_size = 0.0
 
         if lclass == LINE_INDENT:
