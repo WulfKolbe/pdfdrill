@@ -346,6 +346,9 @@ class IngestPdfplumberNode(Node):
         #: 770 — how much sideways text was set aside, for the caller to say.
         self.sideways_chars = 0
         self.sideways_pages: set[int] = set()
+        #: a figure's own labels (`in_figure`, written by the extractor), set aside the same way.
+        self.figure_chars = 0
+        self.figure_pages: set[int] = set()
 
     def should_run(self, ctx: DocumentContext) -> bool:
         return self.path.exists()
@@ -399,6 +402,17 @@ class IngestPdfplumberNode(Node):
                 chars = [c for c in chars if c.get("upright", True)]
                 self.sideways_chars += len(sideways)
                 self.sideways_pages.add(page_idx + 1)
+                if not chars:
+                    continue
+
+            # A FIGURE'S LABELS ARE NOT PROSE. The node names and numbers of a tree drawn as an included PDF
+            # sat on the caption's line band and came out as "7 5 2 3 8 6 D x x E 0 1 ... Fig. 3The final graph".
+            # Set aside and counted, like the sideways glyphs above.
+            infig = [c for c in chars if c.get("in_figure")]
+            if infig:
+                chars = [c for c in chars if not c.get("in_figure")]
+                self.figure_chars += len(infig)
+                self.figure_pages.add(page_idx + 1)
                 if not chars:
                     continue
 

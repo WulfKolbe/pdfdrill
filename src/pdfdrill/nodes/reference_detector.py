@@ -76,7 +76,10 @@ _STRUCT_REF = re.compile(
     r"Chapter|Appendix|Algorithm|Satz|Abschnitt|Kapitel|Tabelle|Bild)"
     r"\s+"
     r"(\d+(?:\.\d+)*[a-z]?)"
-    r"(?:\.\s|\s|,|;|\)|\]|$)",
+    # A LOOKAHEAD: the span ends at the number. It used to take the character after it into the span, and the
+    # projector puts back only the stripped detail, so ". " "," ")" after every figure reference were deleted:
+    # "of Fig. 3. Its meaning" -> "of Fig. 3Its meaning", "(D and E in Fig. 3)." -> "(D and E in Fig. 3.".
+    r"(?=\.\s|\s|,|;|\)|\]|$)",
     re.IGNORECASE,
 )
 

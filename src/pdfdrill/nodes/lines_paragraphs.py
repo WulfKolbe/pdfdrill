@@ -427,6 +427,7 @@ def _detect_paragraphs_with_positions(
     LINE_SHORT = "short"         # very short line (last line of paragraph)
     LINE_BLANK = "blank"
     LINE_FURNITURE = "furniture"
+    LINE_CAPTION = "caption"     # "Fig. 3. ..." set smaller than the body: a paragraph of its own
 
     classified: list[tuple[int, int, int, str, float]] = []  # (start, end, page, class, font_size)
 
@@ -468,7 +469,9 @@ def _detect_paragraphs_with_positions(
         indent = first_x0 - margin if first_x0 > 0 else 0
         is_large_font = line_size > body_size * 1.15
 
-        if is_large_font and len(stripped) < 80:
+        if _CAPTION_START.match(stripped) and line_size < body_size - 0.5:
+            classified.append((ls, le, page, LINE_CAPTION, line_size))
+        elif is_large_font and len(stripped) < 80:
             classified.append((ls, le, page, LINE_HEADING, line_size))
         elif len(stripped) < 10 and indent > 50:
             classified.append((ls, le, page, LINE_CENTERED, line_size))
@@ -499,6 +502,7 @@ def _detect_paragraphs_with_positions(
     pending: list[list[int]] = []       # furniture since the last content line
     prev_page = -1
     turned = False
+    caption_size = 0.0                  # > 0 while the open paragraph is a caption, its first line's size
 
     def _flush() -> None:
         nonlocal para_start, para_end, para_text, holes, pending, para_pages
@@ -544,6 +548,27 @@ def _detect_paragraphs_with_positions(
             turned = False
             continue
 
+        # A CAPTION IS ITS OWN PARAGRAPH. A figure at the head of a page left its caption read as the
+        # continuation of the sentence the page before broke off ("actions to beFig. 1. The pixel mask"), and
+        # one mid-page as the middle of the paragraph around it. Its lines in the caption's size continue it;
+        # the first line back in the body's size starts a new paragraph.
+        if lclass == LINE_CAPTION:
+            _flush()
+            para_start, para_end, para_text = ls, le, text[ls:le]
+            para_pages = [page]
+            caption_size = lsize
+            turned = False
+            continue
+        if caption_size and para_start >= 0:
+            if abs(lsize - caption_size) <= 0.5 and lclass != LINE_HEADING:
+                para_end, para_text = le, text[ls:le]
+                if page not in para_pages:
+                    para_pages.append(page)
+                turned = False
+                continue
+            _flush()
+        caption_size = 0.0
+
         if lclass == LINE_INDENT:
             _flush()
             para_start, para_end, para_text = ls, le, text[ls:le]
@@ -577,6 +602,11 @@ def _detect_paragraphs_with_positions(
 
     # Filter empty
     return [s for s in spans if text[s.start:s.end].strip()]
+
+
+#: The first words of a figure or table caption: a label, a number, then its own punctuation or a capital.
+_CAPTION_START = re.compile(
+    r"^(?:Fig\.|Figure|Table|Tab\.|Abb\.|Abbildung|Tabelle)\s*\d+(?:\.\d+)*[a-z]?\s*(?:[.:|]|\s+[A-Z(])")
 
 
 # ---------------------------------------------------------------------------

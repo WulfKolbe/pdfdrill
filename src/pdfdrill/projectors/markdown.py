@@ -180,8 +180,17 @@ class MarkdownProjector(Projector):
                 continue
 
             ch = text[i]
+            # A PAGE TURN IS A LINE BREAK. A "\f" was skipped without a word, so a paragraph that ended at the
+            # foot of a page ran into the next page's first one, with no space: "actions to beFig. 1. The pixel".
             if ch == "\f":
-                i += 1
+                if i in para_ends or (i > 0 and i - 1 in para_ends):
+                    output.append("\n\n")
+                    i += 1
+                    while i < len(text) and text[i] in "\n\f ":
+                        i += 1
+                else:
+                    output.append(" ")
+                    i += 1
                 continue
             if ch == "\n":
                 if i in para_ends or (i > 0 and i - 1 in para_ends):

@@ -21843,6 +21843,11 @@ def cmd_md(pdf: Path, pages: str | None = None,
                     f"{' …' if len(_pp) > 6 else ''} — rotated text (an arXiv "
                     f"stamp, a turned table header) is not part of the reading "
                     f"flow and was interleaving itself into the prose.")
+    if getattr(_ing, "figure_chars", 0):
+        _pp = sorted(_ing.figure_pages)
+        summary += (f"\n\nSet aside {_ing.figure_chars} character(s) drawn inside a figure on page(s) "
+                    f"{', '.join(str(x) for x in _pp[:6])}{' …' if len(_pp) > 6 else ''} — a figure's labels "
+                    f"are not prose, and were welding themselves onto its caption.")
     if suppressed:
         summary += "\n\nSuperseded earlier absents using the markdown: " + ", ".join(suppressed)
     summary += _md_note(pdf, sc)
@@ -21869,6 +21874,83 @@ def _retry_absents_with_md(pdf: Path) -> list[str]:
     return flipped
 
 
+def _form_boxes(resources, resolve1, out=None, depth=0) -> dict:
+    """name -> `/BBox` (x0, y0, x1, y1) of every form XObject reachable from `resources`, nested forms included
+    (the first one of a name wins)."""
+    out = {} if out is None else out
+    if depth > 8:
+        return out
+    xo = resolve1((resolve1(resources) or {}).get("XObject")) or {}
+    for name, ref in xo.items():
+        o = resolve1(ref)
+        attrs = getattr(o, "attrs", None) or {}
+        if str(attrs.get("Subtype")) not in ("/'Form'", "/Form") or "BBox" not in attrs:
+            continue
+        if name not in out:
+            b = [float(resolve1(v)) for v in resolve1(attrs["BBox"])]
+            out[name] = (min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3]))
+        if "Resources" in attrs:
+            _form_boxes(attrs["Resources"], resolve1, out, depth + 1)
+    return out
+
+
+def _form_text(page) -> "tuple[set, set]":
+    """The characters a form XObject draws: those outside its box, and those inside a figure-sized one.
+
+    A figure included from another PDF is a form, and a form is clipped to its `/BBox`. The PDF that \\includegraphics
+    cut a figure from may hold its whole page: pdfminer reads every character of it, scaled with the figure, though
+    none outside the box reaches the page. One paper's page 2 carried 2,204 such characters (its own Fig. 1 caption
+    at 24 pt, which `md` made a heading, and the body text of the page the figure was cut from).
+    The characters INSIDE a form that covers less than half the page are a figure's labels (a tree's node names,
+    axis numbers). Marked `in_figure`, so the reading flow can keep them out of the caption beside them.
+    Keys are (x0, y0, text) rounded to 0.01 pt, as `page.chars` states them."""
+    # pdfplumber's layout is made of pip's pdfminer classes, which pdfdrill does not import (it imports only its
+    # own copy, whose classes are not those): the objects are told apart by their class names.
+    def resolve1(o):
+        while hasattr(o, "resolve"):
+            o = o.resolve()
+        return o
+
+    def apply_matrix_rect(m, r):
+        a, b, c, d, e, f = m
+        pts = [(a * x + c * y + e, b * x + d * y + f) for x in (r[0], r[2]) for y in (r[1], r[3])]
+        return (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+
+    kind = lambda o: type(o).__name__
+    clipped, inside = set(), set()
+    try:
+        area = float(page.width) * float(page.height)
+        layout = page.layout
+        boxes = _form_boxes(page.page_obj.resources, resolve1)
+    except Exception:
+        return clipped, inside
+
+    def clip_box(fig):
+        # pdfminer's LTFigure reads `/BBox` [x0 y0 x1 y1] as [x y w h]: a form whose box does not start at its
+        # origin comes out too large (885 x 1,816 pt on an A4 page). The form's own box, through its matrix.
+        b = boxes.get(fig.name)
+        return apply_matrix_rect(fig.matrix, b) if b else fig.bbox
+
+    def walk(obj, fig):
+        for c in obj:
+            if kind(c) == "LTFigure":
+                walk(c, c)
+            elif kind(c) == "LTChar":
+                if fig is None:
+                    continue
+                fx0, fy0, fx1, fy1 = clip_box(fig)
+                cx, cy = (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2
+                key = (round(c.x0, 2), round(c.y0, 2), c.get_text())
+                if not (fx0 - 1 <= cx <= fx1 + 1 and fy0 - 1 <= cy <= fy1 + 1):
+                    clipped.add(key)
+                elif (fx1 - fx0) * (fy1 - fy0) < 0.5 * area:
+                    inside.add(key)
+            elif hasattr(c, "_objs"):
+                walk(c, fig)
+    walk(layout, None)
+    return clipped, inside
+
+
 def _extract_pdfplumber_chars(pdf: Path, pages: str | None = None):
     """Run pdfplumber to create .chars.json."""
     import json as json_mod
@@ -21891,7 +21973,14 @@ def _extract_pdfplumber_chars(pdf: Path, pages: str | None = None):
     with pdfplumber.open(pdf) as pdf_obj:
         for page in pdf_obj.pages:
             chars = []
+            clipped, in_form = _form_text(page)
             for ch in page.chars:
+                key = (round(float(ch["x0"]), 2), round(float(ch["y0"]), 2), ch.get("text"))
+                if key in clipped:
+                    continue                    # outside its form's box: never ink
+                if key in in_form:
+                    ch = dict(ch)
+                    ch["in_figure"] = True
                 if "(cid:" in (ch.get("text") or ""):
                     ch = dict(ch)
                     # pdfplumber names the key `fontname`, pdfminer `font`;
