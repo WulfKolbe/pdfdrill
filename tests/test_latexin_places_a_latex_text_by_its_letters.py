@@ -294,3 +294,21 @@ def test_a_number_that_opens_the_next_printed_line_goes_with_it():
     t = [x["text"] for x in out["pages"][0]["lines"]]
     assert t[0] == "then the two forms define one class up to a factor."
     assert t[1].startswith("(2.4) Remark.")
+
+
+def _row(i, kind, text, y, h=60):
+    return {"id": i, "type": kind, "text": text, "region": {"top_left_x": 100, "top_left_y": y, "width": 1800, "height": h}}
+
+
+def test_a_formula_too_short_to_vote_opens_the_next_line_where_the_reading_starts_it():
+    """"$(B,[\\psi]) / \\sim$" has one letter and does not vote; it rode with the word before. The reading's next line
+    opens with letters nothing matched (its garbled reading of the formula), and the line before ends on matched
+    letters: the formula and the full stop after it open the next line."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _row("l1", "text", "they define a single equivalence class of pairs", 100),
+        _row("l2", "text", "(8, Lw1)-. Here \\(B\\) is a torus and its polarization", 180)]}]}
+    tex = "they define a single equivalence class of pairs $(B,[\\psi]) / \\sim$. Here $B$ is a torus and its polarization\n"
+    out, _ = B.place(tex, reading)
+    t = [x["text"] for x in out["pages"][0]["lines"]]
+    assert t[0] == "they define a single equivalence class of pairs"
+    assert t[1].startswith("\\((B,[\\psi]) / \\sim\\).")

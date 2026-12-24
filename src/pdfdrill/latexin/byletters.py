@@ -128,6 +128,25 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
     # an inline formula votes only when enough of it matched: 3 letters and half its own; else it rides along
     line_of = {u: max(set(v), key=v.count) for u, v in votes.items()
                if us[u][0] != "inline" or (len(v) >= 3 and 2 * len(v) >= len(_maths_letters(us[u][1])))}
+    # the reading's letters no provider letter matched, at the head and at the tail of each line
+    hit: set[int] = set()
+    for a, b, n in sm.get_matching_blocks():
+        hit.update(range(b, b + n))
+    head_free: dict[int, int] = {}
+    tail_free: dict[int, int] = {}
+    seen: set[int] = set()
+    for i, k in enumerate(powner):
+        if i in hit:
+            seen.add(k)
+        elif k not in seen:
+            head_free[k] = head_free.get(k, 0) + 1
+    seen = set()
+    for i in range(len(powner) - 1, -1, -1):
+        k = powner[i]
+        if i in hit:
+            seen.add(k)
+        elif k not in seen:
+            tail_free[k] = tail_free.get(k, 0) + 1
     # A WORD THE PRINT HYPHENATED is split where the page breaks it: its letters fall on two lines and the reading's
     # first one ends in "-". Whole, "definition," stood on the first line and the next lost its "tion,".
     split: dict[int, tuple[str, str]] = {}
@@ -161,6 +180,16 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         p = next((line_of[w] for w in reversed(texty[:j]) if w in line_of), None)
         n = next((line_of[w] for w in texty[j + 1:] if w in line_of), None)
         if n is not None and n != p and head(n).startswith(digits(us[u][1])):
+            line_of[u] = n
+    # AN INLINE FORMULA TOO SHORT TO VOTE ("$(A,[\\phi]) / \\sim$" has one letter) rode with the word before. Where
+    # it stands between two lines, the reading's next line opening with letters nothing matched and the line before
+    # ending on matched ones, it opens the next line; the punctuation after it follows it there.
+    for j, u in enumerate(texty):
+        if us[u][0] != "inline" or u in line_of:
+            continue
+        p = next((line_of[w] for w in reversed(texty[:j]) if w in line_of), None)
+        n = next((line_of[w] for w in texty[j + 1:] if w in line_of), None)
+        if p is not None and n == p + 1 and head_free.get(n, 0) and not tail_free.get(p, 0):
             line_of[u] = n
     prev = None
     for u in texty:                       # a word with no matched letter takes its neighbour's line
