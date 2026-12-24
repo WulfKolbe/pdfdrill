@@ -1452,6 +1452,38 @@ def mathabx_name(fontname: str | None, cid: int) -> str | None:
     return MATHABX.get(m.group(1), {}).get(cid) if m else None
 
 
+#: ...and by cmex's names WITH THEIR SIZE, so the reader hangs them as it hangs cmex's: `mathx10.tfm` gives the
+#: display \\sum height 0.05 and depth 1.45, the display \\int depth 2.222, the text \\sum depth 1.0, and centred on the
+#: maths axis (0.25 em) that is 0.95, 1.36 and 0.75 em above the row -- the raises `_bigop_raise` measured for cmex.
+#: Named only `summation`, a display's \\sum kept the box of a letter on its own baseline and went to the prose line
+#: above it (outside page 0d07a4c8 p12: "We have the estimate $\\sum\\limits_{|j|>K+K^{\\delta}}$").
+_MATHX_SIZED_OP = {0xB0: "summationtext", 0xB1: "producttext", 0xB2: "coproducttext", 0xB3: "integraltext",
+                   0xB8: "summationdisplay", 0xB9: "productdisplay", 0xBA: "coproductdisplay", 0xBB: "integraldisplay"}
+
+#: mathx's large operators in text size, as the commands that set them (`\\int` is `\\intop\\nolimits`)
+_MATHX_BIGOP = {0xB0: r"\sum", 0xB1: r"\prod", 0xB2: r"\coprod", 0xB3: r"\int", 0xB4: r"\iint",
+                0xB5: r"\iiint", 0xB6: r"\oint"}
+
+
+#: mathx's ( ) [ ] in four sizes and as extensible pieces (`mathx10.tfm`: ( is "00-"03 with NEXTLARGER, then
+#: "04/"05/"06 its top, bottom and repeat), under Computer Modern's names for the same pieces, so a mathabx fence is
+#: read as a cmex one. The declaration file names none of these as symbols, and two it does name are pieces here:
+#: its \\lmoustache at "05 is the bottom of a big (. As fallback names they were `dieresis` and `ogonek`, and a
+#: display set as U+0308 and U+0328 did not compile.
+_MATHX_FENCE = {base + i: side + suffix
+                for base, side in ((0x00, "parenleft"), (0x08, "parenright"), (0x10, "bracketleft"), (0x18, "bracketright"))
+                for i, suffix in enumerate(("big", "Big", "bigg", "Bigg"))}
+#: The extensible pieces ("04/"05/"06 and the like) are left as they were: no pass assembles a top, repeat and bottom
+#: into one tall delimiter (cmex's are not assembled either), and named, a display kept them as an empty
+#: `\\left( \\right)` row of its own (outside page 0d07a4c8 p18, 119 -> 258 findings).
+#: ...and its root sign: \\sqrt is `\\DeclareMathRadical{\\sqrt}{mathx}{"60}{mathx}{"61}`, "61 grows by NEXTLARGER to "62,
+#: "63, "64 and then extends from "65 (bottom), "66 (repeat), "67 (top). As cmex's radical names these project as a
+#: radical the radicand is hung on; as the declared symbol `\\sqrt` they were an atom, and a display read
+#: `\\sqrt\\hspace{..}\\sum`, a root with no argument that did not compile (outside page 0d07a4c8 p12).
+_MATHX_FENCE.update({0x60: "radicalbig", 0x61: "radicalbig", 0x62: "radicalBig", 0x63: "radicalbigg",
+                     0x64: "radicalBigg", 0x65: "radicalbt", 0x66: "radicalvertex", 0x67: "radicaltp"})
+
+
 def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
     """The token for a mathabx slot: its character (`MATHABX_CHAR`) or its command (`MATHABX`), else None."""
     if not fontname or cid < 0:
@@ -1460,6 +1492,15 @@ def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
     ch = MATHABX_CHAR.get(m.group(1), {}).get(cid) if m else None
     if ch:
         return TexToken(ch, "atom", None, "corpus")
+    if m and (m.group(1) == "mathx" and cid in _MATHX_FENCE or m.group(1) == "matha" and cid == 0x3F):
+        return None                     # named by `mathabx_glyph`, projected as cmex's piece of that name
+    if m and m.group(1) == "mathx":
+        # A LARGE OPERATOR IN DISPLAY SIZE is its text size's NEXTLARGER, eight slots up (`mathx10.tfm`: "B0 -> "B8
+        # for \sum through "B7 -> "BF). The declaration file names only the text size, so a display's ∑ and ∫
+        # answered UNKNOWN and came out as the fallback names' ÿ and ż (outside page 0d07a4c8 p12).
+        big = _MATHX_BIGOP.get(cid - 8 if 0xB8 <= cid <= 0xBF else cid)
+        if big:
+            return TexToken(big, "bigop", None, "corpus")
     name = mathabx_name(fontname, cid)
     return TexToken("\\" + name, "atom", "mathabx", "corpus") if name else None
 
@@ -2954,7 +2995,15 @@ _MATHABX_TEX = {
     "lbrace": "braceleft", "rbrace": "braceright",
     # Three more the same documents use, each abstaining until now.
     "in": "element", "rightarrow": "arrowright", "mapstochar": "mapsto",
+    # The large operators and the slanted inequalities: mathx's ∑ came through as `ydieresis`, its ∫ as `zdotaccent`,
+    # matha's \varleq as `lacute` (outside page 0d07a4c8 p12, where every integral of a display was lost).
+    "sum": "summation", "prod": "product", "intop": "integral",
+    "varleq": "lessequal", "vargeq": "greaterequal",
 }
+
+#: mathabx's own characters (`MATHABX_CHAR`) by this table's glyph name
+_MATHABX_CHAR_NAME = {"+": "plus", "-": "minus", "=": "equal", "(": "parenleft", ")": "parenright",
+                      "[": "bracketleft", "]": "bracketright", "/": "slash", "<": "less", ">": "greater"}
 
 
 def mathabx_slot(fontname: str, cid: int) -> str | None:
@@ -2969,6 +3018,33 @@ def mathabx_slot(fontname: str, cid: int) -> str | None:
 def mathabx_tex(name: str | None) -> str | None:
     """This table's glyph name for a `mathabx.dcl` name, or None to abstain."""
     return _MATHABX_TEX.get(name or "")
+
+
+def mathabx_glyph(fontname: str | None, cid: int) -> str | None:
+    """This table's glyph name for a slot of a mathabx font, or None to abstain.
+
+    Asks, in order: the characters the package declares (`MATHABX_CHAR`: its `+` is slot 0, which pdfminer names
+    `grave`), then the declared symbols. A display-size large operator is the text size's NEXTLARGER, eight slots
+    up in `mathx` (`mathx10.tfm`: "B0 -> "B8 for \\sum through "B7 -> "BF), and the declaration file names only the
+    text size, so the display size is read as the slot eight below it.
+    """
+    if not fontname or cid is None or cid < 0:
+        return None
+    m = _MATHABX_FONT.match(fontname)
+    if not m:
+        return None
+    ch = MATHABX_CHAR.get(m.group(1), {}).get(cid)
+    if ch:
+        return _MATHABX_CHAR_NAME.get(ch)
+    if m.group(1) == "mathx" and cid in _MATHX_FENCE:
+        return _MATHX_FENCE[cid]
+    if m.group(1) == "matha" and cid == 0x3F:        # the text-size root, `\\DeclareMathRadical{\\sqrt}{matha}{"3F}..`
+        return "radicalbig"
+    if m.group(1) == "mathx" and cid in _MATHX_SIZED_OP:
+        return _MATHX_SIZED_OP[cid]
+    if m.group(1) == "mathx" and 0xB8 <= cid <= 0xBF:
+        cid -= 8
+    return mathabx_tex(mathabx_slot(fontname, cid))
 
 
 def tex_slot(fontname: str, cid: int) -> str | None:

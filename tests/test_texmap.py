@@ -960,6 +960,37 @@ class TestTheMathabxDeclarationFileNamesItsOwnSlots:
         assert texmap.mathabx_tex("coasterisk") is None
         assert texmap.mathabx_tex(None) is None
 
+    def test_the_display_size_operators_are_their_text_size(self):
+        r"""mathx's display ∑ is slot "B8, its ∫ "BB: the NEXTLARGER of "B0 and "B3. pdfminer named them
+        `ydieresis` and `zdotaccent`, so a display's integrals came out as ż."""
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0xB0) == "summationtext"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0xB8) == "summationdisplay"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0xBB) == "integraldisplay"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-matha10", 0xB8) is None   # \neqslantless: not named here
+
+    def test_a_display_size_operator_projects_as_its_command(self):
+        for cid, want in ((0xB0, r"\sum"), (0xB8, r"\sum"), (0xBB, r"\int"), (0xB9, r"\prod")):
+            tok = texmap.mathabx_token("AAAAAA+TeX-mathx10", cid)
+            assert tok is not None and tok.latex == want and tok.kind == "bigop"
+
+    def test_a_sized_fence_is_named_as_cmex_names_it(self):
+        r"""mathx "00-"03 are ( in four sizes, "08-"0B ), "10-"13 [, as cmex's parenleftbig .. Bigg."""
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0x01) == "parenleftBig"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0x0B) == "parenrightBigg"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0x11) == "bracketleftBig"
+        assert texmap.mathabx_token("AAAAAA+TeX-mathx10", 0x01) is None
+        assert texmap.mathabx_glyph("AAAAAA+TeX-mathx10", 0x61) == "radicalbig"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-matha10", 0x3F) == "radicalbig"
+        assert texmap.mathabx_token("AAAAAA+TeX-matha10", 0x3F) is None
+        assert texmap.project("math-extension", "radicalbig", 0x61, "AAAAAA+TeX-mathx10").kind == "rule"
+        assert texmap.project("math-extension", "parenleftBig", 0x01, "AAAAAA+TeX-mathx10").latex == r"\Bigl("
+
+    def test_the_package_s_own_characters_and_slanted_inequalities(self):
+        assert texmap.mathabx_glyph("AAAAAA+TeX-matha10", 0) == "plus"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-matha8", 1) == "minus"
+        assert texmap.mathabx_glyph("AAAAAA+TeX-matha10", 0xA8) == "lessequal"
+        assert texmap.mathabx_glyph("AAAAAA+CMSY10", 0) is None
+
     def test_the_rendered_table_still_outranks_the_declaration(self):
         r"""`tex_slot` was verified by rendering each slot at 500dpi, which
         outranks a declaration file."""

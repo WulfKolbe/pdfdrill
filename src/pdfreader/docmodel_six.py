@@ -9297,8 +9297,7 @@ def build(path: str, pages: Iterable[int] | None = None, *,
                 # declaration file; and it abstains where the file is silent
                 # rather than guessing the macro from the name.
                 if not verified:
-                    _mx = texmap.mathabx_tex(
-                        texmap.mathabx_slot(o.fontname, o.cid))
+                    _mx = texmap.mathabx_glyph(o.fontname, o.cid)
                     if _mx is not None:
                         gname = _mx
                 elif not _outlined and untrusted_name(o.fontname, gname):
