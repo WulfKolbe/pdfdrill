@@ -261,6 +261,30 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         return isinstance(r, dict) and bool(m) and r["height"] >= 2 * m
 
     parts: dict[int, tuple] = {}
+    alone: dict[int, tuple[list[str], list[int]]] = {}
+
+    def maths_rows(a: int) -> list[int]:
+        """the lines after `a` on its page the reading holds no prose in, and the provider at most two words"""
+        rows = []
+        for k in range(a + 1, len(plines)):
+            ln = plines[k][2]
+            if (plines[k][0] != plines[a][0] or ln.get("type") not in ("text", "math")
+                    or len(_prose_words(ln.get("text"))) >= 3 or len(content.get(k, [])) > 2):
+                break
+            rows.append(k)
+        return rows
+
+    def closer(run: list[int], rows: list[int], a: int) -> bool:
+        """the display's letters match the reading's rows better than its prose line `a` (where the reading may have
+        read a short display at the end of that line: "II. Pour \\lambda=2 on a A_p=\\frac{1}{2}")"""
+        d = "".join(_maths_letters(us[r][1]) for r in run)
+        def hits(t: str) -> int:
+            return sum(n for _, _, n in difflib.SequenceMatcher(None, d, _maths_letters(t), autojunk=False).get_matching_blocks())
+        rt = " ".join(plines[k][2].get("text") or "" for k in rows)
+        # ...and they are its rows: it accounts for half their letters (a reading line holding this display, "or"
+        # and the next display is not its own box)
+        return hits(rt) > hits(plines[a][2].get("text") or "") and 2 * hits(rt) >= len(_maths_letters(rt))
+
     u = 0
     while u < len(us):                    # displays: a run shares the free lines between its prose neighbours
         if us[u][0] != "display":
@@ -282,6 +306,11 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         side = (b if b < len(plines) and b in content and tall(b) else a if a >= 0 and a in content and tall(a) else None)
         if not gap and side is not None:
             parts.setdefault(side, ("top" if side == b else "bottom", []))[1].extend(text_of(r) for r in run)
+        elif not gap and a >= 0 and (rows := maths_rows(a)) and closer(run, rows, a):
+            # ...NO FREE LINE, BUT THE READING HAS MATHS-ONLY LINES AFTER THE PROSE: the word after the display
+            # ("etc.") matched letters in the reading's garbled rows of it and took them. The display is a line of its
+            # own over those rows, not text on the prose line before it (outside volume p11).
+            alone.setdefault(a, ([], rows))[0].extend(text_of(r) for r in run)
         elif not gap:
             for r in run:
                 content.setdefault(a if a >= 0 else b, []).append(text_of(r))
@@ -334,8 +363,10 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
 
     out = {key: val for key, val in reading.items() if key != "pages"}
     out["pages"] = [dict({key: val for key, val in pg.items() if key != "lines"}, lines=[]) for pg in reading["pages"]]
+    # a display line of its own takes over those of its rows nothing else was placed on (the reading's garbled copy)
+    taken = {k for _, rows in alone.values() for k in rows if k not in content}
     for k, (pi, _, ln) in enumerate(plines):
-        if k in into:
+        if k in into or k in taken:
             continue
         nl = dict(ln)
         if k in content:
@@ -385,6 +416,13 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
                 out["pages"][pi]["lines"] += [nl, dl]
             continue
         out["pages"][pi]["lines"].append(nl)
+        if k in alone:
+            texts, rows = alone[k]
+            dl = dict(nl, id=str(nl.get("id")) + "d", type="math", source="latex")
+            dl["text"] = dl["text_display"] = " ".join(texts)
+            dl["merged_ids"] = [plines[j][2].get("id") for j in rows if j in taken]
+            dl["region"] = _union([plines[j][2]["region"] for j in rows if isinstance(plines[j][2].get("region"), dict)])
+            out["pages"][pi]["lines"].append(dl)
     # A TALL PROSE LINE BESIDE A DISPLAY: the reading set a display's last row (or its "etc.") and the prose after it
     # as one box, or the prose and a display's first row (outside volume p1: "ou bien celle-ci:" in a 149 px box with
     # the row above it, 2.2 times the page's lines). The prose keeps one line height on its side, the display's box

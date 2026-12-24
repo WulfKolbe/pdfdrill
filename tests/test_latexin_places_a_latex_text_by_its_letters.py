@@ -312,3 +312,24 @@ def test_a_formula_too_short_to_vote_opens_the_next_line_where_the_reading_start
     t = [x["text"] for x in out["pages"][0]["lines"]]
     assert t[0] == "they define a single equivalence class of pairs"
     assert t[1].startswith("\\((B,[\\psi]) / \\sim\\).")
+
+
+def test_a_display_read_as_garbled_text_lines_keeps_them_and_the_word_after_it_follows():
+    """The reading typed a display's rows as text, garbled. The word after the display ("etc.") matched letters in the
+    first row and took it; with no free line left, the display was hung on the prose line before it. It is a line
+    of its own over the reading's maths-only rows."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _row("l1", "text", "by repeated differentiation one finds the following:", 100),
+        _row("l2", "text", "\\(Dg(e^{t})=e^{t}c\\)", 180),
+        _row("l3", "text", "\\(D^{2}g(e^{t})=e^{t}g^{\\prime}+e^{2t}g\\)", 260),
+        _row("l4", "text", "and in general the rule holds for every order of it", 340)]}]}
+    tex = ("by repeated differentiation one finds the following:\n\\[\n\\begin{aligned}\nD g(e^{t}) & =e^{t} g^{\\prime}(e^{t}), \\\\\n"
+           "D^{2} g(e^{t}) & =e^{t} g^{\\prime}(e^{t})+e^{2 t} g^{\\prime \\prime}(e^{t})\n\\end{aligned}\n\\]\n"
+           "etc. and in general the rule holds for every order of it\n")
+    out, _ = B.place(tex, reading)
+    t = [x["text"] for x in out["pages"][0]["lines"]]
+    assert t[0] == "by repeated differentiation one finds the following:"
+    assert t[1].startswith("\\[") and "D^{2} g" in t[1]
+    d = out["pages"][0]["lines"][1]
+    assert d["type"] == "math" and d["region"]["top_left_y"] == 180 and d["region"]["height"] == 140
+    assert [x["id"] for x in out["pages"][0]["lines"]] == ["l1", "l1d", "l2", "l4"]   # l3, garbled, is taken over
