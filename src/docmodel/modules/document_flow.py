@@ -24,6 +24,9 @@ _FLOW_TYPES = {
     "Paragraph", "Equation", "Table", "Picture", "Diagram",
     "Footnote", "Sidenote", "Formula", "ListItem", "Section",
     "Abstract", "Toc",
+    # A listing had no flow position: every projection sorted it to the end of the document, below nothing
+    # (docmodel's reading of 2026-12-24: 1 of 1, 1 of 28, 1 of 2 in its fixtures).
+    "CodeListing",
 }
 
 # Tie-breaker when two objects share the same (page, line_index).
@@ -35,6 +38,7 @@ _KIND_TIEBREAK = {
     "Table": 4,
     "Picture": 5,
     "Diagram": 6,
+    "CodeListing": 6.5,       # after the diagram it was read from
     "ListItem": 7,
     "Footnote": 8,
     "Sidenote": 9,

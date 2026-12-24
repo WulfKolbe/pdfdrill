@@ -47,7 +47,8 @@ def embed_image(url: str, timeout: float = 30.0) -> str:
 #: name, through `flow_ordered_content(doc, types=…)` — because a flow object
 #: nobody renders is at best nothing and at worst noise, and four of the seven
 #: still have no branch. Add a type here only together with a branch in every
-#: consumer. (`CodeListing` is missing for the same reason and is the next one.)
+#: consumer. `CodeListing` is asked for the same way, by the LaTeX projector; the Markdown projector takes
+#: every object and has its own branch (2026-12-24: 249 of 257 listings had been absent from the Markdown).
 CONTENT_TYPES = {
     "Section", "Paragraph", "Equation", "Formula", "Table",
     "Picture", "Diagram", "Footnote", "Sidenote", "ListItem",

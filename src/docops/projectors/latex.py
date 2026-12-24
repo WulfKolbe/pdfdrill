@@ -37,7 +37,7 @@ _CONTAINER_TYPES = frozenset(_CONTAINER_TYPES_TUPLE)
 #: The types this projector renders beyond `common.CONTENT_TYPES`, named here
 #: because `_render` has a branch for each. See `CONTENT_TYPES` for why the
 #: shared set is not widened instead.
-_EXTRA_FLOW_TYPES = ("Theorem", "Proof", "Algorithm")
+_EXTRA_FLOW_TYPES = ("Theorem", "Proof", "Algorithm", "CodeListing")
 
 #: A `\newtheorem{name}` already declared by a preamble, starred or not.
 _NEWTHEOREM = re.compile(r"\\newtheorem\*?\s*\{\s*([^}]+?)\s*\}")
@@ -2056,8 +2056,8 @@ class LaTeXProjector(BaseProjector):
             # `\href[opts]{url}{text}` inside `listings`' caption= does NOT
             # work: `#` is TeX's parameter character and listings re-reads
             # the caption, so the URL is typeset instead of linked.
-            code = (p.get("code") or "").strip()
-            if not code:
+            code = (p.get("code") or p.get("body") or "").strip("\n")
+            if not code.strip():
                 return ""
             lang = (p.get("language") or "").strip()
             opt = ["basicstyle=\\ttfamily\\small", "columns=fullflexible",

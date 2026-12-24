@@ -62,6 +62,9 @@ def declared_source(lines_json: dict) -> str:
     top = lines_json.get("source")
     if isinstance(top, str) and top:
         return top
+    # The Gemma4 project's readings declare a RECORD, `{"gemma4": <model>, "prompt": .., ..}`: the reader is its key.
+    if isinstance(top, dict) and "gemma4" in top:
+        return "gemma4"
     said = {pg.get("source") for pg in (lines_json.get("pages") or [])
             if isinstance(pg, dict)}
     said.discard(None)

@@ -127,9 +127,17 @@ class UnclaimedLineProcessor(BaseModule):
             props["image_id"] = item["image_id"]
         if item.get("cnt") is not None:
             props["cnt"] = item["cnt"]
-        obj = DocObject(type="ReadingRecord", props=props)
+        # A CAPTION NO FIGURE TOOK is text of the document: MathPix's `figure_label` ("Fig. 1. ...") on a page whose
+        # figure was read as no line at all. As a ReadingRecord it was in no projection (one document lost 7 of 7; 31
+        # of 173 in a 44-file sample, docmodel's reading of 2026-12-24). It stays a paragraph, its type kept.
+        kind = ("Paragraph" if item["lines_type"] in ("figure_label", "caption") and (item["text"] or "").strip()
+                else "ReadingRecord")
+        if kind == "Paragraph":
+            props["caption_unattached"] = True
+        obj = DocObject(type=kind, props=props)
         obj.add_realization(Realization(
             stream=self.LINES_STREAM, start=item["anchor"], end=item["anchor"],
             role="surface"))
-        self.bump(f"records_kept_{item['lines_type'] or 'untyped'}")
+        self.bump(f"records_kept_{item['lines_type'] or 'untyped'}" if kind == "ReadingRecord"
+                  else f"captions_kept_as_paragraphs_{item['lines_type']}")
         return obj

@@ -85,7 +85,9 @@ def local_crop_url(image_id: Optional[str], region: Optional[dict],
 #: cost of not reading the declaration.
 #: `pdfreader` writes its pages in the same 400 dpi pixels; its source is `pdfreader-<commit>`, and was
 #: `pdfreader modules/stream` before that (a space, not a dash, after the name).
-_PAGE_PIXEL_SOURCES = ("mathpix", "pdf2mmd2", "glyphdrill3", "pdfreader")
+#: `gemma4` reads page images in pixels too; pdfdrill's lane writes `source: "gemma4-ink-yolo"`, and its crops
+#: were asked for in points, starting beyond the page's right edge (docmodel's reading of 2026-12-24).
+_PAGE_PIXEL_SOURCES = ("mathpix", "pdf2mmd2", "glyphdrill3", "pdfreader", "gemma4")
 
 
 def _is_page_pixel_source(source: str) -> bool:

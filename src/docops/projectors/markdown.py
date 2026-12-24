@@ -582,7 +582,10 @@ class MarkdownProjector(BaseProjector):
             else f"- {body}"
 
     def _code(self, obj) -> str:
-        body = str(obj.props.get("content") or obj.props.get("text") or "")
+        # The readers name the program `code` (lines.json) and `body` (the author's LaTeX); this branch read only
+        # `content`/`text`, so 249 of 257 listings in a 38-document sample left no text in the Markdown.
+        p = obj.props
+        body = str(p.get("code") or p.get("body") or p.get("content") or p.get("text") or "")
         if not body.strip():
             return ""
         lang = str(obj.props.get("language") or "")
