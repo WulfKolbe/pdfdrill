@@ -45,6 +45,11 @@ def letters(s: str) -> str:
     return "".join(c.lower() for c in s if c.isalpha() and ord(c) < 0x250)
 
 
+def _maths_letters(s: str) -> str:
+    """letters with LaTeX command names left out: `\\boldsymbol{A}_{p}` is `ap`, as a reading of the page has it"""
+    return letters(re.sub(r"\\[a-zA-Z]+", " ", s))
+
+
 def units(tex: str) -> list[tuple[str, str]]:
     """[(kind, text)]: kind is word, header (a word of a section title), inline or display (its LaTeX)"""
     out: list[tuple[str, str]] = []
@@ -89,12 +94,15 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
     for k, (_, _, ln) in enumerate(plines):
         if ln.get("type") == "page_info":
             continue
-        for c in letters(ln.get("text") or ""):
+        for c in _maths_letters(ln.get("text") or ""):
             pstream.append(c); powner.append(k)
     mstream: list[str] = []; mowner: list[int] = []
     for u, (kind, t) in enumerate(us):
-        if kind in ("word", "header"):
-            for c in letters(t):
+        # INLINE MATHS IS ALIGNED TOO: the reading writes its own inline maths as LaTeX, so its letter stream holds
+        # `aprimerightarrowa` where the provider has `$\lambda: A^{\prime} \rightarrow A$`. Left out, the provider's
+        # formula rode with the word before it, and one that opens a line ended the line above.
+        if kind in ("word", "header", "inline"):
+            for c in (_maths_letters(t) if kind == "inline" else letters(t)):
                 mstream.append(c); mowner.append(u)
     sm = difflib.SequenceMatcher(None, "".join(mstream), "".join(pstream), autojunk=False)
     votes: dict[int, list[int]] = {}
@@ -103,9 +111,30 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         for i in range(n):
             votes.setdefault(mowner[a + i], []).append(powner[b + i])
         matched += n
-    line_of = {u: max(set(v), key=v.count) for u, v in votes.items()}
+    # an inline formula votes only when enough of it matched: 3 letters and half its own; else it rides along
+    line_of = {u: max(set(v), key=v.count) for u, v in votes.items()
+               if us[u][0] != "inline" or (len(v) >= 3 and 2 * len(v) >= len(_maths_letters(us[u][1])))}
+    # A WORD THE PRINT HYPHENATED is split where the page breaks it: its letters fall on two lines and the reading's
+    # first one ends in "-". Whole, "definition," stood on the first line and the next lost its "tion,".
+    split: dict[int, tuple[str, str]] = {}
+    for u, v in votes.items():
+        if us[u][0] != "word" or len(set(v)) != 2:
+            continue
+        k1, k2 = sorted(set(v))
+        if k2 != k1 + 1 or not (plines[k1][2].get("text") or "").rstrip().endswith("-"):
+            continue
+        n, cut = v.count(k1), 0
+        for i, ch in enumerate(us[u][1]):
+            if letters(ch):
+                n -= 1
+                if n == 0:
+                    cut = i + 1
+                    break
+        if 0 < cut < len(us[u][1]):
+            split[u] = (us[u][1][:cut] + "-", us[u][1][cut:])
+            line_of[u] = k1
 
-    texty = [u for u, (kind, _) in enumerate(us) if kind in ("word", "header")]
+    texty = [u for u, (kind, _) in enumerate(us) if kind in ("word", "header", "inline")]
     prev = None
     for u in texty:                       # a word with no matched letter takes its neighbour's line
         if u in line_of:
@@ -127,6 +156,7 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
     for u in sorted(line_of):             # the order of lines never goes back
         line_of[u] = max(line_of[u], last)
         last = line_of[u]
+    inline_at = {u: line_of.pop(u) for u in list(line_of) if us[u][0] == "inline"}
 
     content: dict[int, list[str]] = {}
     into: dict[int, int] = {}
@@ -138,8 +168,17 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         return next((line_of[v] for v in range(u + 1, len(us)) if v in line_of), len(plines))
 
     for u, (kind, t) in enumerate(us):
-        if kind in ("word", "header"):
+        if kind == "word" and u in split:
+            content.setdefault(line_of[u], []).append(split[u][0])
+            content.setdefault(line_of[u] + 1, []).append(split[u][1])
+        elif kind in ("word", "header"):
             content.setdefault(line_of[u], []).append(t)
+        elif kind == "inline" and u in inline_at and before(u) <= inline_at[u] <= after(u):
+            k, b = inline_at[u], before(u)
+            if (k > b >= 0 and k not in content and content.get(b) and re.fullmatch(r"\d{1,3}\.", content[b][-1])
+                    and us[u - 1] == ("word", content[b][-1])):
+                content.setdefault(k, []).append(content[b].pop())     # its number "1." opens the line with it
+            content.setdefault(k, []).append("\\(" + t + "\\)")
         elif kind == "inline":
             k = before(u)
             content.setdefault(k if k >= 0 else after(u), []).append("\\(" + t + "\\)")
@@ -187,7 +226,14 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         if (prev is not None and len(content[prev]) >= 2 and re.fullmatch(r"[,.:;]", content[prev][-1])
                 and content[prev][-2].startswith("\\(")):
             tail = [content[prev].pop()]
-        if prev is not None and content[prev] and content[prev][-1].startswith("\\("):
+        # ...only off a line that keeps prose: a formula its letters already put on a line of its own stays there
+        # (the number "7." and a full stop beside it are not prose)
+        own = (prev is not None and content[prev] and content[prev][-1].startswith("\\(")
+               and all(re.fullmatch(r"\d{1,3}\.|[,.:;]", w) or w.startswith("\\(") for w in content[prev]))
+        if own:
+            if tail:
+                content[prev].extend(tail)
+        elif prev is not None and content[prev] and content[prev][-1].startswith("\\("):
             moved = [content[prev].pop()] + tail
             if content[prev] and re.fullmatch(r"\d+\.", content[prev][-1]):
                 moved.insert(0, content[prev].pop())
@@ -207,7 +253,8 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
             continue
         nl = dict(ln)
         if k in content:
-            text = " ".join(content[k])
+            # the provider sets a space between a formula and its punctuation, "\\(E\\) ." -- the print does not
+            text = re.sub(r"\\\)\s+([.,;:!?)])", r"\\)\1", " ".join(content[k]))
             nl["text"] = nl["text_display"] = text
             nl["source"] = "latex"
             if (text.startswith("\\[") and text.endswith("\\]") and text.count("\\[") == 1) or _ONE_ENV.fullmatch(text):

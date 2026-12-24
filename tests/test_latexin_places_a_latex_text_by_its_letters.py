@@ -155,3 +155,46 @@ def test_a_display_environment_is_a_display_kept_verbatim_with_its_tag():
     d = out["pages"][0]["lines"][1]
     assert d["text"] == env and d["type"] == "math" and d["merged_ids"] == ["e3"]
     assert counts["tags_from_reading"] == 0
+
+
+def test_an_inline_formula_that_opens_a_line_is_placed_on_that_line():
+    r"""The provider's inline maths is aligned by its letters (command names left out), as the reading writes its own
+    as LaTeX: a formula that opens the second line goes there, not to the end of the first with the word before it."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("f1", "text", "Then there is a map", 100),
+        _ln("f2", "text", "\\(g: B\\rightarrow C\\) such that the square", 140),
+        _ln("f3", "text", "commutes.", 180)]}]}
+    tex = "Then there is a map $g: B^{\\prime} \\rightarrow C$ such that the square commutes.\n"
+    out, _ = B.place(tex, reading)
+    L = {l["id"]: l for l in out["pages"][0]["lines"]}
+    assert L["f1"]["text"] == "Then there is a map"
+    assert L["f2"]["text"] == "\\(g: B^{\\prime} \\rightarrow C\\) such that the square"
+
+
+def test_a_word_the_print_hyphenated_is_split_where_the_page_breaks_it():
+    """The provider writes the word whole; the reading's line ends in a hyphen. Each line keeps its own part."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("h1", "text", "the proof is a simple construc-", 100),
+        _ln("h2", "text", "tion, which we omit.", 140)]}]}
+    out, _ = B.place("the proof is a simple construction, which we omit.\n", reading)
+    L = {l["id"]: l["text"] for l in out["pages"][0]["lines"]}
+    assert L == {"h1": "the proof is a simple construc-", "h2": "tion, which we omit."}
+
+
+def test_no_space_between_a_formula_and_its_punctuation():
+    r"""The provider sets `$E$ .`; the print sets `E.`, and the line keeps the print's spacing."""
+    reading = {"pages": [{"page": 1, "lines": [_ln("p1", "text", "the bundle \\(E\\). It is stable", 100)]}]}
+    out, _ = B.place("the bundle $E$ . It is stable\n", reading)
+    assert out["pages"][0]["lines"][0]["text"] == "the bundle \\(E\\). It is stable"
+
+
+def test_a_numbered_formula_on_a_line_of_its_own_stays_there():
+    r"""Its letters put "7. $D f(x)=..$" on its own line; a free line below (a stray mark the reading typed) does not
+    pull it down, as it pulls a formula set at the end of a prose line."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("n1", "text", "we have this simple formula:", 100),
+        _ln("n2", "text", "\\(7.Dfx=\\frac{1}{x}gx\\)", 140),
+        _ln("n3", "text", "1 #", 180)]}]}
+    out, _ = B.place("we have this simple formula: 7. $D f(x)=\\frac{1}{x} g(x)$ .\n", reading)
+    L = {l["id"]: l for l in out["pages"][0]["lines"]}
+    assert L["n2"]["text"] == "7. \\(D f(x)=\\frac{1}{x} g(x)\\)." and L["n3"]["source"] == "reading"
