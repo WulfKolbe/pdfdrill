@@ -19,6 +19,7 @@ first to the last contributing line, so all of the original OCR per-line
 metadata (font, region, page, column) remains accessible via the stream.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content, line_stated
 
 import re
 from typing import Any, Optional
@@ -349,7 +350,7 @@ class ParagraphProcessor(BaseModule):
                 self.bump("lines_promoted_to_a_heading")
                 continue
 
-            text = payload.get("text_display") or payload.get("text") or ""
+            text = line_content(payload)
 
             # Defensive: text-typed lines may also delimit the abstract.
             if ltype in _PROSE_TYPES:
@@ -389,10 +390,12 @@ class ParagraphProcessor(BaseModule):
             # FootnoteProcessor (procOrder 2). See the chain below.
             block = payload.get("_footnote_block")
             # T-0154 -- THE READING SAYS A BLOCK BEGINS HERE. A leading "\n\n"
-            # in `text_display` is the reader's own statement, named as such
-            # in `text_utils.join_stated`. See the chain below for why it
-            # beats a `subtype` that claims a continuation.
-            marks_block = (payload.get("text_display") or "").startswith("\n\n")
+            # in MathPix's `text_display` is its own statement, named as such
+            # in `text_utils.join_stated`; MathPix states it nowhere else, so it
+            # is read from a MathPix reading only (`line_stated`, reading.md
+            # section 7). See the chain below for why it beats a `subtype` that
+            # claims a continuation.
+            marks_block = line_stated(payload, doc.meta.get("source")).get("block_start", False)
             region = payload.get("region") or {}
             y, h = region.get("top_left_y"), region.get("height")
             x0 = region.get("top_left_x")

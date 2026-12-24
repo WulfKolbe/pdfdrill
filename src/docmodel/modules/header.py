@@ -20,6 +20,7 @@ statement of depth, and a font size is an inference from it. Lines with neither
 a command nor a font size keep level 1.
 """
 from __future__ import annotations
+from docmodel.line_content import is_mathpix
 
 import re
 from typing import Any, Optional
@@ -182,6 +183,9 @@ def levels_by_font_size(sizes: list) -> dict:
 
 class HeaderProcessor(BaseModule):
     def find_items(self, doc: Document) -> list[dict[str, Any]]:
+        # the heading command (\\section* / \\subsection*) is a MathPix statement in text_display alone; another
+        # reader states its level in fields, and its text_display is never parsed (contracts/reading.md section 7)
+        mathpix = is_mathpix(doc.meta.get("source"))
         if self.LINES_STREAM not in doc.streams:
             return []
         stream = doc.stream(self.LINES_STREAM)
@@ -214,10 +218,10 @@ class HeaderProcessor(BaseModule):
             child = by_id.get(kids[0]) if kids else None
             if child is not None:
                 child_text = child.get("text") or ""
-                child_display = child.get("text_display") or ""
+                child_display = (child.get("text_display") or "") if mathpix else ""
             else:
                 child_text = payload.get("text") or ""
-                child_display = payload.get("text_display") or ""
+                child_display = (payload.get("text_display") or "") if mathpix else ""
             if not (child_text.strip() or child_display.strip()):
                 self.bump("headers_without_text_skipped")
                 continue

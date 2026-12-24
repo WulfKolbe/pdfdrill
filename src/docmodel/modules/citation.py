@@ -12,6 +12,7 @@ realization can be upgraded by replacing the offset/length props with explicit
 start/end anchors — no surrounding structure has to change.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -261,7 +262,7 @@ class CitationProcessor(BaseModule):
             payload = stream.payload[anchor]
             if payload.get("type") not in ("text", "title"):
                 continue
-            text = payload.get("text_display") or payload.get("text") or ""
+            text = line_content(payload)
             if not text:
                 continue
             math = _math_ranges(text)

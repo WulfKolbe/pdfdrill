@@ -5,6 +5,7 @@ Each line of type='abstract' becomes an Abstract DocObject. Multiple abstract
 lines collapse into one DocObject when they appear contiguously.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -37,13 +38,13 @@ class AbstractProcessor(BaseModule):
                     child = by_id.get(cid)
                     if not child:
                         continue
-                    parts.append((child.get("text_display") or child.get("text") or "",
+                    parts.append((line_content(child),
                                   child.get("subtype") or ""))
                 # 256/T-0010 — honour the stated join, as the paragraph
                 # composer does; an abstract hyphenates like any prose.
                 text = join_stated_lines(parts)
             else:
-                text = payload.get("text_display") or payload.get("text") or ""
+                text = line_content(payload)
             text = _BEGIN_RE.sub("", text)
             text = _END_RE.sub("", text)
             text = _SECTION_RE.sub("", text)

@@ -179,6 +179,8 @@ def ingest_lines_json(doc: Document, lines_json: dict) -> None:
     (so no information is lost), plus a synthetic `_page` and `_line_index`
     for convenience (the OCR `line` field is sometimes ambiguous).
     """
+    from ..line_content import is_mathpix
+    mathpix = is_mathpix(doc.meta.get("source"))
     stream = doc.ensure_stream(BaseModule.LINES_STREAM)
     pages_meta: list[dict] = []
     for page in lines_json.get("pages", []):
@@ -199,6 +201,8 @@ def ingest_lines_json(doc: Document, lines_json: dict) -> None:
         })
         for line_index, line in enumerate(page.get("lines", [])):
             payload = dict(line)  # shallow copy of MathPix line
+            if not mathpix:               # read from its fields (docmodel.line_content.line_content)
+                payload["_own_reader"] = True
             # T-0156 — the reading may carry the FACE in its text (see
             # `text_utils.strip_face_wrappers`). The model classifies by the
             # start of a line, so the wrappers come off once, here.

@@ -21,6 +21,7 @@ MathPix has no type for this; the name is ours, and it matches the property
 `pdfdrill profile` already reports (`rotated-text`).
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from typing import Any, Optional
 
@@ -38,7 +39,7 @@ class RotatedTextProcessor(BaseModule):
             payload = stream.payload[anchor]
             if payload.get("type") != "rotated_text":
                 continue
-            text = (payload.get("text_display") or payload.get("text") or "").strip()
+            text = (line_content(payload)).strip()
             if not text:
                 continue                       # a rectangle with no words is
                                                # a graphic, not rotated text

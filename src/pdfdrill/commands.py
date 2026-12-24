@@ -9,6 +9,7 @@ Every command:
 """
 
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import contextlib
 import contextvars
@@ -1938,7 +1939,7 @@ def _drop_leading_caption(lines: list) -> list:
     from docmodel.modules._captions import parse_caption
     out = list(lines)
     while out:
-        text = str(out[0].get("text_display") or out[0].get("text") or "")
+        text = str(line_content(out[0]))
         try:
             kind, num, _body = parse_caption(text)
         except Exception:                        # noqa: BLE001
@@ -2074,7 +2075,7 @@ def _interpolate_regions(doc, page_lines: list,
     # than by a list of type names, so a container type we have not met yet is
     # excluded too.
     def _is_container(ln: dict) -> bool:
-        return (not str(ln.get("text") or ln.get("text_display") or "").strip()
+        return (not str(line_content(ln)).strip()
                 and bool(ln.get("children_ids")))
 
     flat: list[tuple[int, int]] = [
@@ -5974,7 +5975,7 @@ def _page_text_from_model(doc) -> dict:
         return {}
     for a in mp.anchors:
         p = mp.payload[a]
-        t = p.get("text_display") or p.get("text") or ""
+        t = line_content(p)
         if t.strip():
             pages.setdefault(p.get("_page"), []).append(t)
     return {pg: "\n".join(v) for pg, v in pages.items() if pg is not None}
@@ -5993,7 +5994,7 @@ def _page_lines_from_model(doc) -> dict:
         region = p.get("region")
         # use the clean `text` (text_display carries layout newlines that would
         # split a multi-line recipient block with spurious blank lines)
-        text = (p.get("text") or p.get("text_display") or "").strip()
+        text = (line_content(p)).strip()
         if region and text and p.get("_page") is not None:
             pages.setdefault(p["_page"], []).append({"text": text, "region": region})
     return pages
@@ -14216,7 +14217,7 @@ def cmd_algorithms(pdf: Path, force: bool = False) -> str:
             continue
         reg = p.get("region") or {}
         raw.append({"id": i, "page": p.get("_page"), "line_index": p.get("_line_index"),
-                    "text": p.get("text") or p.get("text_display") or "",
+                    "text": line_content(p),
                     "x": reg.get("top_left_x")})
         idmap[i] = anchor
 

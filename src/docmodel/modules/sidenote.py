@@ -6,6 +6,7 @@ text children). We create a Sidenote DocObject per such line, concatenating
 the children's text with naive de-hyphenation across line breaks.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from typing import Any, Optional
 
@@ -76,7 +77,7 @@ class SidenoteProcessor(BaseModule):
                 child_anchor = anchor_by_id.get(cid)
                 if child_anchor is not None:
                     child_anchors.append(child_anchor)
-                texts.append((child.get("text_display") or child.get("text") or "",
+                texts.append((line_content(child),
                               child.get("subtype") or ""))
             content = self._concat_with_softhyphens(texts)
             items.append({

@@ -18,6 +18,7 @@ Non-destructive to structure: the Paragraph stays a Paragraph (the user's
 "title alone + kind + refnum" choice), so transclusion offsets are untouched.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 
@@ -60,7 +61,7 @@ def _para_lines(doc, para):
             continue
         for a in span:
             p = st.payload[a]
-            out.append((a, p.get("text_display") or p.get("text") or ""))
+            out.append((a, line_content(p)))
     return out
 
 

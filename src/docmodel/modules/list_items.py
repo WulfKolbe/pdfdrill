@@ -27,6 +27,7 @@ could in principle be grouped into a List object, but the simple TS port did
 not do this; we keep parity.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -281,7 +282,7 @@ class ListProcessor(BaseModule):
                     break
                 if nxt.get("id") in claimed:
                     break
-                nxt_text = (nxt.get("text_display") or nxt.get("text") or "").strip()
+                nxt_text = (line_content(nxt)).strip()
                 if not nxt_text or _split_bullets(nxt_text):
                     break        # a new item starts here; it is not our tail
                 # T-0154 — AND IT DOES NOT STAND LEFT OF THE MARKER. See

@@ -44,6 +44,7 @@ CLI
   python3 tools/docinspect.py MODEL.docmodel.json --embed --embed-dpi 120 -o out.html
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import argparse
 import base64
@@ -437,7 +438,7 @@ def object_geometry(obj: dict, sidx: dict) -> tuple[Optional[int], Optional[dict
             one = (p.get("_page"), _region_to_box(p.get("region") or {}))
             spans.append(one)
             group.append(one)
-            t = p.get("text") or p.get("text_display")
+            t = line_content(p)
             if t:
                 texts.append(t)
         if group:

@@ -34,6 +34,7 @@ a CodeListing realizes the code CHILD anchors while the Diagram realizes the
 diagram line, so no anchor is claimed twice.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from typing import Any, Optional
 
@@ -107,7 +108,7 @@ class CodeProcessor(BaseModule):
         infos: list[str] = []
         for a in anchors:
             payload = stream.payload[a]
-            text = payload.get("text_display") or payload.get("text") or ""
+            text = line_content(payload)
             # MathPix prefixes each of these lines with a single "\n". That is
             # its line terminator, not a blank line in the listing — dropping
             # exactly one leading newline keeps a genuinely blank interior line

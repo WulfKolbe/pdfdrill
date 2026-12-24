@@ -11,6 +11,7 @@ Sub-line position is preserved on the realization via offset/length props
 yields one Formula DocObject with multiple realizations.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content, scan_text
 
 import re
 from typing import Any, Optional
@@ -85,7 +86,7 @@ class FormulaProcessor(BaseModule):
             if ltype in NO_TRANSCLUDE:
                 self.bump("formula_lines_skipped_%s" % family(ltype))
                 continue
-            text = payload.get("text_display") or payload.get("text") or ""
+            text = scan_text(payload, doc.meta.get("source"))
             if not text:
                 continue
             for m in _MATH_RE.finditer(text):

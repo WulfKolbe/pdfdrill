@@ -19,6 +19,7 @@ prose list that used to live here drifted from the code within a release
 nothing and read by everything, so it cannot.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import json
 from pathlib import Path
@@ -2112,7 +2113,7 @@ class TiddlyWikiProjector(BaseProjector):
         line_texts: list[str] = []
         for anchor in anchors:
             payload = stream.payload[anchor]
-            raw = payload.get("text_display") or payload.get("text") or ""
+            raw = line_content(payload)
             subs = () if caption else subs_by_line.get(anchor, [])
             if caption and subs_by_line.get(anchor):
                 self.bump("formula_subs_refused_caption")

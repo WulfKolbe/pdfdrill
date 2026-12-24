@@ -48,6 +48,7 @@ to avoid re-running the tools:
                       pdfimages_list_text=stored_pdfimages_list)
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import argparse
 import json
@@ -625,7 +626,7 @@ def match_against_mathpix_lines(
                 continue
             rn = [r["top_left_x"] / W, r["top_left_y"] / H,
                   (r["top_left_x"] + r["width"]) / W, (r["top_left_y"] + r["height"]) / H]
-            txt = ln.get("text") or ln.get("text_display") or ""
+            txt = line_content(ln)
             items.append((ln.get("type"), txt, ln.get("id"), rn))
         per_page[int(p["page"])] = items
 

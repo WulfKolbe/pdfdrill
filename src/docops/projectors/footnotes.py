@@ -52,6 +52,7 @@ carries a printed `number`. penev_A is author-year — 52 References, 0 numbered
 so it never fires there, which is the designed outcome and not a failure.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from dataclasses import dataclass, field
@@ -475,7 +476,7 @@ def _marker_pages(doc: Document, obj: DocObject,
     for anchor in stream.slice_anchors(surface.start, surface.end):
         payload = stream.payload[anchor]
         pages_seen.add(payload.get("_page"))
-        raw = payload.get("text_display") or payload.get("text") or ""
+        raw = line_content(payload)
         for _s, _e, rn in find_markers(raw):
             on_lines.append((rn, payload.get("_page")))
     if [rn for rn, _ in on_lines] == refnums:

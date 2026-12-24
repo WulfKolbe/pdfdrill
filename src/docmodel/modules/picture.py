@@ -35,6 +35,7 @@ Each becomes a Picture DocObject with a CDN realization plus a surface
 realization into the source line, carrying caption / kind / refnum.
 """
 from __future__ import annotations
+from docmodel.line_content import figure_display, line_content
 
 import re
 from typing import Any, Optional
@@ -136,21 +137,21 @@ class PictureProcessor(BaseModule):
             if ltype == "figure":
                 items.extend(self._from_figure_line(anchor, payload, by_id, source, doc.meta.get("px_per_pt")))
             else:
-                items.extend(self._from_inline(anchor, payload, cands))
+                items.extend(self._from_inline(anchor, payload, cands, source))
         if cands:
             doc.meta["image_caption_candidates"] = cands
         return items
 
     @staticmethod
     def _from_figure_line(anchor, payload, by_id, source="mathpix", px_per_pt=None) -> list[dict[str, Any]]:
-        text = payload.get("text_display") or payload.get("text") or ""
+        text = line_content(payload) or figure_display(payload, source)
         # Caption from a child of type='caption', else from a \caption{} in the
         # line's own figure-env text.
         caption = ""
         for cid in payload.get("children_ids", []) or []:
             child = by_id.get(cid)
             if child and child.get("type") == "caption":
-                caption = child.get("text_display") or child.get("text") or ""
+                caption = line_content(child)
                 break
         if not caption:
             caption = extract_figure_caption(text)
@@ -174,8 +175,9 @@ class PictureProcessor(BaseModule):
         }]
 
     def _from_inline(self, anchor, payload,
-                     cands: Optional[list] = None) -> list[dict[str, Any]]:
-        text = payload.get("text_display") or payload.get("text") or ""
+                     cands: Optional[list] = None, source="mathpix") -> list[dict[str, Any]]:
+        # an image MathPix states only in text_display (a diagram's or chart's `![](url)` / figure env, line_content.py)
+        text = line_content(payload) or figure_display(payload, source)
         if not text:
             return []
         # Caption from a figure-env in the line text (Markdown `![]()` form has

@@ -15,6 +15,7 @@ Coordinates are normalized to the page box ([0,1]) so the two coordinate
 systems (tsv points vs MathPix image px) become comparable.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import difflib
 import subprocess
@@ -175,7 +176,7 @@ def fuse(doc, pdf_lines: list[dict], page_dims_pts: dict[int, tuple[float, float
                     fallback = True
             if not cands:
                 continue
-            mptext = _norm_txt(p.get("text") or p.get("text_display") or "")
+            mptext = _norm_txt(line_content(p))
 
             def score(t):
                 s = (difflib.SequenceMatcher(None, mptext, _norm_txt(t[1]["text"])).ratio()

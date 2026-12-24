@@ -17,6 +17,7 @@ kinds real documents use (Picture / Sketch / Table / Diagram …) and a refnum
 that allows a trailing letter (`5b`) and dotted numbers (`1.2`).
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Optional
@@ -145,7 +146,7 @@ def adjacent_label_caption(stream, anchor, kinds=None, allow_bare: bool = False)
         cand = stream.payload[anchors[j]]
         if cand.get("_page") != here:
             continue
-        txt = (cand.get("text_display") or cand.get("text") or "").strip()
+        txt = (line_content(cand)).strip()
         if cand.get("type") == "figure_label":
             kind, refnum, body = parse_caption(txt)
             if _ok(kind) and refnum and body.strip():

@@ -9,6 +9,7 @@ The TS version also stripped table lines from the document; we preserve the
 source stream and just emit objects on top.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from typing import Any, Optional
 
@@ -52,7 +53,7 @@ def _stated_caption(payload: dict, by_id: dict) -> str:
     if not cid:
         return ""
     cap = by_id.get(cid) or {}
-    return str(cap.get("text") or cap.get("text_display") or "").strip()
+    return str(line_content(cap)).strip()
 
 
 class TableProcessor(BaseModule):
@@ -122,7 +123,7 @@ class TableProcessor(BaseModule):
             entry: dict[str, Any] = {
                 "anchor": anchor,
                 "type": ctype,
-                "text": child.get("text_display") or child.get("text") or "",
+                "text": line_content(child),
                 "line_id": cid,
             }
             for key in _CELL_COORD_KEYS:

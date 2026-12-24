@@ -46,6 +46,7 @@ which assigns `flow_index` — so these objects take their place in the reading
 order like any other instead of being appended outside it.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from typing import Any
 
@@ -109,7 +110,7 @@ class UnclaimedLineProcessor(BaseModule):
                 # VERBATIM. The reading's own type and its own rectangle.
                 "lines_type": payload.get("type"),
                 "region": payload.get("region"),
-                "text": payload.get("text_display") or payload.get("text") or "",
+                "text": line_content(payload),
                 "image_id": payload.get("_image_id"),
                 "cnt": payload.get("cnt"),
             })

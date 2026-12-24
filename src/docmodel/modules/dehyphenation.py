@@ -21,6 +21,7 @@ That replacement is one swap of derived stream + alignment edges; no other
 layer is affected.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -79,7 +80,7 @@ class DehyphenationProcessor(BaseModule):
 
         for i, source_anchor in enumerate(anchors):
             payload = stream.payload[source_anchor]
-            text = payload.get("text_display") or payload.get("text") or ""
+            text = line_content(payload)
             if not text:
                 continue
 
@@ -90,7 +91,7 @@ class DehyphenationProcessor(BaseModule):
             last = i >= len(anchors) - 1
             next_payload = None if last else stream.payload[anchors[i + 1]]
             next_text = "" if last else (
-                next_payload.get("text_display") or next_payload.get("text") or "")
+                line_content(next_payload))
             stated = _STATED.get((next_payload or {}).get("subtype") or "")
 
             if stated is not None:

@@ -44,6 +44,7 @@ check does not have to make, and it is why the two are reported together rather
 than one replacing the other.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import collections
 import re
@@ -129,7 +130,7 @@ def occurrences(lines: Iterable[dict]) -> list[dict]:
     out: list[dict] = []
     seen: set = set()
     for ln in lines:
-        text = ln.get("text_display") or ln.get("text") or ""
+        text = line_content(ln)
         if not text:
             continue
         if text in seen:

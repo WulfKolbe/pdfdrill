@@ -13,6 +13,7 @@ Each Reference keeps its `raw_text` so the TiddlyWiki tiddler can show the
 original entry with a `{{||CIT}}` self-reference in front.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 
@@ -354,7 +355,7 @@ def parse_bibliography(doc) -> list[dict]:
                                            # header / TOC row is not a reference
                                            # (one became an entry whose whole
                                            # text was "68")
-        t = (p.get("text") or p.get("text_display") or "").strip()
+        t = (line_content(p)).strip()
         if t:
             body.append((a, t))
 
@@ -606,7 +607,7 @@ def detect_numeric_citations(doc, max_num: int, exclude_anchors=()) -> int:
         p = mp.payload[anchor]
         if p.get("type") not in ("text", "title") + _CAPTION_CELL_TYPES:
             continue
-        text = p.get("text_display") or p.get("text") or ""
+        text = line_content(p)
         math = _math_ranges(text)
         for m in _NUMCITE.finditer(text):
             if _in_math(m.start(), math):       # `[1,2]` inside math is not a cite
@@ -670,7 +671,7 @@ def detect_author_year_citations(doc, exclude_anchors=()) -> int:
         p = mp.payload[anchor]
         if p.get("type") not in ("text", "title"):
             continue
-        text = p.get("text_display") or p.get("text") or ""
+        text = line_content(p)
         math = _math_ranges(text)
         for m in _PAREN.finditer(text):
             if _in_math(m.start(), math):       # `(…)` inside math is not a cite
@@ -780,7 +781,7 @@ def _span_on_its_own_line(doc, rr, needle: str, cursors: dict):
         anchors = [rr.start]
     for a in anchors:
         pay = st.payload.get(a) or {}
-        text = pay.get("text_display") or pay.get("text") or ""
+        text = line_content(pay)
         i = text.find(needle, cursors.get(a, 0))
         if i >= 0:
             cursors[a] = i + len(needle)

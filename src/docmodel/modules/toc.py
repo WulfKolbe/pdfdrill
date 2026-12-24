@@ -19,6 +19,7 @@ from the section headers themselves (TiddlyWiki, by filter) omits it rather
 than freezing a copy that cannot follow the sections it points at.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -110,10 +111,10 @@ class TocProcessor(BaseModule):
                     child = by_id.get(cid)
                     if not child:
                         continue
-                    parts.append(child.get("text_display") or child.get("text") or "")
+                    parts.append(line_content(child))
                 raw = " ".join(parts).strip()
             else:
-                raw = (payload.get("text_display") or payload.get("text") or "").strip()
+                raw = (line_content(payload)).strip()
             if not raw:
                 continue
             # 263 — the leader comes off here, once, rather than in each

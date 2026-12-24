@@ -21,6 +21,7 @@ realization with role='tikz_reconstruction' pointing into a new per-diagram
 character stream — exactly the cross-stream pattern we want.
 """
 from __future__ import annotations
+from docmodel.line_content import figure_display, line_content
 
 from typing import Any, Optional
 
@@ -81,7 +82,7 @@ class DiagramProcessor(BaseModule):
                 child = by_id.get(cid)
                 if not child:
                     continue
-                ct = child.get("text_display") or child.get("text") or ""
+                ct = line_content(child)
                 if child.get("type") == "figure_label" and ct.strip():
                     labels.append(ct.strip())
                 if ct:
@@ -90,7 +91,8 @@ class DiagramProcessor(BaseModule):
             # …\end{figure}` block; pull the caption (balanced braces, since it
             # can contain inline math) and parse its `Picture N:` / `Sketch N:`
             # label. The Markdown `![]()` form carries no caption.
-            text = payload.get("text_display") or payload.get("text") or ""
+            # MathPix states the figure (image, \caption{}) in text_display alone (line_content.figure_display)
+            text = line_content(payload) or figure_display(payload, doc.meta.get("source"))
             caption = extract_figure_caption(text)
             if not caption.strip():
                 # The caption the reading NAMES (`caption_id`), as the table

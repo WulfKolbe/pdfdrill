@@ -16,6 +16,7 @@ realizations:
 A nearby `equation_number` line (±3 lines around) provides the refnum.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -545,7 +546,7 @@ class EquationProcessor(BaseModule):
                 self.bump("equations_promoted_from_a_declined_row")
                 if refnum:
                     self.bump("equations_promoted_with_their_number")
-                latex_raw = payload.get("text_display") or payload.get("text") or ""
+                latex_raw = line_content(payload)
                 items.append({
                     "anchor": anchor,
                     "page": payload.get("_page"),
@@ -575,7 +576,7 @@ class EquationProcessor(BaseModule):
                     anchors, stream, i,
                     used={n for n, _a in refnum_by_anchor.values()}
                         | {t for rows in splits.values() for (t, _a, _r, _g) in rows})
-            latex_raw = payload.get("text_display") or payload.get("text") or ""
+            latex_raw = line_content(payload)
             # 254 — last resort: the number MathPix swept into the maths.
             absorbed = ""
             if not refnum:
@@ -636,7 +637,7 @@ class EquationProcessor(BaseModule):
             if p.get("type") in self.EQ_TYPES:
                 eqs.setdefault(pg, []).append((b, a, p))
             elif p.get("type") == "equation_number":
-                t = normalize_equation_number(p.get("text") or p.get("text_display"))
+                t = normalize_equation_number(line_content(p))
                 if t:
                     nums.setdefault(pg, []).append(
                         ((b[0] + b[1]) / 2.0, t, getattr(a, "id", a)))
@@ -648,7 +649,7 @@ class EquationProcessor(BaseModule):
                 if len(inside) < 2:
                     continue
                 latex = _normalize_latex(
-                    p.get("text_display") or p.get("text") or "")
+                    line_content(p))
                 rows = numbered_rows(latex, len(inside))
                 if not rows:
                     self.bump("equation_number_blocks_unsplit")
@@ -718,7 +719,7 @@ class EquationProcessor(BaseModule):
                     continue
                 eqs_by_page.setdefault(pg, []).append((yc, a))
             elif p.get("type") == "equation_number":
-                t = normalize_equation_number(p.get("text") or p.get("text_display"))
+                t = normalize_equation_number(line_content(p))
                 if t and getattr(a, "id", a) not in skip_num:
                     # the anchor's ID (a string): props are serialised to JSON,
                     # and an Anchor object round-trips as its repr, which then
@@ -758,7 +759,7 @@ class EquationProcessor(BaseModule):
         for j in range(lo, hi):
             p = stream.payload[anchors[j]]
             if p.get("type") == "equation_number":
-                t = normalize_equation_number(p.get("text") or p.get("text_display"))
+                t = normalize_equation_number(line_content(p))
                 if t and t not in used:
                     return t
         return ""

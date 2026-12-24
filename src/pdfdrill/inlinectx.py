@@ -37,6 +37,8 @@ A line is NOT a formula. The confidence is the line's, and any report showing
 it must say so (147).
 """
 from __future__ import annotations
+from docmodel.line_content import scan_text
+from docmodel.main import declared_source
 
 import json
 import re
@@ -57,6 +59,8 @@ def load_spans(lines_path: "Path | str") -> list:
     j = json.loads(Path(lines_path).read_text(encoding="utf-8",
                                               errors="replace"))
     out = []
+    # the reading's declared producer, defaulting as the model does (docmodel.main)
+    source = declared_source(j) or "mathpix"
     for position, pg in enumerate(j.get("pages") or [], 1):
         # T-0154 — the page the READING states, not its position in the list.
         # This was `enumerate(..., 1)`, so a reading with a gap numbered every
@@ -65,17 +69,12 @@ def load_spans(lines_path: "Path | str") -> list:
         for line_index, ln in enumerate(pg.get("lines") or []):
             if ln.get("type") == "math":
                 continue
-            # 676 (review B3) -- `text_display or text`, the SAME field
-            # `FormulaProcessor.find_items` reads. This scan was `text`
-            # alone, so for a line where the two differ it looked at
-            # different characters than the model did: a `diagram` or
-            # `chart` line carries `text == ""` and all its content in
-            # `text_display`, so every span on one was invisible here and
-            # the formula built from it silently lost its host line --- 27
-            # published rows across the 20 documents, which is how "rows
-            # with no host line" went 33 -> 44 without anyone deciding it
-            # should.
-            text = ln.get("text_display") or ln.get("text") or ""
+            # the SAME string `FormulaProcessor.find_items` reads (676, review B3: a scan of other characters than the
+            # model's lost 27 published rows their host line). That string was `text_display or text`, and MathPix's
+            # text_display drops the opening `\(` of a span that starts a line, so those spans were invisible here
+            # (lib:69bf03543591: 118,333 hosts, inkdrill 694). Now `text`, and a MathPix figure's caption
+            # (contracts/reading.md section 7).
+            text = scan_text(ln, source)
             for m in INLINE.finditer(text):
                 body = (m.group(1) or m.group(2) or "").strip()
                 if not body:

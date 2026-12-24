@@ -40,6 +40,7 @@ alignments use props {"src_line_id": ..., "soft_break_removed": bool}
 rather than right-side anchors.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 from docmodel.core import Document, Alignment, Range
 from docmodel.text_utils import HYPHEN_TAIL, NEXT_WORD, is_soft_break
@@ -81,7 +82,7 @@ class Dehyphenate(BaseMutator):
         line_texts: list[tuple[str, dict]] = []
         for a in anchors:
             payload = stream.payload[a]
-            txt = payload.get("text_display") or payload.get("text") or ""
+            txt = line_content(payload)
             line_texts.append((txt, payload))
 
         original = " ".join(t for t, _ in line_texts if t)

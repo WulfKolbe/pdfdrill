@@ -17,6 +17,7 @@ Compared to the TS version, this implementation:
     body-text occurrence of `{ }^{N}` and the Footnote DocObject.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from typing import Any, Optional
@@ -128,10 +129,9 @@ class FootnoteProcessor(BaseModule):
             if a is None:
                 continue
             p = stream.payload[a]
-            pieces.append((a, p.get("text_display") or p.get("text") or ""))
+            pieces.append((a, line_content(p)))
         if not any(t for _a, t in pieces):
-            pieces = [(anchor, line_payload.get("text_display")
-                       or line_payload.get("text") or "")]
+            pieces = [(anchor, line_content(line_payload))]
         return pieces
 
     @staticmethod

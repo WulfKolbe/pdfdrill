@@ -16,6 +16,7 @@ whole group (`\\cite` supplies the brackets AND the separators). The groups are
 the same; what is written over them is each projector's own business.
 """
 from __future__ import annotations
+from docmodel.line_content import line_content
 
 import re
 from dataclasses import dataclass
@@ -73,7 +74,7 @@ def line_text(doc, line_anchor) -> str:
     """The `mathpix_lines` text a span's offset/length is measured against."""
     stream = doc.streams.get("mathpix_lines")
     payload = (stream.payload.get(line_anchor) or {}) if stream else {}
-    return payload.get("text_display") or payload.get("text") or ""
+    return line_content(payload)
 
 
 def groups(text: str, spans: Iterable[Span], *,
