@@ -45,3 +45,31 @@ def test_a_reading_that_set_a_text_word_in_maths_is_refused(monkeypatch):
                                         (r"\mathrm{d}x", {}), (r"\mathrm{Im}[z]", {"Im": 1})])
 def test_text_words_are_the_words_set_as_text(text, words):
     assert dict(C._text_words(text)) == words
+
+
+def test_a_word_the_reading_sets_as_its_control_word_is_kept(monkeypatch):
+    # ours sets an operator's name upright as text, the C route as the operator itself: no word is lost
+    ours = r"\[ g(u)2 = \nabla \mathbf{v}_{\mathrm{cos}} \]"   # a fraction read flat: the splice would take it
+    _, n, _ = _splice(monkeypatch, ours, r"\[ \frac{g(u)}{2}=\nabla\mathbf{v}_{\cos} \]")
+    assert n == 1
+    _, n, _ = _splice(monkeypatch, ours, r"\[ \frac{g(u)}{2}=\nabla\mathbf{v}_{cos} \]")   # the word in italics
+    assert n == 0
+
+
+def test_a_reading_that_hung_a_display_on_a_relation_other_than_equals_is_refused(monkeypatch):
+    ours = r"\[ |G(u)| \ll_{a,b} Q_{u}^{\frac{1}{2} - \frac{1}{3k}} . \]"
+    _, n, _ = _splice(monkeypatch, ours, r"\[ |G(u)|\ll_{a,b}Q_{u}^{\frac{1}{2}-\frac{1}{3k}+\frac{1}{5}}. \]")   # more fractions
+    assert n == 1
+    _, n, _ = _splice(monkeypatch, ours, r"\[ {}_{|G(u)|\ll_{a,b}Q}\tfrac{1}{u^{2}}-\frac{1}{3k}+\frac{1}{5}. \]")
+    assert n == 0
+    _, n, _ = _splice(monkeypatch, r"\[ 0 \rightarrow A_{u} \rightarrow B_{u} \rightarrow C_{u}/D_{u} 3 \]",
+                      r"\[ {}^{0\rightarrow A_{u}\rightarrow B_{u}\rightarrow\frac{C_{u}}{D_{u}}}3 \]")
+    assert n == 0
+
+
+def test_a_reading_that_is_no_display_is_refused(monkeypatch):
+    ours = r"\[ X(u) \hspace{3em} P(u) = Y 2 \]"                    # a fraction read flat: the splice would take it
+    _, n, _ = _splice(monkeypatch, ours, r"\[ X(u)\qquad P(u)=\frac{Y}{2} \]")
+    assert n == 1
+    _, n, _ = _splice(monkeypatch, ours, r"X(u) P(u) Y 2 // ")
+    assert n == 0

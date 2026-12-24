@@ -150,9 +150,20 @@ def hung_display(text) -> bool:
     two displays set as the sub- and superscript of a lone bar). A limit or an evaluation bar holds a few symbols."""
     t = text or ""
     total = _symbols(t)
-    return bool(total) and any(_relations(_outer(g)) and _symbols(g) >= _HUNG_SHARE * total for g in _top_scripts(t))
+    return bool(total) and any((_relations(_outer(g)) or _HUNG_RELATION.search(_outer(g)))
+                               and _symbols(g) >= _HUNG_SHARE * total for g in _top_scripts(t))
 
 
+#: what relates the two sides of a display besides `_RELATION`, for `hung_display` only: the arrows of an exact sequence
+#: or a map, and the other relation signs. On the outside pages (judge inkdrill 2ee9aa0, whole page) the C route hung
+#: 271e2ad4 p23's sequence `0 \rightarrow F^j B \rightarrow ..` on an empty group (glyph findings 13 -> 69) and
+#: 7edf6ada p6's `|Cl(F)[l]| \ll D` twice (2 -> 80 for the page); over the 99 judged pages this marks those 3 splices
+#: and no other. It did not fire on 200 fresh outside pages: kept on its in-sample evidence alone.
+_HUNG_RELATION = re.compile(
+    r"\\(?:long)?(?:right|left|leftright|Right|Left|Leftright)arrow(?![A-Za-z])|\\(?:to|mapsto|longmapsto|hookrightarrow|"
+    r"hookleftarrow|twoheadrightarrow|ll|gg|lll|ggg|sim|simeq|approx|cong|equiv|subset|subseteq|supset|supseteq|ni|notin|"
+    r"neq|ne|prec|succ|preceq|succeq|propto|asymp|mid|parallel|perp|vdash|models|coloneqq|le|ge)(?![A-Za-z])|:=|"
+    r"[\u2190-\u21ff\u2260-\u22ff]")
 _NESTED = re.compile(r"\{[^{}]*\}|\([^()]*\)|\[[^\[\]]*\]")
 
 
@@ -380,6 +391,18 @@ def _text_words(text) -> "collections.Counter":
     t = text or ""
     return collections.Counter([w for g in _TEXT_GROUP.findall(t) for w in re.findall(r"[A-Za-z]{2,}", g)]
                                + _TEXT_WORD.findall(t))
+
+
+#: the operator names LaTeX and amsmath set upright: `\\tan` and `\\mathrm{tan}` print the same word
+_OPERATOR_NAMES = frozenset("""arccos arcsin arctan arg cos cosh cot coth csc deg det dim exp gcd hom inf injlim ker lg
+    lim liminf limsup ln log max min Pr projlim sec sin sinh sup tan tanh""".split())
+
+
+def _words_lost(ours, c) -> bool:
+    """Whether the C reading `c` lost a word our lines set as text. An operator name it sets as its control word is
+    kept, upright as ours set it: ours `\\mathrm{tan}`, the C route `\\tan` (two held-out pages, board 191)."""
+    lost = ours - _text_words(c)
+    return any(w not in _OPERATOR_NAMES or not re.search(r"\\" + w + r"(?![A-Za-z])", c or "") for w in lost)
 #: a fraction or a binomial: held-out lib:2e7715ad935a p202 read
 #: `\bigl(q2\bigr)` where the C route has `\tbinom{q}{2}` (glyphdrill3-66)
 _FRAC = re.compile(r"\\[dt]?(?:frac|binom)(?![A-Za-z])")
@@ -791,6 +814,12 @@ def splice(pdf: Path, data: dict) -> tuple:
             # route, and ours, broken as it may be, sets the display's own baseline.
             if hung_display(c.get("text")):
                 continue
+            # ...AND NOT A READING THAT IS NO DISPLAY: the C route wrote 85a5d03c p5's diagram and 7543e099 p6's as
+            # running text (`Im(H') xPm(H') B..`), and the splice set it where ours had maths. Whole page, 99 judged
+            # pages: 2 splices, both on pages the splice made worse; on 200 fresh outside pages it refused 2 more, on one
+            # page, and the page went 39 -> 19 findings.
+            if not (c.get("text") or "").lstrip().startswith("\\["):
+                continue
             # ...AND NOT A READING THAT LOST LIMITS OURS READ on a big operator: 73753d3e p8 (outside) set
             # `\Bigl( .. + \sum\limits_{\ell(\tau')<\ell(\tau)} .. \Bigr)`, the C route a `\binom` with a bare
             # `\sum\quad`, its limits made the binomial's lower row. The judge (inkdrill 2ee9aa0, 305 outside pages):
@@ -801,7 +830,7 @@ def splice(pdf: Path, data: dict) -> tuple:
             # ...AND NOT A READING THAT TOOK A WORD OURS SET AS TEXT for maths: e1ccf949 p26 (outside), three cases
             # blocks whose `if\ d_{\alpha}(..)` the C route wrote `ifd_{\alpha}(..)`, the word in maths italics.
             # Judge: page 0 -> 2 findings; the guard refuses 7 of 195 splices, the 3 there and 4 the judge called equal.
-            if sum((_text_words(lines[i].get("text")) for i in mine), collections.Counter()) - _text_words(c.get("text")):
+            if _words_lost(sum((_text_words(lines[i].get("text")) for i in mine), collections.Counter()), c.get("text")):
                 continue
             # ...AND NOT A READING THAT LOST A RELATION ours read: a display's
             # `=`, `<`, `\leq`, `\in` carry what it says, and a C reading with
