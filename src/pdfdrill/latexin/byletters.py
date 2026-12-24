@@ -87,6 +87,12 @@ def units(tex: str) -> list[tuple[str, str]]:
     return out
 
 
+def _prose_words(text) -> list[str]:
+    """The words of a line outside its maths, numbers and punctuation"""
+    t = re.sub(r"\\\(.*?\\\)|\\\[.*?\\\]", " ", text or "", flags=re.S)
+    return [w for w in t.split() if any(c.isalpha() for c in w)]
+
+
 def _union(regions: list[dict]) -> dict:
     x0 = min(r["top_left_x"] for r in regions); y0 = min(r["top_left_y"] for r in regions)
     x1 = max(r["top_left_x"] + r["width"] for r in regions); y1 = max(r["top_left_y"] + r["height"] for r in regions)
@@ -143,6 +149,19 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
             line_of[u] = k1
 
     texty = [u for u, (kind, _) in enumerate(us) if kind in ("word", "header", "inline")]
+    # A NUMBER THAT OPENS A LINE: "(1.8.4)" and "(1.9)" have no letters, take no part in the alignment, and the fill
+    # below gave them the line before. Where the reading's next line begins with the same digits, it is theirs.
+    def digits(t):
+        return "".join(c for c in t if c.isdigit())
+    def head(k):
+        return digits(re.sub(r"\\[a-zA-Z]+", " ", plines[k][2].get("text") or "")[:40])
+    for j, u in enumerate(texty):
+        if u in line_of or not digits(us[u][1]) or letters(us[u][1]):
+            continue
+        p = next((line_of[w] for w in reversed(texty[:j]) if w in line_of), None)
+        n = next((line_of[w] for w in texty[j + 1:] if w in line_of), None)
+        if n is not None and n != p and head(n).startswith(digits(us[u][1])):
+            line_of[u] = n
     prev = None
     for u in texty:                       # a word with no matched letter takes its neighbour's line
         if u in line_of:
@@ -202,6 +221,17 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
             k = before(u)
             content.setdefault(k if k >= 0 else after(u), []).append("\\(" + t + "\\)")
 
+    heights: dict[int, list] = {}
+    for pi, _, ln in plines:
+        if ln.get("type") == "text" and isinstance(ln.get("region"), dict):
+            heights.setdefault(pi, []).append(ln["region"]["height"])
+    med = {pi: sorted(h)[len(h) // 2] for pi, h in heights.items()}
+
+    def tall(k: int) -> bool:
+        r, m = plines[k][2].get("region"), med.get(plines[k][0])
+        return isinstance(r, dict) and bool(m) and r["height"] >= 2 * m
+
+    parts: dict[int, tuple] = {}
     u = 0
     while u < len(us):                    # displays: a run shares the free lines between its prose neighbours
         if us[u][0] != "display":
@@ -217,7 +247,13 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         gap = [k for k in gap if plines[k][0] == plines[gap[0]][0]] if gap else gap
         def text_of(r: int) -> str:
             return (us[r - 1][1] + " " if r - 1 in joins else "") + us[r][1]
-        if not gap:
+        # ...NO FREE LINE, BUT A PROSE NEIGHBOUR TWICE AS TALL AS THE PAGE'S TEXT LINES: the reading set the display and
+        # that prose as one line (outside volume p11: a display and "Soit pour abréger" under it in one 308 px box, 4.5
+        # times the page's text lines). The display takes that line's part on its side, the prose keeps one line height.
+        side = (b if b < len(plines) and b in content and tall(b) else a if a >= 0 and a in content and tall(a) else None)
+        if not gap and side is not None:
+            parts.setdefault(side, ("top" if side == b else "bottom", []))[1].extend(text_of(r) for r in run)
+        elif not gap:
             for r in run:
                 content.setdefault(a if a >= 0 else b, []).append(text_of(r))
         else:
@@ -303,7 +339,51 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
                     i = text.rindex("\\end{")
                     nl["text"] = nl["text_display"] = text[:i].rstrip() + tag + "\n" + text[i:]
                 nl["tag_from_reading"] = nums[0]
+        if k in parts and isinstance(nl.get("region"), dict):
+            where, texts = parts[k]
+            r, hp = nl["region"], min(nl["region"]["height"], med[pi])
+            dl = dict(nl, id=str(nl.get("id")) + "d", type="math", source="latex")
+            dl["text"] = dl["text_display"] = " ".join(texts)
+            dl.pop("merged_ids", None)
+            pre = {"top_left_x": r["top_left_x"], "width": r["width"]}
+            if where == "top":            # the display above, the prose on the box's last line
+                dl["region"] = dict(pre, top_left_y=r["top_left_y"], height=r["height"] - hp)
+                nl["region"] = dict(pre, top_left_y=r["top_left_y"] + r["height"] - hp, height=hp)
+                out["pages"][pi]["lines"] += [dl, nl]
+            else:                         # the prose on the box's first line, the display below
+                dl["region"] = dict(pre, top_left_y=r["top_left_y"] + hp, height=r["height"] - hp)
+                nl["region"] = dict(pre, top_left_y=r["top_left_y"], height=hp)
+                out["pages"][pi]["lines"] += [nl, dl]
+            continue
         out["pages"][pi]["lines"].append(nl)
+    # A TALL PROSE LINE BESIDE A DISPLAY: the reading set a display's last row (or its "etc.") and the prose after it
+    # as one box, or the prose and a display's first row (outside volume p1: "ou bien celle-ci:" in a 149 px box with
+    # the row above it, 2.2 times the page's lines). The prose keeps one line height on its side, the display's box
+    # grows over the rest. A line that is a formula with its number ("1. \\(..\\)") is one printed line, tall by its
+    # fractions, and stays.
+    for pi, pg in enumerate(out["pages"]):
+        L, m = pg["lines"], med.get(pi)
+        for i, nl in enumerate(L):
+            r = nl.get("region")
+            if (not m or nl.get("type") != "text" or nl.get("source") != "latex" or not isinstance(r, dict)
+                    or r["height"] < 2 * m or len(_prose_words(nl.get("text"))) < 3):
+                continue
+            up = L[i - 1] if i > 0 else None
+            dn = L[i + 1] if i + 1 < len(L) else None
+            def near(o, below):
+                q = o.get("region") if o else None
+                if not (o and o.get("type") == "math" and isinstance(q, dict)):
+                    return False
+                gap = r["top_left_y"] - (q["top_left_y"] + q["height"]) if not below else q["top_left_y"] - (r["top_left_y"] + r["height"])
+                return gap <= m
+            if near(up, False):
+                cut = r["top_left_y"] + r["height"] - m
+                up["region"] = _union([up["region"], dict(r, height=cut - r["top_left_y"])])
+                nl["region"] = dict(r, top_left_y=cut, height=m)
+            elif near(dn, True):
+                cut = r["top_left_y"] + m
+                dn["region"] = _union([dn["region"], dict(r, top_left_y=cut, height=r["top_left_y"] + r["height"] - cut)])
+                nl["region"] = dict(r, height=m)
     counts = {"units": len(us), "displays": sum(k == "display" for k, _ in us), "letters": len(mstream),
               "letters_matched": matched, "lines_in": len(plines),
               "lines_out": sum(len(p["lines"]) for p in out["pages"]),

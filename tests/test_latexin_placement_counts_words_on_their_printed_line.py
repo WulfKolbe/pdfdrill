@@ -101,3 +101,24 @@ def test_a_display_on_a_line_of_its_own_is_found_between_its_neighbours():
                                 _ln("s", "\\[Df(x)=g_{12}(x)\\]"), _ln("b", "Further results follow.")]}]}
     assert P.placement(ref, geo, own)[0]["display"] == (1, 1)
     assert P.placement(ref, geo, low)[0]["display"] == (0, 1)
+
+
+def _tall_reading():
+    def ln(i, y, h, kind="text", text="some words of prose here"):
+        return {"id": i, "type": kind, "text": text, "region": {"top_left_x": 0, "top_left_y": y, "width": 400, "height": h}}
+    return {"pages": [{"lines": [ln("a", 0, 60), ln("b", 70, 62), ln("c", 140, 58), ln("tall", 200, 200),
+                                 ln("formula", 420, 150, text="1. \\(\\frac{a}{b}\\)"), ln("m", 600, 300, "math")]}]}
+
+
+def test_by_height_a_tall_prose_line_is_a_candidate_and_a_numbered_formula_is_not():
+    assert [[x["id"] for x in pg] for pg in P.tall_text_lines(_tall_reading())] == [["tall"]]
+
+
+def test_with_the_page_s_ink_only_a_box_over_two_printed_lines_counts():
+    import numpy as np
+    img = np.full((900, 400), 255, dtype=np.uint8)
+    img[210:250, 10:390] = 0            # two printed lines in the tall box, 60 px of white between them
+    img[310:350, 10:390] = 0
+    assert [[x["id"] for x in pg] for pg in P.tall_text_lines(_tall_reading(), [img])] == [["tall"]]
+    img[250:310, 50:60] = 0             # a tall bracket joining them: one band, one printed line
+    assert P.tall_text_lines(_tall_reading(), [img]) == [[]]

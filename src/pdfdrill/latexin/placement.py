@@ -16,7 +16,7 @@ on it (one that keeps its ids, and names the lines it merged in `merged_ids`) is
 The share placed right, each kind over the tokens that have a true line, is the measure. The geometric
 reading against itself scores 1; a reading with none of its ids scores 0.
 
-    python3 -m pdfdrill.latexin.placement geometric.lines.json reading.lines.json ref-1.tex [ref-2.tex ...]
+    python3 -m pdfdrill.latexin.placement geometric.lines.json reading.lines.json ref-1.tex [ref-2.tex ...] [--pdf FILE]
 
 one reference file per page, in page order.
 """
@@ -170,10 +170,88 @@ def placement(refs: list[str], geometric: dict, reading: dict) -> list[dict[str,
     return [page_placement(r, g, m) for r, g, m in zip(refs, geometric["pages"], reading["pages"])]
 
 
+def _prose(text) -> bool:
+    """Three or more words outside the line's maths"""
+    t = re.sub(r"\\\(.*?\\\)|\\\[.*?\\\]", " ", text or "", flags=re.S)
+    return sum(1 for w in t.split() if any(c.isalpha() for c in w)) >= 3
+
+
+def ink_bands(box, line_height: float) -> int:
+    """How many printed-line bands of ink a box of the page holds: `box` is a 2-D array of grey values (0 black),
+    cut from the page at the line's region. A row is ink where 1% of the box's width is dark; a band is a run of ink
+    rows at least a quarter of a line high, and two bands lie apart by blank rows at least 0.15 of a line high. A tall
+    bracket or a fraction in the line joins its rows into one band; a title in large type is one band."""
+    import numpy as np
+    a = np.asarray(box)
+    if a.size == 0:
+        return 0
+    ink = (a < 128).sum(axis=1) >= max(1, 0.01 * a.shape[1])
+    bands, run, gap = [], 0, 0
+    for row in ink:
+        if row:
+            if run and gap >= 0.15 * line_height:
+                bands.append(run); run = 0
+            run += 1; gap = 0
+        elif run:
+            gap += 1
+    if run:
+        bands.append(run)
+    return sum(1 for h in bands if h >= 0.25 * line_height)
+
+
+def tall_text_lines(reading: dict, images: "list | None" = None, factor: float = 2.0) -> list[list[dict]]:
+    """Per page, the text lines that span printed lines: a REVIEW LIST, not a gate (coordinator, 2026-12-24, from
+    inkdrill-c0's word contest). Placement counts words by line and cannot see this: a display and the prose under
+    it in one box placed every word right and rendered all wrong.
+
+    A line is a candidate when it is taller than `factor` times the page's median text-line height and holds prose
+    (three words outside its maths: a formula with its number, "1. \\(..\\)", is one printed line tall by its
+    fractions). Height alone also takes large titles, inline matrices and stamps, about half of the hits on 50 outside
+    pages (inkdrill-c0); so where `images` gives the page's grey image (2-D array, the reading's pixel frame) a
+    candidate counts only when its box holds two or more bands of ink (`ink_bands`)."""
+    out = []
+    for pi, pg in enumerate(reading.get("pages") or []):
+        lines = [ln for ln in pg.get("lines") or [] if ln.get("type") == "text" and isinstance(ln.get("region"), dict)]
+        h = sorted(ln["region"]["height"] for ln in lines)
+        med = h[len(h) // 2] if h else 0
+        found = [ln for ln in lines if med and ln["region"]["height"] > factor * med and _prose(ln.get("text"))]
+        img = images[pi] if images is not None and pi < len(images) else None
+        if img is not None:
+            def cut(r):
+                return img[int(r["top_left_y"]):int(r["top_left_y"] + r["height"]),
+                           int(r["top_left_x"]):int(r["top_left_x"] + r["width"])]
+            found = [ln for ln in found if ink_bands(cut(ln["region"]), med) >= 2]
+        out.append(found)
+    return out
+
+
+def page_images(pdf: str, reading: dict) -> list:
+    """The reading's pages as grey arrays in its own pixel frame (Ghostscript, pdfdrill's rasteriser)"""
+    import tempfile
+    import numpy as np
+    from pathlib import Path
+    from PIL import Image
+    from pdfdrill import pdf_reading
+    out = []
+    with tempfile.TemporaryDirectory(prefix="placement-") as d:
+        for i, pg in enumerate(reading.get("pages") or []):
+            ppt = float(pg.get("px_per_pt") or 0)
+            dpi = max(pdf_reading.RASTER_MIN_DPI, round(72 * ppt)) if ppt else pdf_reading.RASTER_MIN_DPI
+            png = pdf_reading.render_page(Path(pdf), int(pg.get("page") or i + 1), Path(d) / f"p{i}.png", dpi=dpi)
+            im = Image.open(png).convert("L")
+            if ppt and abs(dpi / 72 - ppt) > 1e-3:
+                im = im.resize((round(im.width * 72 * ppt / dpi), round(im.height * 72 * ppt / dpi)))
+            out.append(np.asarray(im))
+    return out
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 3:
         print(__doc__.strip().splitlines()[-3])
         return 2
+    pdf = None
+    if "--pdf" in argv:
+        i = argv.index("--pdf"); pdf = argv[i + 1]; argv = argv[:i] + argv[i + 2:]
     geometric = json.load(open(argv[0], encoding="utf-8"))
     reading = json.load(open(argv[1], encoding="utf-8"))
     refs = [open(p, encoding="utf-8").read() for p in argv[2:]]
@@ -185,6 +263,12 @@ def main(argv: list[str]) -> int:
     for kind in ("word", "formula", "display"):
         R, N = sum(row[kind][0] for row in rows), sum(row[kind][1] for row in rows)
         print(f"all {kind}s: placed right {R}/{N} = {R / max(1, N):.3f}")
+    tall = tall_text_lines(reading, page_images(pdf, reading) if pdf else None)
+    print(f"review: text lines spanning printed lines ({'two or more ink bands' if pdf else 'height only, no --pdf'}):"
+          f" {sum(map(len, tall))}")
+    for i, found in enumerate(tall, 1):
+        for ln in found:
+            print(f"  page {i} {ln.get('id')} height {ln['region']['height']}: {(ln.get('text') or '')[:70]!r}")
     return 0
 
 

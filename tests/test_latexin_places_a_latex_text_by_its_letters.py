@@ -230,3 +230,67 @@ def test_a_row_break_inside_an_inline_array_is_kept():
     us = B.units("and $\\left(\\begin{array}{cc}A & B \\\\ 0 & D\\end{array}\\right)=0$ if \\\\ so\n")
     assert ("inline", "\\left(\\begin{array}{cc}A & B \\\\ 0 & D\\end{array}\\right)=0") in us
     assert [t for k, t in us if k == "word"] == ["and", "if", "so"]
+
+
+def test_a_display_and_the_prose_under_it_in_one_tall_reading_line_are_set_apart():
+    """The reading set a display and the prose line under it as ONE line, a box several text lines tall. The display
+    has no free line of its own; hung on the prose line above, it left a text line spanning two printed lines. It takes
+    the box's upper part, and the prose keeps one line height at the bottom."""
+    def ln(i, kind, text, y, h):
+        return {"id": i, "type": kind, "text": text,
+                "region": {"top_left_x": 100, "top_left_y": y, "width": 1800, "height": h}}
+    reading = {"pages": [{"page": 1, "lines": [
+        ln("l1", "text", "To give an example let the function be chosen as follows here", 100, 60),
+        ln("l2", "text", "and then we obtain in this case the expansion", 180, 62),
+        ln("m1", "math", "\\[ Dn ex a mu Let us write for brevity \\]", 260, 300),
+        ln("l3", "text", "the sums which come up again and again below", 580, 60)]}]}
+    tex = ("To give an example let the function be chosen as follows here and then we obtain in this case the expansion\n"
+           "\\[\nD^{n}(e^{x}+a)^{\\mu}=\\sum_{p} A_{p}\n\\]\nLet us write for brevity the sums which come up again and again below\n")
+    out, _ = B.place(tex, reading)
+    lines = out["pages"][0]["lines"]
+    assert [x["type"] for x in lines] == ["text", "text", "math", "text", "text"]
+    d, t = lines[2], lines[3]
+    assert d["text"].startswith("\\[") and "D^{n}" in d["text"] and "D^{n}" not in lines[1]["text"]
+    assert t["text"] == "Let us write for brevity"
+    assert d["region"]["top_left_y"] == 260 and t["region"]["height"] == 60
+    assert t["region"]["top_left_y"] + 60 == 560 and d["region"]["height"] == 240
+
+
+def test_a_tall_prose_line_under_a_display_gives_its_upper_part_to_the_display():
+    """The reading set a display's second row and the prose line under it as one box: the prose keeps one line height
+    at the box's bottom, and the display's box grows down over the rest."""
+    def ln(i, kind, text, y, h):
+        return {"id": i, "type": kind, "text": text,
+                "region": {"top_left_x": 100, "top_left_y": y, "width": 1800, "height": h}}
+    reading = {"pages": [{"page": 1, "lines": [
+        ln("l1", "text", "it follows that the derivative will take the form", 100, 60),
+        ln("l2", "math", "\\[ Dn f = A1 x f \\]", 180, 70),
+        ln("l3", "text", "plus An x or else this one here:", 260, 150),
+        ln("l4", "text", "where the coefficients are numbers", 420, 60),
+        ln("l5", "text", "which do not depend on the function", 490, 62)]}]}
+    tex = ("it follows that the derivative will take the form\n\\[\nD^{n} f=A_{1} x f+\\cdots+A_{n} x f\n\\]\n"
+           "or else this one here: where the coefficients are numbers which do not depend on the function\n")
+    out, _ = B.place(tex, reading)
+    lines = out["pages"][0]["lines"]
+    t = next(x for x in lines if x["text"].startswith("or else"))
+    d = next(x for x in lines if x["type"] == "math")
+    m = 62                                 # the page's median text-line height: 60, 60, 62, 150
+    assert t["region"]["top_left_y"] == 410 - m and t["region"]["height"] == m
+    assert d["region"]["top_left_y"] == 180 and d["region"]["top_left_y"] + d["region"]["height"] == 410 - m
+
+
+def test_a_number_that_opens_the_next_printed_line_goes_with_it():
+    """"(2.4)" has no letters and is not aligned; it opened the next printed line and was put at the end of the one
+    before. The reading's own next line starts with its digits."""
+    def ln(i, text, y):
+        return {"id": i, "type": "text", "text": text,
+                "region": {"top_left_x": 100, "top_left_y": y, "width": 1800, "height": 60}}
+    reading = {"pages": [{"page": 1, "lines": [
+        ln("l1", "then the two forms define one class up to a factor", 100),
+        ln("l2", "(2.4) Remark. If the lattice is given by its basis then", 180),
+        ln("l3", "the class is determined by the basis alone here", 260)]}]}
+    tex = "then the two forms define one class up to a factor. (2.4) Remark. If the lattice is given by its basis then the class is determined by the basis alone here\n"
+    out, _ = B.place(tex, reading)
+    t = [x["text"] for x in out["pages"][0]["lines"]]
+    assert t[0] == "then the two forms define one class up to a factor."
+    assert t[1].startswith("(2.4) Remark.")
