@@ -103,3 +103,55 @@ def test_the_reading_is_not_changed():
     before = repr(r)
     B.place(TEX, r)
     assert repr(r) == before
+
+
+def test_a_display_number_the_latex_dropped_is_kept_from_the_reading():
+    r"""The provider's display has no number; the reading read "4." at the start of a line under it."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("c1", "text", "and so we flnd", 100),
+        _ln("c2", "math", "\\(y = ..\\)", 160),
+        _ln("c3", "text", "4. x(..)", 210),
+        _ln("c4", "text", "which ends the proof", 280)]}]}
+    tex = "and so we find\n\n$$\ny=\\frac{1}{x}\n$$\n\nwhich ends the proof\n"
+    out, counts = B.place(tex, reading)
+    d = out["pages"][0]["lines"][1]
+    assert d["text"] == "\\[y=\\frac{1}{x} \\tag{4.}\\]" and d["merged_ids"] == ["c3"]
+    assert counts["tags_from_reading"] == 1
+
+
+def test_a_display_that_has_its_number_takes_none():
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("c1", "text", "and so we flnd", 100),
+        _ln("c2", "math", "4. \\(y = ..\\)", 160),
+        _ln("c4", "text", "which ends the proof", 280)]}]}
+    tex = "and so we find\n\n$$\n\\text { 4. } \\quad y=\\frac{1}{x}\n$$\n\nwhich ends the proof\n"
+    out, counts = B.place(tex, reading)
+    assert "\\tag" not in out["pages"][0]["lines"][1]["text"] and counts["tags_from_reading"] == 0
+
+
+def test_a_row_break_with_spacing_is_not_a_display():
+    r"""`\\[0pt]` ends a row of a tabular set in the prose; its `\[` is not a display, or the display runs to the
+    next `\]` and takes everything between, headers included."""
+    tex = ("Some prose.\n\\begin{tabular}{c}\na \\\\[0pt]\nb\n\\end{tabular}\n\n"
+           "\\section*{2. Next part}\nMore prose with $x$ and\n\\[\ny=1\n\\]\nend.\n")
+    us = B.units(tex)
+    assert [k for k, _ in us].count("display") == 1
+    assert ("header", "Next") in us and ("word", "More") in us
+    assert ("display", "\\[y=1\\]") in us
+
+
+def test_a_display_environment_is_a_display_kept_verbatim_with_its_tag():
+    r"""A provider writes a numbered display as a top-level environment; its maths is not prose, and its \tag stays."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("e1", "text", "For a and b let", 100),
+        _ln("e2", "math", "\\(u(z) = ..\\)", 160),
+        _ln("e3", "text", "(1.2.1)", 165, h=30),
+        _ln("e4", "text", "be the cross ratlo.", 240)]}]}
+    env = "\\begin{gather*}\nu(z)=\\frac{z-a}{z-b} \\tag{1.2.1}\n\\end{gather*}"
+    tex = "For $a$ and $b$ let\n\n" + env + "\n\nbe the cross ratio.\n"
+    us = B.units(tex)
+    assert ("display", env) in us and not any(k == "word" and "frac" in t for k, t in us)
+    out, counts = B.place(tex, reading)
+    d = out["pages"][0]["lines"][1]
+    assert d["text"] == env and d["type"] == "math" and d["merged_ids"] == ["e3"]
+    assert counts["tags_from_reading"] == 0

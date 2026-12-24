@@ -24,9 +24,19 @@ import difflib
 import re
 import unicodedata
 
-_DISPLAY = re.compile(r"\$\$(.+?)\$\$|\\\[(.+?)\\\]", re.S)
-_INLINE = re.compile(r"\$(.+?)\$|\\\((.+?)\\\)", re.S)
+#: `\[` opens a display only when it is not the end of a row break: `\\[0pt]` inside an array is spacing, and taking
+#: it for a display swallowed 160,462 characters of a volume, its section headers with them
+#: a display environment at the top level is a display as well, kept verbatim with its \tag (MathPix writes a
+#: numbered display as `\begin{gather*} .. \tag{1.9.2} \end{gather*}`)
+_ENVS = "equation|align|gather|multline|eqnarray|flalign|alignat"
+_DISPLAY = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\\\[(.+?)(?<!\\)\\\]|(\\begin\{(" + _ENVS + r")(\*?)\}.+?\\end\{\4\5\})", re.S)
+_ONE_ENV = re.compile(r"\\begin\{(" + _ENVS + r")(\*?)\}.+\\end\{\1\2\}", re.S)
+_INLINE = re.compile(r"\$(.+?)\$|(?<!\\)\\\((.+?)(?<!\\)\\\)", re.S)
 _SECTION = re.compile(r"(\\section\*?\{(?:[^{}]|\{[^{}]*\})*\})")
+#: an equation number as a reading of the page writes it at the start of a line: "9.", "14 ."
+_NUMBER = re.compile(r"^\s*(\d{1,3})\s*\.")
+#: a display that carries its number already: \tag, or a leading "N." the provider set as text
+_NUMBERED = re.compile(r"\\tag\b|^\s*\\\[\s*(?:\\text\s*\{\s*)?\d{1,3}\s*\.")
 
 
 def letters(s: str) -> str:
@@ -58,7 +68,7 @@ def units(tex: str) -> list[tuple[str, str]]:
                 out.extend(("header", w) for w in h.group(1).replace("\\\\", " ").split())
             else:
                 prose(part)
-        out.append(("display", (m.group(1) or m.group(2)).strip()))
+        out.append(("display", m.group(3).strip() if m.group(3) else "\\[" + (m.group(1) or m.group(2)).strip() + "\\]"))
         pos = m.end()
     prose(tex[pos:])
     return out
@@ -149,15 +159,15 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         gap = [k for k in gap if plines[k][0] == plines[gap[0]][0]] if gap else gap
         if not gap:
             for r in run:
-                content.setdefault(a if a >= 0 else b, []).append("\\[" + us[r][1] + "\\]")
+                content.setdefault(a if a >= 0 else b, []).append(us[r][1])
         else:
             n, m = len(run), len(gap)
             for i, r in enumerate(run):
                 grp = gap[i * m // n:(i + 1) * m // n] or [gap[min(i, m - 1)]]
                 if grp[0] in into:        # its line went to the display before it: it joins that line
-                    content.setdefault(into[grp[0]], []).append("\\[" + us[r][1] + "\\]")
+                    content.setdefault(into[grp[0]], []).append(us[r][1])
                     continue
-                content.setdefault(grp[0], []).append("\\[" + us[r][1] + "\\]")
+                content.setdefault(grp[0], []).append(us[r][1])
                 for k in grp[1:]:
                     into[k] = grp[0]
         u = run[-1] + 1
@@ -200,7 +210,7 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
             text = " ".join(content[k])
             nl["text"] = nl["text_display"] = text
             nl["source"] = "latex"
-            if text.startswith("\\[") and text.endswith("\\]") and text.count("\\[") == 1:
+            if (text.startswith("\\[") and text.endswith("\\]") and text.count("\\[") == 1) or _ONE_ENV.fullmatch(text):
                 nl["type"] = "math"
             elif ln.get("type") in ("math", "diagram"):
                 nl["type"] = "text"
@@ -212,9 +222,23 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
             if regions:
                 nl["region"] = _union(regions)
             nl["merged_ids"] = [plines[j][2].get("id") for j in kids]
+        # A NUMBER THE PROVIDER DROPPED is kept: a display whose LaTeX has none, over lines of which the reading
+        # read one as "N." at a line start, gets it back as \tag{N.}.
+        text = nl.get("text") or ""
+        if nl.get("source") == "latex" and nl.get("type") == "math" and not _NUMBERED.search(text):
+            nums = [m.group(1) for j in [k] + kids for m in [_NUMBER.match(plines[j][2].get("text") or "")] if m]
+            if len(nums) == 1:
+                tag = " \\tag{" + nums[0] + ".}"
+                if text.endswith("\\]"):
+                    nl["text"] = nl["text_display"] = text[:-2].rstrip() + tag + "\\]"
+                else:
+                    i = text.rindex("\\end{")
+                    nl["text"] = nl["text_display"] = text[:i].rstrip() + tag + "\n" + text[i:]
+                nl["tag_from_reading"] = nums[0]
         out["pages"][pi]["lines"].append(nl)
     counts = {"units": len(us), "displays": sum(k == "display" for k, _ in us), "letters": len(mstream),
               "letters_matched": matched, "lines_in": len(plines),
               "lines_out": sum(len(p["lines"]) for p in out["pages"]),
-              "lines_latex": sum(1 for p in out["pages"] for ln in p["lines"] if ln.get("source") == "latex")}
+              "lines_latex": sum(1 for p in out["pages"] for ln in p["lines"] if ln.get("source") == "latex"),
+              "tags_from_reading": sum(1 for p in out["pages"] for ln in p["lines"] if ln.get("tag_from_reading"))}
     return out, counts
