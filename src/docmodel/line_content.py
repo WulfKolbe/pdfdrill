@@ -23,6 +23,21 @@ _HEADING = re.compile(r"\\((?:sub)*section|chapter|part|paragraph)\*?\{")
 _CAPTION = re.compile(r"\\caption\{")
 
 
+def _balanced(s: str) -> bool:
+    return s.count("\\(") == s.count("\\)")
+
+
+def _display_or_text(line: dict) -> str:
+    """A MathPix-format line as it was always read, `text_display or text` -- except where the display's inline maths
+    delimiters do not balance and `text`'s do: MathPix's display can drop the opening `\\(` of a span that starts a
+    line (inkdrill d084739: 119,529 host readings in 109 documents), and a span taken from it would run on into the
+    prose. Then the line is read from `text`. (On 12 MathPix outside documents, 0 of 1,446 lines with spans.)"""
+    display, text = line.get("text_display") or "", line.get("text") or ""
+    if display and not _balanced(display) and _balanced(text):
+        return text
+    return display or text
+
+
 def _content(line: dict) -> str:
     """`text`, or for a type MathPix leaves `text` empty on, its `text_display` stripped."""
     text = line.get("text") or ""
@@ -42,7 +57,7 @@ def line_content(line: dict) -> str:
     built before the stamp, which is served without a rebuild and must read as it was built."""
     if line.get("_own_reader"):
         return _content(line)
-    return line.get("text_display") or line.get("text") or ""
+    return _display_or_text(line)
 
 
 def is_mathpix(source) -> bool:
@@ -86,7 +101,7 @@ def scan_text(line: dict, source) -> str:
     the caption MathPix states in `text_display` -- the formulas of a caption are found there (676: 27 published rows
     lost their host line when a scan skipped them). The model's FormulaProcessor and inlinectx read this one string."""
     if is_mathpix(source):                      # as the model reads a MathPix line (line_content)
-        return line.get("text_display") or line.get("text") or ""
+        return _display_or_text(line)
     text = _content(line)
     if text or line.get("type") not in ("diagram", "chart"):
         return text

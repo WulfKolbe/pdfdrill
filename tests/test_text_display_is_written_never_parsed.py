@@ -90,3 +90,15 @@ def test_stated_facts_are_read_from_mathpix_only():
     assert line_stated(ln, "mathpix") == {"block_start": True, "heading_cmd": "subsection"}
     assert line_stated(ln, None) == {"block_start": True, "heading_cmd": "subsection"}   # undeclared = MathPix
     assert line_stated(ln, "pdfreader-7601cf6-static") == {}
+
+
+def test_a_mathpix_display_whose_spans_do_not_balance_gives_way_to_text():
+    """MathPix's display can drop the opening `\\(` of a span that starts a line; a span read from it would run on into
+    the prose. Then the line is read from `text`, whose delimiters balance (invented line)."""
+    from docmodel.line_content import scan_text
+    ln = {"type": "text", "text": "\\(a+b\\) is the sum of the two", "text_display": "\na+b\\) is the sum of the two"}
+    assert line_content(ln) == scan_text(ln, "mathpix") == "\\(a+b\\) is the sum of the two"
+    ok = {**ln, "text_display": "\n\\(a+b\\) is the sum of the two"}
+    assert line_content(ok) == scan_text(ok, "mathpix") == "\n\\(a+b\\) is the sum of the two"
+    both = {**ln, "text": "a+b\\) is"}                      # neither balances: as before
+    assert line_content(both) == both["text_display"]
