@@ -198,3 +198,20 @@ def test_a_numbered_formula_on_a_line_of_its_own_stays_there():
     out, _ = B.place("we have this simple formula: 7. $D f(x)=\\frac{1}{x} g(x)$ .\n", reading)
     L = {l["id"]: l for l in out["pages"][0]["lines"]}
     assert L["n2"]["text"] == "7. \\(D f(x)=\\frac{1}{x} g(x)\\)." and L["n3"]["source"] == "reading"
+
+
+def test_a_short_word_between_two_displays_does_not_take_the_second_display_s_lines():
+    """`.. on a \\[A\\] et \\[D\\] et en ..`: the first "et" has no line of its own. Taken for the line of the
+    prose after it, it gave the first display every free line and set the second on the prose line."""
+    reading = {"pages": [{"page": 1, "lines": [
+        _ln("h", "math", "\\[II. Pour \\lambda=2 on a A_p=\\frac{1}{2}\\]", 100),
+        _ln("d1", "math", "\\[ e D f(x)=g h \\]", 140),
+        _ln("d2", "text", "qx , - r", 170),
+        _ln("t", "text", "et en renversant l'ordre des termes :", 210)]}]}
+    tex = ("II. Pour $\\lambda=2$ on a\n\\[A_{p}=\\frac{1}{2}\\]\net\n"
+           "\\[\\begin{aligned} D f(x) & =g \\\\ & = h\\end{aligned}\\]\net en renversant l'ordre des termes :\n")
+    out, _ = B.place(tex, reading)
+    L = {l["id"]: l for l in out["pages"][0]["lines"]}
+    assert L["t"]["text"] == "et en renversant l'ordre des termes :"
+    assert L["d1"]["text"].startswith("et \\[\\begin{aligned} D f(x)") and L["d1"]["merged_ids"] == ["d2"]
+    assert L["h"]["text"] == "II. Pour \\(\\lambda=2\\) on a \\[A_{p}=\\frac{1}{2}\\]"

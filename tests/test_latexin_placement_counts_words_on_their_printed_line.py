@@ -19,7 +19,7 @@ REF = ["Every bounded sequence of real numbers has a convergent subsequence $x_n
 
 
 def test_the_geometric_reading_places_every_word_right():
-    assert P.placement(REF, GEOMETRIC, GEOMETRIC) == [{"word": (13, 13), "formula": (0, 0), "unplaced": (0, 0)}]
+    assert P.placement(REF, GEOMETRIC, GEOMETRIC) == [{"word": (13, 13), "formula": (0, 0), "display": (0, 0), "unplaced": (0, 0, 0)}]
 
 
 def test_a_word_moved_to_the_line_above_is_counted_wrong():
@@ -27,14 +27,14 @@ def test_a_word_moved_to_the_line_above_is_counted_wrong():
         _ln("a", "Every bounded sequence of real numbers"),
         _ln("b", "has a convergent subsequence"),
         _ln("c", "\\(x_n\\) whose limit lies in the closure.")]}]}
-    assert P.placement(REF, GEOMETRIC, moved) == [{"word": (12, 13), "formula": (0, 0), "unplaced": (0, 0)}]
+    assert P.placement(REF, GEOMETRIC, moved) == [{"word": (12, 13), "formula": (0, 0), "display": (0, 0), "unplaced": (0, 0, 0)}]
 
 
 def test_a_merged_line_stands_for_the_lines_it_merged():
     merged = {"pages": [{"lines": [
         _ln("a", "Every bounded sequence of real numbers has a convergent subsequence", merged=["b"]),
         _ln("c", "\\(x_n\\) whose limit lies in the closure.")]}]}
-    assert P.placement(REF, GEOMETRIC, merged) == [{"word": (13, 13), "formula": (0, 0), "unplaced": (0, 0)}]
+    assert P.placement(REF, GEOMETRIC, merged) == [{"word": (13, 13), "formula": (0, 0), "display": (0, 0), "unplaced": (0, 0, 0)}]
 
 
 def test_maths_and_markup_are_not_prose():
@@ -69,8 +69,35 @@ def test_a_token_the_reading_lost_counts_wrong():
                                  _ln("b", "numbers has a convergent subsequence"),
                                  _ln("c", "\\(x_n\\) whose limit lies in the closure.")]}]}
     row = P.placement(REF, GEOMETRIC, lost)[0]
-    assert row["word"] == (12, 13) and row["unplaced"] == (1, 0)
+    assert row["word"] == (12, 13) and row["unplaced"] == (1, 0, 0)
 
 
 def test_a_formula_is_read_by_letters_and_digits_without_command_names():
-    assert P.tokens("so \\(\\frac{a_1}{b}\\) and \\[x\\]") == [("word", "so"), ("formula", "a1b"), ("word", "and")]
+    assert P.tokens("so \\(\\frac{a_1}{b}\\) and \\[x\\]") == [("word", "so"), ("formula", "a1b"), ("word", "and"),
+                                                                    ("display", "x")]
+
+
+def test_a_garbled_formula_takes_its_line_from_the_words_beside_it():
+    """the geometric reading garbled the formula; its line comes from its neighbours, so a reading that sets it
+    a line too low counts wrong"""
+    ref = ["Let us be given $a_{12}+b$ and take the bound."]
+    geo = {"pages": [{"lines": [_ln("a", "Let us be given \\(q x\\) and"), _ln("b", "take the bound.")]}]}
+    right = {"pages": [{"lines": [_ln("a", "Let us be given \\(a_{12}+b\\) and"), _ln("b", "take the bound.")]}]}
+    low = {"pages": [{"lines": [_ln("a", "Let us be given"), _ln("b", "\\(a_{12}+b\\) and take the bound.")]}]}
+    assert P.placement(ref, geo, right)[0]["formula"] == (1, 1)
+    assert P.placement(ref, geo, low)[0]["formula"] == (0, 1)
+
+
+def test_a_display_on_a_line_of_its_own_is_found_between_its_neighbours():
+    """the display stands on its own line between two prose lines; the geometric reading garbled it, and a
+    stray line follows it. Its line is the one between that holds most of its characters; a reading that
+    sets it on the stray line counts wrong."""
+    ref = ["the formula reads \\begin{equation}Df(x)=g_{12}(x)\\end{equation} Further results follow."]
+    geo = {"pages": [{"lines": [_ln("a", "the formula reads"), _ln("f", "\\(7.Dfz=g_{1}\\)"),
+                                _ln("s", "1 #"), _ln("b", "Further results follow.")]}]}
+    own = {"pages": [{"lines": [_ln("a", "the formula reads"), _ln("f", "\\[Df(x)=g_{12}(x)\\]"),
+                                _ln("s", "1 #"), _ln("b", "Further results follow.")]}]}
+    low = {"pages": [{"lines": [_ln("a", "the formula reads"), _ln("f", ""),
+                                _ln("s", "\\[Df(x)=g_{12}(x)\\]"), _ln("b", "Further results follow.")]}]}
+    assert P.placement(ref, geo, own)[0]["display"] == (1, 1)
+    assert P.placement(ref, geo, low)[0]["display"] == (0, 1)

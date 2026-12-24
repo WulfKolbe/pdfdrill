@@ -152,6 +152,17 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         u = seq[i]
         if len(letters(us[u][1])) <= 2 and line_of[u] not in (line_of[seq[i - 1]], line_of[seq[i + 1]]):
             line_of[u] = line_of[seq[i + 1]]
+    # A SHORT WORD BETWEEN TWO DISPLAYS ("A et B") has no line of its own. Taken for the line of the prose after
+    # it, it gave the first display every free line and set the second on that prose line. It continues the line
+    # before (so the displays share the free lines as one run) and is set where it is read: before the second.
+    joins: set[int] = set()
+    for u in list(line_of):
+        if (0 < u < len(us) - 1 and us[u][0] == "word" and len(letters(us[u][1])) <= 2
+                and us[u - 1][0] == "display" and us[u + 1][0] == "display"):
+            prev = next((line_of[v] for v in range(u - 1, -1, -1) if v in line_of), None)
+            if prev is not None:
+                line_of[u] = prev
+                joins.add(u)
     last = -1
     for u in sorted(line_of):             # the order of lines never goes back
         line_of[u] = max(line_of[u], last)
@@ -171,7 +182,7 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         if kind == "word" and u in split:
             content.setdefault(line_of[u], []).append(split[u][0])
             content.setdefault(line_of[u] + 1, []).append(split[u][1])
-        elif kind in ("word", "header"):
+        elif kind in ("word", "header") and u not in joins:
             content.setdefault(line_of[u], []).append(t)
         elif kind == "inline" and u in inline_at and before(u) <= inline_at[u] <= after(u):
             k, b = inline_at[u], before(u)
@@ -196,17 +207,19 @@ def place(tex: str, reading: dict) -> tuple[dict, dict]:
         a, b = before(u), after(run[-1])
         gap = [k for k in range(a + 1, b) if k not in content and plines[k][2].get("type") != "page_info"]
         gap = [k for k in gap if plines[k][0] == plines[gap[0]][0]] if gap else gap
+        def text_of(r: int) -> str:
+            return (us[r - 1][1] + " " if r - 1 in joins else "") + us[r][1]
         if not gap:
             for r in run:
-                content.setdefault(a if a >= 0 else b, []).append(us[r][1])
+                content.setdefault(a if a >= 0 else b, []).append(text_of(r))
         else:
             n, m = len(run), len(gap)
             for i, r in enumerate(run):
                 grp = gap[i * m // n:(i + 1) * m // n] or [gap[min(i, m - 1)]]
                 if grp[0] in into:        # its line went to the display before it: it joins that line
-                    content.setdefault(into[grp[0]], []).append(us[r][1])
+                    content.setdefault(into[grp[0]], []).append(text_of(r))
                     continue
-                content.setdefault(grp[0], []).append(us[r][1])
+                content.setdefault(grp[0], []).append(text_of(r))
                 for k in grp[1:]:
                     into[k] = grp[0]
         u = run[-1] + 1
