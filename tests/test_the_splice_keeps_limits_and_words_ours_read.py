@@ -73,3 +73,12 @@ def test_a_reading_that_is_no_display_is_refused(monkeypatch):
     assert n == 1
     _, n, _ = _splice(monkeypatch, ours, r"X(u) P(u) Y 2 // ")
     assert n == 0
+
+
+def test_a_script_ours_hung_on_nothing_lets_a_set_reading_in(monkeypatch):
+    # ours found no base left of a limit wider than its integral and hung it on an empty group
+    ours = r"\[ {}_{V}\!\int_{k}^{\delta}\: g \wedge h = 0 \]"
+    _, n, _ = _splice(monkeypatch, ours, r"\[ \int_{V_{k}^{\delta}} g\wedge h=0 \]")
+    assert n == 1
+    _, n, _ = _splice(monkeypatch, ours, r"\[ {}_{V}\int_{k}^{\delta}g\wedge h=0 \]")    # the C reading has it too
+    assert n == 0

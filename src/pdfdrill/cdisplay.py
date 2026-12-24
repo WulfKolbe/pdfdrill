@@ -425,6 +425,8 @@ _SIZED = re.compile(r"\\left|\\[bB]igg?[lr]\b")
 #: P&i\\i&0\end{pmatrix}\cdot\overrightarrow{H}(x)`; neither had a script,
 #: so "flat" never fired)
 _STRUCT = re.compile(r"\^|_|\\[dt]?frac\b|\\sqrt|\\begin\{|\\(?:over|under)(?:line|brace|rightarrow|leftarrow|leftrightarrow)\b|\\wide(?:hat|tilde)\b")
+#: a script on an empty group, as our script hanger writes one that found no base: `{}_{U}`, `{}^{t}`, `{}\\!_{k}`
+_EMPTY_BASE = re.compile(r"\{\}\s*(?:\\[,:;!]\s*)?[_^]")
 
 
 def _rows(lines, idx) -> int:
@@ -795,9 +797,15 @@ def splice(pdf: Path, data: dict) -> tuple:
             # ...OR ONE DISPLAY IN PIECES SIDE BY SIDE: two formulas of ours less than an em apart on one row, and the C
             # reading has one. Displays that are set beside each other stand further apart, as does a number.
             apart = set_c and any(_beside(lines[i], lines[j]) for i in mine for j in mine if i < j)
+            # ...OR A SCRIPT OURS HUNG ON NOTHING: our script hanger found no base to the left of a script and wrote an
+            # empty group (`{}_{U}\!\int_{i}^{\varepsilon}`: a limit wider than its integral, `{}_{1}L_{3/2}`), where the C
+            # reading sets the box with scripts and no empty base. On the 99 judged outside pages (judge 9831767, whole
+            # page, HEAD) such lines carry 8x the misplaced rate of other maths lines; no other trigger took them.
+            empty_base = (set_c and any(_is_maths(lines[i]) and _EMPTY_BASE.search(lines[i].get("text") or "") for i in mine)
+                          and not _EMPTY_BASE.search(c.get("text") or "") and bool(_STRUCT.search(c.get("text") or "")))
             if (not split and not rows_split and not flat and not unsized and not more_fracs
                     and not more_limits and not unsettable and not pieces and not beside
-                    and not more_roots and not apart):
+                    and not more_roots and not apart and not empty_base):
                 continue
             # ...AND ONLY A READING THAT CARRIES THE DISPLAY. held-out Chats-5
             # p6: ours split `\sum_{n=1}^{\infty}(-1)^{n}\ln(1+\frac{1}{n})`
