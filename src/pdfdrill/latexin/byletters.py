@@ -1,0 +1,220 @@
+r"""A LaTeX text without boxes, placed into a reading's regions by its letters (T-0214, the scan route).
+
+A provider's LaTeX export (MathPix's .tex, when the plan gives no lines.json) has the content and no geometry;
+a reading of the page (pdfreader on a scan) has the geometry and garbled content. This keeps the reading's lines and
+regions and replaces each line's text with the LaTeX that lies there:
+
+* the prose letters of both are aligned (difflib, no junk heuristic), and each word of the LaTeX goes to the line most
+  of its letters fall on; a word of one or two letters that agrees with neither neighbour follows the next word, and
+  the line order never goes back;
+* inline maths travels with the word before it;
+* each run of consecutive displays takes the free lines between its prose neighbours on ONE page, in order, and a
+  display spanning several lines carries the union of their regions (`merged_ids` names the lines it absorbed);
+* a numbered display the provider wrote as inline maths (`\item[1.] $..$`, `5. $..$`) moves down to the free lines
+  right below the line it landed on.
+
+The LaTeX is kept verbatim; only the maths delimiters change ($..$ -> \(..\), $$..$$ -> \[..\]). A line nothing lands
+on keeps the reading's own text (`source` says which). Measured on an outside scan, 7 pages, against a corrected
+reference: multi-token formulas exact 1/89 (the reading) -> 34/89, as many as the provider's text has whole-article
+(37/89); prose CER per page 0.10-0.35 -> 0.000-0.092, every line with its region.
+"""
+from __future__ import annotations
+
+import difflib
+import re
+import unicodedata
+
+_DISPLAY = re.compile(r"\$\$(.+?)\$\$|\\\[(.+?)\\\]", re.S)
+_INLINE = re.compile(r"\$(.+?)\$|\\\((.+?)\\\)", re.S)
+_SECTION = re.compile(r"(\\section\*?\{(?:[^{}]|\{[^{}]*\})*\})")
+
+
+def letters(s: str) -> str:
+    """the Latin letters of a text, lower case, accents off: what both readings can be compared on"""
+    s = unicodedata.normalize("NFKD", s)
+    return "".join(c.lower() for c in s if c.isalpha() and ord(c) < 0x250)
+
+
+def units(tex: str) -> list[tuple[str, str]]:
+    """[(kind, text)]: kind is word, header (a word of a section title), inline or display (its LaTeX)"""
+    out: list[tuple[str, str]] = []
+
+    def prose(t: str) -> None:
+        t = re.sub(r"\\(?:begin|end)\{(?:itemize|enumerate)\}", " ", t)
+        t = re.sub(r"\\item\[([^\]]*)\]", r" \1 ", t)
+        t = t.replace("\\\\", " ")
+        pos = 0
+        for m in _INLINE.finditer(t):
+            out.extend(("word", w) for w in t[pos:m.start()].split())
+            out.append(("inline", (m.group(1) or m.group(2)).strip()))
+            pos = m.end()
+        out.extend(("word", w) for w in t[pos:].split())
+
+    pos = 0
+    for m in _DISPLAY.finditer(tex):
+        for part in _SECTION.split(tex[pos:m.start()]):
+            h = re.fullmatch(r"\\section\*?\{(.*)\}", part, re.S)
+            if h:
+                out.extend(("header", w) for w in h.group(1).replace("\\\\", " ").split())
+            else:
+                prose(part)
+        out.append(("display", (m.group(1) or m.group(2)).strip()))
+        pos = m.end()
+    prose(tex[pos:])
+    return out
+
+
+def _union(regions: list[dict]) -> dict:
+    x0 = min(r["top_left_x"] for r in regions); y0 = min(r["top_left_y"] for r in regions)
+    x1 = max(r["top_left_x"] + r["width"] for r in regions); y1 = max(r["top_left_y"] + r["height"] for r in regions)
+    return {"top_left_x": x0, "top_left_y": y0, "width": x1 - x0, "height": y1 - y0}
+
+
+def place(tex: str, reading: dict) -> tuple[dict, dict]:
+    """(the reading with the LaTeX in its lines, counts). `reading` is a lines.json dict; it is not changed."""
+    us = units(tex)
+    plines = [(pi, li, ln) for pi, pg in enumerate(reading["pages"]) for li, ln in enumerate(pg["lines"])]
+
+    pstream: list[str] = []; powner: list[int] = []
+    for k, (_, _, ln) in enumerate(plines):
+        if ln.get("type") == "page_info":
+            continue
+        for c in letters(ln.get("text") or ""):
+            pstream.append(c); powner.append(k)
+    mstream: list[str] = []; mowner: list[int] = []
+    for u, (kind, t) in enumerate(us):
+        if kind in ("word", "header"):
+            for c in letters(t):
+                mstream.append(c); mowner.append(u)
+    sm = difflib.SequenceMatcher(None, "".join(mstream), "".join(pstream), autojunk=False)
+    votes: dict[int, list[int]] = {}
+    matched = 0
+    for a, b, n in sm.get_matching_blocks():
+        for i in range(n):
+            votes.setdefault(mowner[a + i], []).append(powner[b + i])
+        matched += n
+    line_of = {u: max(set(v), key=v.count) for u, v in votes.items()}
+
+    texty = [u for u, (kind, _) in enumerate(us) if kind in ("word", "header")]
+    prev = None
+    for u in texty:                       # a word with no matched letter takes its neighbour's line
+        if u in line_of:
+            prev = line_of[u]
+        elif prev is not None:
+            line_of[u] = prev
+    nxt = None
+    for u in reversed(texty):
+        if u in line_of:
+            nxt = line_of[u]
+        elif nxt is not None:
+            line_of[u] = nxt
+    seq = [u for u in range(len(us)) if u in line_of]
+    for i in range(1, len(seq) - 1):
+        u = seq[i]
+        if len(letters(us[u][1])) <= 2 and line_of[u] not in (line_of[seq[i - 1]], line_of[seq[i + 1]]):
+            line_of[u] = line_of[seq[i + 1]]
+    last = -1
+    for u in sorted(line_of):             # the order of lines never goes back
+        line_of[u] = max(line_of[u], last)
+        last = line_of[u]
+
+    content: dict[int, list[str]] = {}
+    into: dict[int, int] = {}
+
+    def before(u: int) -> int:
+        return next((line_of[v] for v in range(u - 1, -1, -1) if v in line_of), -1)
+
+    def after(u: int) -> int:
+        return next((line_of[v] for v in range(u + 1, len(us)) if v in line_of), len(plines))
+
+    for u, (kind, t) in enumerate(us):
+        if kind in ("word", "header"):
+            content.setdefault(line_of[u], []).append(t)
+        elif kind == "inline":
+            k = before(u)
+            content.setdefault(k if k >= 0 else after(u), []).append("\\(" + t + "\\)")
+
+    u = 0
+    while u < len(us):                    # displays: a run shares the free lines between its prose neighbours
+        if us[u][0] != "display":
+            u += 1
+            continue
+        run, v = [u], u + 1
+        while v < len(us) and us[v][0] in ("display", "inline"):
+            if us[v][0] == "display":
+                run.append(v)
+            v += 1
+        a, b = before(u), after(run[-1])
+        gap = [k for k in range(a + 1, b) if k not in content and plines[k][2].get("type") != "page_info"]
+        gap = [k for k in gap if plines[k][0] == plines[gap[0]][0]] if gap else gap
+        if not gap:
+            for r in run:
+                content.setdefault(a if a >= 0 else b, []).append("\\[" + us[r][1] + "\\]")
+        else:
+            n, m = len(run), len(gap)
+            for i, r in enumerate(run):
+                grp = gap[i * m // n:(i + 1) * m // n] or [gap[min(i, m - 1)]]
+                if grp[0] in into:        # its line went to the display before it: it joins that line
+                    content.setdefault(into[grp[0]], []).append("\\[" + us[r][1] + "\\]")
+                    continue
+                content.setdefault(grp[0], []).append("\\[" + us[r][1] + "\\]")
+                for k in grp[1:]:
+                    into[k] = grp[0]
+        u = run[-1] + 1
+
+    k = 0
+    while k < len(plines):                # a numbered display written inline moves to the free lines below
+        if k in content or k in into or plines[k][2].get("type") == "page_info":
+            k += 1
+            continue
+        run = [k]
+        j = k + 1
+        while (j < len(plines) and j not in content and j not in into and plines[j][0] == plines[k][0]
+               and plines[j][2].get("type") != "page_info"):
+            run.append(j); j += 1
+        prev = next((p for p in range(k - 1, -1, -1) if p in content and plines[p][0] == plines[k][0]), None)
+        tail: list[str] = []
+        if (prev is not None and len(content[prev]) >= 2 and re.fullmatch(r"[,.:;]", content[prev][-1])
+                and content[prev][-2].startswith("\\(")):
+            tail = [content[prev].pop()]
+        if prev is not None and content[prev] and content[prev][-1].startswith("\\("):
+            moved = [content[prev].pop()] + tail
+            if content[prev] and re.fullmatch(r"\d+\.", content[prev][-1]):
+                moved.insert(0, content[prev].pop())
+            if not content[prev]:
+                del content[prev]
+            content[run[0]] = moved
+            for r in run[1:]:
+                into[r] = run[0]
+        elif tail:
+            content[prev].extend(tail)
+        k = j
+
+    out = {key: val for key, val in reading.items() if key != "pages"}
+    out["pages"] = [dict({key: val for key, val in pg.items() if key != "lines"}, lines=[]) for pg in reading["pages"]]
+    for k, (pi, _, ln) in enumerate(plines):
+        if k in into:
+            continue
+        nl = dict(ln)
+        if k in content:
+            text = " ".join(content[k])
+            nl["text"] = nl["text_display"] = text
+            nl["source"] = "latex"
+            if text.startswith("\\[") and text.endswith("\\]") and text.count("\\[") == 1:
+                nl["type"] = "math"
+            elif ln.get("type") in ("math", "diagram"):
+                nl["type"] = "text"
+        else:
+            nl["source"] = "reading"
+        kids = [j for j, h in into.items() if h == k]
+        if kids:
+            regions = [r for r in [ln.get("region")] + [plines[j][2].get("region") for j in kids] if r]
+            if regions:
+                nl["region"] = _union(regions)
+            nl["merged_ids"] = [plines[j][2].get("id") for j in kids]
+        out["pages"][pi]["lines"].append(nl)
+    counts = {"units": len(us), "displays": sum(k == "display" for k, _ in us), "letters": len(mstream),
+              "letters_matched": matched, "lines_in": len(plines),
+              "lines_out": sum(len(p["lines"]) for p in out["pages"]),
+              "lines_latex": sum(1 for p in out["pages"] for ln in p["lines"] if ln.get("source") == "latex")}
+    return out, counts
