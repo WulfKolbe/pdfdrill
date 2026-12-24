@@ -175,3 +175,30 @@ def test_a_child_id_the_reading_names_but_no_object_realizes_is_skipped():
     kid = _obj(doc, anchors, "Paragraph", ["d2"], page=2, text="(a) one.")
     _link(doc)
     assert dia.children == [kid.id]
+
+
+def test_a_record_no_module_claimed_owns_nothing():
+    r"""MathPix writes every `column` line with the lines of its column as
+    `children_ids`. Nothing claims a column, so it becomes a ReadingRecord with
+    no parent; taking its children moved every Section and Paragraph under it,
+    and on a three-page MathPix reading the Document reached 2 of its 72
+    objects. A column is layout, not containment."""
+    lines = [
+        {"id": "c1", "type": "column", "_page": 1,
+         "children_ids": ["h1", "x1", "x2"]},
+        {"id": "h1", "type": "section_header", "_page": 1, "text": "1 Setting"},
+        {"id": "x1", "type": "text", "_page": 1, "text": "First prose."},
+        {"id": "x2", "type": "text", "_page": 1, "text": "Second prose."},
+    ]
+    doc, anchors = _doc(lines)
+    col = _obj(doc, anchors, "ReadingRecord", ["c1"], page=1, lines_type="column")
+    sec = _obj(doc, anchors, "Section", ["h1"], page=1, level=1)
+    p1 = _obj(doc, anchors, "Paragraph", ["x1"], page=1, text="First prose.")
+    p2 = _obj(doc, anchors, "Paragraph", ["x2"], page=1, text="Second prose.")
+    for p in (p1, p2):
+        p.parent = sec.id
+        sec.children.append(p.id)
+    _link(doc)
+    assert col.children == []
+    assert sec.children == [p1.id, p2.id]
+    assert p1.parent == sec.id and p2.parent == sec.id and sec.parent is None

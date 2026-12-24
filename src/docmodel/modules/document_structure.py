@@ -119,6 +119,15 @@ class DocumentStructureProcessor(BaseModule):
             parent = owner.get(lid)
             if parent is None:
                 continue
+            # A RECORD NO MODULE CLAIMED OWNS NOTHING. MathPix writes every
+            # `column` line with the lines of its column as `children_ids`;
+            # nothing claims a column, so it becomes a ReadingRecord with no
+            # parent, and taking its children moved every Section and
+            # Paragraph under it: on a three-page MathPix reading the Document
+            # reached 2 of its 72 objects. The relation is layout, not
+            # containment, and a ReadingRecord has no place in the tree.
+            if parent.type == "ReadingRecord":
+                continue
             for kid_id in kids:
                 child = owner.get(kid_id)
                 # A child line realized by the PARENT'S OWN object is not a
