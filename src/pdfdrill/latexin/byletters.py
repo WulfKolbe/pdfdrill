@@ -53,6 +53,10 @@ def _maths_letters(s: str) -> str:
 def units(tex: str) -> list[tuple[str, str]]:
     """[(kind, text)]: kind is word, header (a word of a section title), inline or display (its LaTeX)"""
     out: list[tuple[str, str]] = []
+    # MathPix's Markdown keeps an article's title and byline, which its LaTeX export drops: `\title{..}` is a
+    # heading, `\author{..}` the byline's words
+    tex = re.sub(r"\\title\{\s*(.*?)\s*\}(?=\s*(?:\n|$))", lambda m: "\\section*{" + m.group(1) + "}", tex, flags=re.S)
+    tex = re.sub(r"\\author\{\s*(.*?)\s*\}(?=\s*(?:\n|$))", lambda m: m.group(1), tex, flags=re.S)
 
     def prose(t: str) -> None:
         t = re.sub(r"\\(?:begin|end)\{(?:itemize|enumerate)\}", " ", t)
@@ -65,17 +69,20 @@ def units(tex: str) -> list[tuple[str, str]]:
             pos = m.end()
         out.extend(("word", w) for w in t[pos:].split())
 
-    pos = 0
-    for m in _DISPLAY.finditer(tex):
-        for part in _SECTION.split(tex[pos:m.start()]):
+    def between(t: str) -> None:          # the text between displays: its section titles, and prose
+        for part in _SECTION.split(t):
             h = re.fullmatch(r"\\section\*?\{(.*)\}", part, re.S)
             if h:
                 out.extend(("header", w) for w in h.group(1).replace("\\\\", " ").split())
             else:
                 prose(part)
+
+    pos = 0
+    for m in _DISPLAY.finditer(tex):
+        between(tex[pos:m.start()])
         out.append(("display", m.group(3).strip() if m.group(3) else "\\[" + (m.group(1) or m.group(2)).strip() + "\\]"))
         pos = m.end()
-    prose(tex[pos:])
+    between(tex[pos:])                    # ...after the last display as well: a title there was read as words
     return out
 
 

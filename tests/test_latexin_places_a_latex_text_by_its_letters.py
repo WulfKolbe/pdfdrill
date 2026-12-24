@@ -215,3 +215,12 @@ def test_a_short_word_between_two_displays_does_not_take_the_second_display_s_li
     assert L["t"]["text"] == "et en renversant l'ordre des termes :"
     assert L["d1"]["text"].startswith("et \\[\\begin{aligned} D f(x)") and L["d1"]["merged_ids"] == ["d2"]
     assert L["h"]["text"] == "II. Pour \\(\\lambda=2\\) on a \\[A_{p}=\\frac{1}{2}\\]"
+
+
+def test_a_title_is_a_heading_and_an_author_line_its_words():
+    """MathPix's Markdown sets an article's title and byline as `\\title{..}` and `\\author{..}`: neither command is
+    text of the page"""
+    us = B.units("\\title{\nOn the growth of entire functions.\n}\n\n\\author{\n(By A. Writer, at Lund.)\n}\n\nWe begin.\n")
+    assert us[:6] == [("header", "On"), ("header", "the"), ("header", "growth"), ("header", "of"), ("header", "entire"),
+                      ("header", "functions.")]
+    assert [t for _, t in us[6:]] == ["(By", "A.", "Writer,", "at", "Lund.)", "We", "begin."]
