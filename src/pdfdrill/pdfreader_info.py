@@ -39,11 +39,14 @@ from . import config
 
 #: the pdfreader trunk commit this module was measured against (coordinator, 2026-12-21)
 PINNED = "ad4a3a5"
-#: the pdfreader commit whose readings the born-digital lane was measured on (two-reader census, 87 outside pages,
-#: 2026-12-23, the release copy, static: 3029 inline and 294 displays merged against the glyph reader's 2664 and
-#: 297, at 0.09 s a page against 0.74; e08e95e reads every page and every merged line as 57a555a did); a reading
-#: from any other commit is served, and the model report says it was not measured
-MEASURED_READER = "e08e95e"
+#: the pdfreader commit whose readings the born-digital lane was measured on: the release r-f24b6a4 (static), on the
+#: board, judge inkdrill 9831767 (drillgroup dd587f06, results/board.md "State 191", 2026-12-24), against r-eecd17b:
+#: formulas exact board 14 -> 15/45, heldout 70 -> 74/250, heldout2 15 -> 16/36, heldout5 16 -> 17/47; residual
+#: medians board 0.0170 -> 0.0087, heldout 0.0281 -> 0.0263, heldout2 0.0169 -> 0.0076; 4 heldout rows worse. The
+#: census on 305 outside pages (n9): 1134 displays and 10648 inline merged against the glyph reader's 1144 and 9147,
+#: at 0.26 s a page. Before: e08e95e (two-reader census, 87 outside pages, 2026-12-23). A reading from any other
+#: commit is served, and the model report says it was not measured
+MEASURED_READER = "f24b6a4"
 #: the release copy next to the user's home: replaced only by a clean build of a pushed commit
 RELEASE = Path.home() / "pdfreader" / "build" / "release" / "pdfreader"
 #: the development build beside it, rewritten by every `make`; tests point both elsewhere
