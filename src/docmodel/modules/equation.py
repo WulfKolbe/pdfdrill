@@ -645,7 +645,12 @@ class EquationProcessor(BaseModule):
         plan: dict = {}
         for pg, here in eqs.items():
             for (y0, y1), a, p in here:
-                inside = sorted(n for n in nums.get(pg, []) if y0 <= n[0] <= y1)
+                # by position, then text; twins (the same number printed twice
+                # at one place) keep stream order. The whole tuple ended in the
+                # anchor's RANDOM id, so twins swapped from run to run and 12
+                # builds of one reading gave three models (docmodel-d3).
+                inside = sorted((n for n in nums.get(pg, []) if y0 <= n[0] <= y1),
+                                key=lambda n: (n[0], n[1]))
                 if len(inside) < 2:
                     continue
                 latex = _normalize_latex(
