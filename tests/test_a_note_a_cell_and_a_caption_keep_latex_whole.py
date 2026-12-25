@@ -26,6 +26,9 @@ def test_a_close_brace_that_matches_nothing_is_dropped_not_balanced_in_front():
     assert L._balance_braces("it.\n\\end{itemize}\n}") == "it.\n\\end{itemize}\n"
     assert L._balance_braces(r"a \} b}") == r"a \} b"
     assert L._balance_braces("x{y") == "x{y}"
+    # `\\` is a row break: the `{` after it is real and the `}` matches it
+    assert L._balance_braces(r"E_{k}\\{}_{k} f") == r"E_{k}\\{}_{k} f"
+    assert L._balance_braces(r"a \\} b") == r"a \\ b"
 
 
 def test_a_note_body_has_no_list_and_no_leading_line_break():

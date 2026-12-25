@@ -540,8 +540,11 @@ def _balance_braces(s: str) -> str:
     file: 'File ended while scanning use of \\@footnotetext', Emergency stop,
     and every page after it is simply absent from the PDF. 0 Footnote BODIES
     are unbalanced on either document — the runaway is in prose."""
-    opens = len(re.findall(r"(?<!\\)\{", s))
-    closes = len(re.findall(r"(?<!\\)\}", s))
+    # a brace is escaped after an ODD run of backslashes: in `\\\\{}` the
+    # `\\\\` is a row break and the `{` is real (a pdfreader reading: dropping
+    # the `}` the miscount called unmatched left that `{` open)
+    opens = len(re.findall(r"(?<!\\)(?:\\\\)*\{", s))
+    closes = len(re.findall(r"(?<!\\)(?:\\\\)*\}", s))
     if opens > closes:
         return s + "}" * (opens - closes)
     if closes > opens:
@@ -550,10 +553,11 @@ def _balance_braces(s: str) -> str:
         # Paragraphs earlier ends here as `it. \\end{itemize} }`, and a `{`
         # in front opened a group across `\\end{itemize}` ("Missing }
         # inserted", a MathPix reading over docmodel-d3's 250 files)
-        out, depth = [], 0
-        for i, c in enumerate(s):
-            if c in "{}" and i and s[i - 1] == "\\":
-                out.append(c); continue
+        out, depth, run = [], 0, 0
+        for c in s:
+            if c in "{}" and run % 2:
+                out.append(c); run = 0; continue
+            run = run + 1 if c == "\\" else 0
             if c == "{":
                 depth += 1
             elif c == "}":
