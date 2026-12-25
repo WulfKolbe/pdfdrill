@@ -1464,6 +1464,60 @@ def uses_mathtools(text: str) -> bool:
     return bool(_MATHTOOLS.search(text or ""))
 
 
+#: a booktabs rule takes an optional `[width]`, and a row end `\\\\` an
+#: optional `[skip]`: a row that begins with a bracket after either --
+#: `\midrule` then `[1] & Single & ...`, `\\\\` then `[11] & ...` -- was read
+#: as a length ("Illegal unit of measure", a MathPix table, docmodel-d3's 250)
+_RULE_THEN_BRACKET = re.compile(
+    r"((?<!\\)\\\\|\\(?:toprule|midrule|bottomrule)|\\cmidrule(?:\([^)]*\))?\{[^{}]*\})(\s*)(?=\[)")
+_LENGTH = re.compile(r"\[\s*-?[\d.]+\s*(?:pt|em|ex|mm|cm|in|bp|pc|dd|cc|sp)\s*\]")
+
+
+def guard_rule_brackets(text: str) -> str:
+    """`\\relax` between a booktabs rule and a following `[` that is no length."""
+    def one(m):
+        rest = text[m.end():]
+        return m.group(0) if _LENGTH.match(rest) else m.group(1) + "\\relax" + m.group(2)
+    return _RULE_THEN_BRACKET.sub(one, text)
+
+
+_URL_GRAPHIC = re.compile(r"\\includegraphics\s*(?:\[[^\]]*\])?\s*\{\s*https?://[^{}]*\}")
+_FLOAT_EDGE = re.compile(r"\\(begin|end)\{(figure|table|wrapfigure|sidewaysfigure|sidewaystable)\*?\}")
+_CAPTION_CMD = re.compile(r"\\caption(setup)?\s*(?:\[[^\]]*\])?\s*\{")
+
+
+def guard_floats(text: str) -> str:
+    """Two things a reading's own figure LaTeX carries that stop xelatex
+    (MathPix, docmodel-d3's 250 library files):
+
+    - `\\includegraphics{https://cdn.mathpix.com/...}` -- xelatex needs a
+      local file, and a missing image ends the compile. The figure keeps its
+      caption; the image is the document's own crop elsewhere.
+    - `\\caption{...}` / `\\captionsetup{...}` outside any float ("\\caption
+      outside float"): the caption's words stay as text, `\\captionsetup` goes.
+    """
+    text = _URL_GRAPHIC.sub("", text)
+    out, depth, i = [], 0, 0
+    edges = {m.start(): m for m in _FLOAT_EDGE.finditer(text)}
+    while i < len(text):
+        m = edges.get(i)
+        if m:
+            depth += 1 if m.group(1) == "begin" else -1
+            depth = max(depth, 0)
+            out.append(m.group(0)); i = m.end(); continue
+        c = _CAPTION_CMD.match(text, i) if text.startswith("\\caption", i) else None
+        if c and depth == 0:
+            j, lvl = c.end(), 1                       # the argument, brace-matched
+            while j < len(text) and lvl:
+                lvl += {"{": 1, "}": -1}.get(text[j], 0) if text[j - 1] != "\\" else 0
+                j += 1
+            arg = text[c.end():j - 1]
+            out.append("" if c.group(1) else arg)
+            i = j; continue
+        out.append(text[i]); i += 1
+    return "".join(out)
+
+
 def not_cited_keys(doc: Document) -> set:
     """The keys of stub References in a document that HAS a bibliography.
 

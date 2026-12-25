@@ -296,6 +296,12 @@ _BODY_PACKAGES: "tuple" = (
     ((r"\CheckmarkBold", r"\Checkmark", r"\XSolidBrush", r"\XSolidBold", r"\XSolid"),
      "\\usepackage{bbding}", None),
     ((r"\mathscr",), "\\usepackage{mathrsfs}", None),
+    # MathPix's own figure and table LaTeX assumes these (its document template loads them): a reading's
+    # `\captionsetup{labelformat=empty}` and `\includegraphics[max width=\textwidth]` reached xelatex as
+    # "Undefined control sequence" and "keyval Error: max width undefined" (3 of the 16 MathPix readings
+    # refused over docmodel-d3's 250 library files)
+    ((r"\captionsetup",), "\\usepackage{caption}", None),
+    ((r"max width", r"max height", r"max totalheight"), "\\usepackage[export]{adjustbox}", None),
     ((r"\EuScript",), "\\usepackage{euscript}", None),
     ((r"\xspace",), "\\usepackage{xspace}", None),
     # upright Greek as the page sets it (`\upeta`, texmap.upright_greek; the coordinator's ruling 323dfc80)
@@ -541,6 +547,8 @@ class LaTeXProjector(BaseProjector):
         # a bracket the bibliography never filled is the page's bracket, not a
         # citation (author initials "[BC]"); see `_pipe.not_cited_keys`
         body_text = _pipe.uncite(body_text, _pipe.not_cited_keys(doc))
+        body_text = _pipe.guard_rule_brackets(body_text)
+        body_text = _pipe.guard_floats(body_text)
 
         preamble = self._doc_preamble(meta)
         # mathtools only for a body that uses it. Loaded always, it turned
@@ -549,10 +557,19 @@ class LaTeXProjector(BaseProjector):
         # `\cdots`/`\exp`/`\log` (TeX Live 2026, mathtools v1.31): 10 of the
         # 40 pdfreader readings xelatex refused over docmodel-d3's 250.
         # (the formulas themselves may sit in the transclusion array)
-        if not _pipe.uses_mathtools(body_text + "\n" + (self._formula_preamble or "")):
-            preamble = preamble.replace(
-                "\\usepackage{amsmath,amssymb,amsfonts,mathtools,bm}",
-                "\\usepackage{amsmath,amssymb,amsfonts,bm}", 1)
+        # bm likewise, only for a body that writes `\bm`: loaded always, its
+        # `\boldsymbol` broke amsmath's on `\boldsymbol{\operatorname{Re}}`
+        # ("Improper alphabetic constant", 2 of the 16 MathPix readings
+        # refused over docmodel-d3's 250 files; amsmath's own compiles it)
+        _math_text = body_text + "\n" + (self._formula_preamble or "")
+        _pk = ["amsmath", "amssymb", "amsfonts"]
+        if _pipe.uses_mathtools(_math_text):
+            _pk.append("mathtools")
+        if re.search(r"\\bm(?![A-Za-z])", _math_text):
+            _pk.append("bm")
+        preamble = preamble.replace(
+            "\\usepackage{amsmath,amssymb,amsfonts,mathtools,bm}",
+            "\\usepackage{" + ",".join(_pk) + "}", 1)
         # T-0156 — the author's figures live with the author's source, and a
         # missing image is FATAL under xelatex (xdvipdfmx aborts and xetex
         # dies of the broken pipe). See `_pipe.add_source_graphicspath`.
