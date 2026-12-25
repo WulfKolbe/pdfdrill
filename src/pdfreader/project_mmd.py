@@ -2778,10 +2778,10 @@ def _listing_rows(page: PageNode) -> dict:
                            for ln in page.lines[a:b + 1]):
             continue
         # ONLY THE LISTING'S OWN LINES: `line_start..line_end` is a range in reading order, and a page that sets its
-        # source beside what it typesets (fncom-16-1078150 p4: LaTeX in DejaVuSansMono on the left, the formulas on
-        # the right) has the other column's lines inside that range. Typed `code`, the maths came out verbatim, its
+        # source beside what it typesets (its LaTeX in a monospace face in one column, the formulas in the other)
+        # has the other column's lines inside that range. Typed `code`, the maths came out verbatim, its
         # `$` and backslashes as text. A line is the listing's if the listing counted it, lies in its box, or is
-        # set mostly in a monospace face (the same page's second block of source lay outside both).
+        # set mostly in a monospace face (a second block of source can lie outside both).
         ids, box = getattr(lst, "ids", None) or set(), getattr(lst, "rect", None)
         for i in range(a, b + 1):
             ln = page.lines[i]
