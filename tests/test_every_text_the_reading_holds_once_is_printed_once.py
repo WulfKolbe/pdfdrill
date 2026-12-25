@@ -162,3 +162,33 @@ def test_the_figure_prints_the_label_its_caption_paragraph_carried(tmp_path):
     the figure kept only the caption's body, so "Figure 1." was printed nowhere."""
     _doc, md = _markdown(tmp_path)
     assert len(re.findall(r"Fig\.? 1\. The card reader", md)) == 1, md
+
+
+RULE = "A loom is threaded when every warp end passes"
+ITEMS = ("(i) through one heddle of its own shaft,",
+         "(ii) through one dent of the reed,",
+         "(iii) and is tied to the cloth beam.")
+
+
+def _reading_with_a_list_in_a_footnote():
+    """A footnote whose body goes on as `list_item` lines, children of the
+    `footnote` record like its first text line."""
+    lines = [
+        _line(0, "text", PROSE, 300),
+        _line(1, "footnote", "", 2400, children_ids=["l2", "l3", "l4", "l5"]),
+        _line(2, "text", "\\({ }^{1}\\) " + RULE, 2400, parent_id="l1"),
+    ] + [_line(3 + i, "list_item", t, 2440 + 40 * i, parent_id="l1")
+         for i, t in enumerate(ITEMS)]
+    return {"pages": [{"page": 1, "image_id": "loom-3", "page_width": 1700,
+                       "page_height": 2800, "lines": lines}]}
+
+
+def test_a_list_inside_a_footnote_is_the_footnote(tmp_path):
+    """lib:e8868a147969: ListProcessor took a footnote's list lines, its
+    Paragraph kept "\\footnotetext{ ... passes" with no closing brace, the
+    footnote repair could not take it, and the footnote stood twice."""
+    doc, md = _markdown(tmp_path, _reading_with_a_list_in_a_footnote())
+    assert md.count("every warp end passes") == 1, md
+    assert md.count("one dent of the reed") == 1, md
+    assert "footnotetext" not in md, md
+    assert not any(o.type == "ListItem" for o in doc.objects.values())

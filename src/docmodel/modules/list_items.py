@@ -180,6 +180,14 @@ class ListProcessor(BaseModule):
             payload = stream.payload[anchor]
             if payload.get("type") != "list_item":
                 continue
+            # A list INSIDE A FOOTNOTE is the footnote's text. FootnoteProcessor
+            # (procOrder 2) stamped the block's lines `_footnote_block`; taken
+            # here, they cut the block's Paragraph after its first line, the
+            # `\footnotetext{` lost its closing brace, and the footnote repair
+            # could not take it -- the footnote stood twice (lib:e8868a147969).
+            if payload.get("_footnote_block"):
+                self.bump("list_lines_left_to_their_footnote")
+                continue
             marker, content, kids = self._from_container(payload, by_id)
             for cid in kids:
                 claimed.add(cid)
@@ -232,6 +240,9 @@ class ListProcessor(BaseModule):
             # an appendix still becomes one through the container path above.
             if bib[0] <= idx < bib[1]:
                 self.bump("lexical_items_refused_in_bibliography")
+                continue
+            if payload.get("_footnote_block"):         # a footnote's text, as above
+                self.bump("list_lines_left_to_their_footnote")
                 continue
             text = (payload.get("text") or "").strip()
             # One line may carry several bullets the OCR merged (no linefeed):

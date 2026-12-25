@@ -400,6 +400,11 @@ class ParagraphProcessor(BaseModule):
                 self.bump("lines_skipped_inside_an_abstract")
                 continue
 
+            # a list item inside a footnote is the footnote's text: the block
+            # stays one paragraph, `\footnotetext{` to its closing brace, so
+            # the footnote repair can take it whole (ListProcessor leaves it)
+            if ltype == "list_item" and payload.get("_footnote_block"):
+                ltype = "text"
             if ltype in _BREAK_TYPES:
                 flush()
                 self.bump("lines_of_a_breaking_type")
