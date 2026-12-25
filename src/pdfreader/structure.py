@@ -38,6 +38,9 @@ from pdfreader.texmap import TexToken, math_space, is_sans_serif
 # A script is smaller than its base. Measured on the corpus: 6.97pt scripts
 # under 9.96pt bases, a ratio of 0.70, so 0.92 separates them with margin.
 SCRIPT_SIZE_RATIO = 0.92
+#: a big operator from the extension font at this share of the row is full size: cmex is loaded at a fixed 10 pt in
+#: 11 and 12 pt documents (0.83 of 12), and an operator inside a script is at most 0.7 of its row
+EXTENSION_FIXED_RATIO = 0.8
 # Vertical offset, as a fraction of row size, beyond which a same-row glyph is
 # considered shifted rather than level.
 # How far two glyphs may sit apart in baseline and still count as one level.
@@ -987,6 +990,10 @@ def _scripts_by_base(glyphs: list[GlyphNode]):
               # `H^{\\eta_{K/F}(\\prod_{v|\\mathfrak{c}} ...)}_{\\ell,\\mu}`, and its 7 pt `\\prod` took the
               # `H`'s own scripts as its limits
               if (g.tex.kind == "bigop" and g.size >= SCRIPT_SIZE_RATIO * size)
+              # ...and the extension font's down to `EXTENSION_FIXED_RATIO`: amsmath (exscale) keeps cmex at 10 pt
+              # beside a 12 pt body, and outside page 2ffb87b2 p18's text-style `\\int_0^\\tau` in LMMathExtension10
+              # at 9.96 pt stood on a 11.96 pt row as a small glyph on its baseline: four inline formulas refused
+              or (g.tex.kind == "bigop" and g.family == "math-extension" and g.size >= EXTENSION_FIXED_RATIO * size)
               or (g.tex.kind == "delimiter"
                   and (g.size >= SCRIPT_SIZE_RATIO * size
                        or g.family == "math-extension"))}

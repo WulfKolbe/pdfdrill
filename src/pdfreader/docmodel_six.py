@@ -75,7 +75,7 @@ MATH_FAMILIES = frozenset(
     # no LaTeX -- so the eighth `\mathds{1}` of wzlxjtu-026, the one sitting
     # in an inline formula rather than a display, was dropped with no trace.
     {"math-italic", "math-symbol", "math-extension", "ams-symbol",
-     "fraktur", "script", "doublestroke", "bbold", "unicode-math"}
+     "fraktur", "script", "doublestroke", "bbold", "bbm", "unicode-math"}
 )
 
 #: 889 — RELATION SYMBOLS LIVE IN THE ROMAN FONT, and that is where three

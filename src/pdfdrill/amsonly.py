@@ -13,7 +13,7 @@ STAND_IN = {"widecheck": "check"}       # mathabx: its wide inverted hat; the ac
 #: name -> the package it is kept with, named in the reading's top-level `needs`. \mathscr stays (coordinator,
 #: 2026-12-25): as \mathcal it cost 212 -> 260 on the six outside pages that use it, a letter shape the stand-in
 #: itself made wrong, and mathrsfs is in every TeX distribution.
-NEEDS = {"mathscr": "mathrsfs"}
+NEEDS = {"mathscr": "mathrsfs", "mathbbm": "bbm"}      # bbm: the indicator 𝟙, which no amssymb glyph draws
 _NEEDED = re.compile(r"\\(" + "|".join(NEEDS) + r")(?![A-Za-z])")
 
 _NAME = re.compile(r"\\(" + "|".join(STAND_IN) + r")(?![A-Za-z])")

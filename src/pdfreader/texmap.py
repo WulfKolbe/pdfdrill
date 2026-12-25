@@ -187,6 +187,9 @@ FAMILY_RULES = [
     # them `\textbf{k}` -- 2103.01507 p118's `\mathbb{k}`, the ground field
     # (P6). The judge already loads `bbold` for it.
     (re.compile(r"bbold\d*", re.I), "bbold"),
+    # BBM: the `bbm` package's blackboard face, `\mathbbm{1}` the indicator. Metafont only, so a dvips Type 3 font
+    # whose glyphs are named by their codes; amssymb has no glyph that draws it (msbm10's 49 is a negated relation).
+    (re.compile(r"bbm(?:ss|sl|bx|tt|fib|fssl)?\d*", re.I), "bbm"),
     # B13 -- A NAMED TEXT FACE IS NOT COMPUTER MODERN because its subset tag
     # spells `cmr`. Some producers glue the six-letter tag on with no `+`:
     # lib:c57ac038ae5f's body font is `HffcmrYvygwvTimes-Roman`, which the
@@ -2147,6 +2150,8 @@ def _project_name(family: str, glyphname: str | None,
         if family == "ams-symbol" and 65 <= cid <= 90:
             return TexToken(rf"\mathbb{{{chr(cid)}}}", "atom", "amssymb",
                             "corpus")
+        if family == "bbm" and 0 < cid < 128 and chr(cid).isalnum():
+            return TexToken(rf"\mathbbm{{{chr(cid)}}}", "atom", "bbm", "corpus")
         return UNKNOWN
     if family == "math-italic":
         tok = _math_italic(glyphname)
@@ -2159,6 +2164,12 @@ def _project_name(family: str, glyphname: str | None,
         return tok
     if family == "math-extension":
         return _math_extension(glyphname)
+    if family == "bbm":
+        if len(glyphname) == 1 and glyphname.isalnum():
+            return TexToken(rf"\mathbbm{{{glyphname}}}", "atom", "bbm", "corpus")
+        if glyphname in _DIGIT_NAMES:
+            return TexToken(rf"\mathbbm{{{_DIGIT_NAMES[glyphname]}}}", "atom", "bbm", "corpus")
+        return UNKNOWN
     if family == "bbold":
         if len(glyphname) == 1 and glyphname.isalnum():
             return TexToken(rf"\mathbb{{{glyphname}}}", "atom", "bbold", "corpus")

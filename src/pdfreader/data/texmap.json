@@ -1,6 +1,6 @@
 {
 "format": "pdfdrill-texmap/1",
-"texmap_sha256": "5d0e424701124e6a150bbb06830bb90cae83136856090ff3d5f4883c9de4ea60",
+"texmap_sha256": "892e558534390cae448f5095dcdbe047833d8e7b9460c6b43a661d5ad0bf0fbf",
 "maths_chars": {
 " ": " ",
 "§": "\\S",
@@ -1454,6 +1454,328 @@ null
 "\\triangle",
 "atom",
 "amssymb"
+]
+},
+"bbm": {
+"A": [
+"\\mathbbm{A}",
+"atom",
+"bbm"
+],
+"B": [
+"\\mathbbm{B}",
+"atom",
+"bbm"
+],
+"C": [
+"\\mathbbm{C}",
+"atom",
+"bbm"
+],
+"D": [
+"\\mathbbm{D}",
+"atom",
+"bbm"
+],
+"E": [
+"\\mathbbm{E}",
+"atom",
+"bbm"
+],
+"F": [
+"\\mathbbm{F}",
+"atom",
+"bbm"
+],
+"G": [
+"\\mathbbm{G}",
+"atom",
+"bbm"
+],
+"H": [
+"\\mathbbm{H}",
+"atom",
+"bbm"
+],
+"I": [
+"\\mathbbm{I}",
+"atom",
+"bbm"
+],
+"J": [
+"\\mathbbm{J}",
+"atom",
+"bbm"
+],
+"K": [
+"\\mathbbm{K}",
+"atom",
+"bbm"
+],
+"L": [
+"\\mathbbm{L}",
+"atom",
+"bbm"
+],
+"M": [
+"\\mathbbm{M}",
+"atom",
+"bbm"
+],
+"N": [
+"\\mathbbm{N}",
+"atom",
+"bbm"
+],
+"O": [
+"\\mathbbm{O}",
+"atom",
+"bbm"
+],
+"P": [
+"\\mathbbm{P}",
+"atom",
+"bbm"
+],
+"Q": [
+"\\mathbbm{Q}",
+"atom",
+"bbm"
+],
+"R": [
+"\\mathbbm{R}",
+"atom",
+"bbm"
+],
+"S": [
+"\\mathbbm{S}",
+"atom",
+"bbm"
+],
+"T": [
+"\\mathbbm{T}",
+"atom",
+"bbm"
+],
+"U": [
+"\\mathbbm{U}",
+"atom",
+"bbm"
+],
+"V": [
+"\\mathbbm{V}",
+"atom",
+"bbm"
+],
+"W": [
+"\\mathbbm{W}",
+"atom",
+"bbm"
+],
+"X": [
+"\\mathbbm{X}",
+"atom",
+"bbm"
+],
+"Y": [
+"\\mathbbm{Y}",
+"atom",
+"bbm"
+],
+"Z": [
+"\\mathbbm{Z}",
+"atom",
+"bbm"
+],
+"a": [
+"\\mathbbm{a}",
+"atom",
+"bbm"
+],
+"b": [
+"\\mathbbm{b}",
+"atom",
+"bbm"
+],
+"c": [
+"\\mathbbm{c}",
+"atom",
+"bbm"
+],
+"d": [
+"\\mathbbm{d}",
+"atom",
+"bbm"
+],
+"e": [
+"\\mathbbm{e}",
+"atom",
+"bbm"
+],
+"eight": [
+"\\mathbbm{8}",
+"atom",
+"bbm"
+],
+"f": [
+"\\mathbbm{f}",
+"atom",
+"bbm"
+],
+"five": [
+"\\mathbbm{5}",
+"atom",
+"bbm"
+],
+"four": [
+"\\mathbbm{4}",
+"atom",
+"bbm"
+],
+"g": [
+"\\mathbbm{g}",
+"atom",
+"bbm"
+],
+"h": [
+"\\mathbbm{h}",
+"atom",
+"bbm"
+],
+"i": [
+"\\mathbbm{i}",
+"atom",
+"bbm"
+],
+"j": [
+"\\mathbbm{j}",
+"atom",
+"bbm"
+],
+"k": [
+"\\mathbbm{k}",
+"atom",
+"bbm"
+],
+"l": [
+"\\mathbbm{l}",
+"atom",
+"bbm"
+],
+"m": [
+"\\mathbbm{m}",
+"atom",
+"bbm"
+],
+"n": [
+"\\mathbbm{n}",
+"atom",
+"bbm"
+],
+"nine": [
+"\\mathbbm{9}",
+"atom",
+"bbm"
+],
+"o": [
+"\\mathbbm{o}",
+"atom",
+"bbm"
+],
+"one": [
+"\\mathbbm{1}",
+"atom",
+"bbm"
+],
+"p": [
+"\\mathbbm{p}",
+"atom",
+"bbm"
+],
+"q": [
+"\\mathbbm{q}",
+"atom",
+"bbm"
+],
+"r": [
+"\\mathbbm{r}",
+"atom",
+"bbm"
+],
+"s": [
+"\\mathbbm{s}",
+"atom",
+"bbm"
+],
+"seven": [
+"\\mathbbm{7}",
+"atom",
+"bbm"
+],
+"six": [
+"\\mathbbm{6}",
+"atom",
+"bbm"
+],
+"t": [
+"\\mathbbm{t}",
+"atom",
+"bbm"
+],
+"three": [
+"\\mathbbm{3}",
+"atom",
+"bbm"
+],
+"two": [
+"\\mathbbm{2}",
+"atom",
+"bbm"
+],
+"u": [
+"\\mathbbm{u}",
+"atom",
+"bbm"
+],
+"uni2295.big": [
+"\\oplus",
+"atom",
+null
+],
+"uni2295.big.disp": [
+"\\oplus",
+"atom",
+null
+],
+"v": [
+"\\mathbbm{v}",
+"atom",
+"bbm"
+],
+"w": [
+"\\mathbbm{w}",
+"atom",
+"bbm"
+],
+"x": [
+"\\mathbbm{x}",
+"atom",
+"bbm"
+],
+"y": [
+"\\mathbbm{y}",
+"atom",
+"bbm"
+],
+"z": [
+"\\mathbbm{z}",
+"atom",
+"bbm"
+],
+"zero": [
+"\\mathbbm{0}",
+"atom",
+"bbm"
 ]
 },
 "bbold": {
@@ -10101,6 +10423,13 @@ null
 ]
 ],
 [
+"bbm(?:ss|sl|bx|tt|fib|fssl)?\\d*",
+"bbm",
+[
+"bbm"
+]
+],
+[
 "times|nimbus(?:rom|san)|helvetica|arial|palatino",
 "text",
 [
@@ -13811,7 +14140,7 @@ null
 "03pkc": "text",
 "03rbkpwwznqcwcd": "text",
 "03sue,bold": "text",
-"03twapmbmnjnbbm,bold": "text",
+"03twapmbmnjnbbm,bold": "bbm",
 "03ukqroqskrnqca,bold": "text",
 "03uliqfmgvegdkr,bold": "text",
 "03uqsvcneypmaql,bold": "text",
@@ -14835,7 +15164,7 @@ null
 "29hiibepmytfokv": "text",
 "29jjozywqhxukss": "text",
 "29jlefammsmyfmw": "text",
-"29jybbmwnuntdry": "text",
+"29jybbmwnuntdry": "bbm",
 "29kdn,bold": "text",
 "29kep,bold": "text",
 "29kgfkmdodyzzbo": "text",
@@ -16164,7 +16493,7 @@ null
 "65gzaibmifosmzo,bold": "text",
 "65hmk": "text",
 "65igb,bold": "text",
-"65ihmwjbbmsjqvq,bold": "text",
+"65ihmwjbbmsjqvq,bold": "bbm",
 "65jwncmhl cid": "text",
 "65kffddjmkrgonr,bold": "text",
 "65krcjqprevgssz,bold": "text",
@@ -17047,7 +17376,7 @@ null
 "88mxnbfdopghvpg": "text",
 "88nbhqyyronecrn": "text",
 "88nbwbfcd cid": "text",
-"88ousrautjbbmpe,bold": "text",
+"88ousrautjbbmpe,bold": "bbm",
 "88pjaebsoomkazc,bold": "text",
 "88qjwqogogigbqa": "text",
 "88rhu,bold": "text",
@@ -18165,7 +18494,7 @@ null
 "bbbgtmwdhpcvadvtt5843c": "text",
 "bbding": "text",
 "bblcvbkqrwkfadvp49e": "text",
-"bbm": "text",
+"bbm": "bbm",
 "bbmycyrtsfylxhgtcteusm": "script",
 "bbold": "bbold",
 "bbqjtjhelvetica": "text",
@@ -19435,7 +19764,7 @@ null
 "dxdpkpjbqqpdkthmbgtimes-roman": "text",
 "dxnlor-identity-h cid": "text",
 "dxrdhswmnmbllxbwxmbbqhjhhnphdmmtsyn": "math-symbol",
-"dxtgsrbbm": "text",
+"dxtgsrbbm": "bbm",
 "dxvkrfmldscpkybkwgblex": "math-extension",
 "dyhlwvvjsknqrckgmncmmi": "math-italic",
 "dyklqrmtmi": "math-italic",
@@ -20392,7 +20721,7 @@ null
 "fstlxmhelvetica": "text",
 "fsvdwlhelvetica": "text",
 "ft": "text",
-"ftbbmpmxdnrrwnckpcsymbol": "text",
+"ftbbmpmxdnrrwnckpcsymbol": "bbm",
 "ftbfwnxlrwsbvjlpdsrsfs": "script",
 "ftdhfjxpwgfcbcyplfwncyr": "text",
 "ftgymjrqnphfutopiastd-italic": "text",
@@ -22860,7 +23189,7 @@ null
 "nexussanspro-italic": "text",
 "nfjwghdrjpvgtimes-roman": "text",
 "nfkhfmdpdfmmlxwbsmadvtt689d5d16.b": "text",
-"nfkrnhbbm": "text",
+"nfkrnhbbm": "bbm",
 "nflcmnmpgmrnylrtlsmtmi": "math-italic",
 "nfpfqxadvspring-r": "text",
 "nfpwdx-identity-h cid": "text",
@@ -33384,7 +33713,7 @@ null
 "xqfgjmnsmtysbbcnvptimes-bold": "text",
 "xqjdvwwnkmldutopiastd-italic": "text",
 "xqkplnjdwmknadvp": "text",
-"xqqjnwbbm": "text",
+"xqqjnwbbm": "bbm",
 "xqyxtjhelvetica": "text",
 "xrcgmkdpcpplpcgkmcrsfs": "script",
 "xrgrklsktptbwfbxtbxbpcjrlyswcwmsam": "ams-symbol",
