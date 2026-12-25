@@ -81,6 +81,15 @@ def parse_caption(caption: str) -> tuple[Optional[str], Optional[str], str]:
     kind = m.group(1).strip().rstrip(".").capitalize()
     return kind, m.group(2), m.group(3).strip()
 
+def printed_label(caption: str) -> str:
+    """The label as the page prints it -- "Fig. 12.", "Figure 3:", "Abb. 2." --
+    or "" when there is none. `parse_caption` normalises the kind ("Fig");
+    a projection that prints the label prints this (docmodel-d3: Markdown
+    wrote "Fig 12." where the page has "Fig. 12")."""
+    m = _LABEL.match(caption or "")
+    return caption[m.start(1):m.start(3)].strip() if m else ""
+
+
 #: A line that is ONLY a label — `Table 2`, `Fig. 3.` — with no caption body on
 #: it. Measured over 260 corpus documents: 95 such lines in 29 documents, and
 #: 87 of the 95 are followed by a prose line that IS the caption body. This is

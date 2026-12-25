@@ -696,9 +696,14 @@ class MarkdownProjector(BaseProjector):
         the only place the label can come from (docmodel-d3: one "Figure 1."
         was printed nowhere)."""
         cap = self._clean(str(obj.props.get("caption") or ""))
+        if not cap or parse_caption(cap)[1] is not None:
+            return cap
+        label = str(obj.props.get("label") or "").strip()
+        if label:                                     # as the page prints it
+            return f"{label} {cap}"
         kind, num = obj.props.get("kind"), obj.props.get("refnum")
-        if cap and kind and num not in (None, "") and parse_caption(cap)[1] is None:
-            cap = f"{kind} {num}. {cap}"
+        if kind and num not in (None, ""):            # a model built before `label`
+            return f"{kind} {num}. {cap}"
         return cap
 
     def _figure(self, obj) -> str:

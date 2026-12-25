@@ -48,7 +48,7 @@ import re
 
 from docmodel.line_content import line_content
 
-from .modules._captions import parse_caption
+from .modules._captions import parse_caption, printed_label
 
 #: Objects that span lines without holding their text (see unclaimed.py).
 _CONTAINERS = frozenset({"Page", "Document", "Paragraph", "ReadingRecord"})
@@ -187,6 +187,7 @@ def stamp(doc, stream) -> dict:
                 if num and obj.props.get("refnum") in (None, ""):
                     obj.props["kind"] = obj.props.get("kind") or kind
                     obj.props["refnum"] = num
+                    obj.props["label"] = printed_label(words.strip())
 
     counts: dict = {}
     for a, kind in held.items():

@@ -161,7 +161,9 @@ def test_the_figure_prints_the_label_its_caption_paragraph_carried(tmp_path):
     """docmodel-d3 on 2ff251a0: the caption paragraph is left to the figure, and
     the figure kept only the caption's body, so "Figure 1." was printed nowhere."""
     _doc, md = _markdown(tmp_path)
-    assert len(re.findall(r"Fig\.? 1\. The card reader", md)) == 1, md
+    # as the page prints it: "Fig. 1.", not the normalised "Fig 1." (docmodel-d3)
+    assert md.count("Fig. 1. The card reader") == 1, md
+    assert "Fig 1." not in md, md
 
 
 RULE = "A loom is threaded when every warp end passes"
@@ -192,3 +194,11 @@ def test_a_list_inside_a_footnote_is_the_footnote(tmp_path):
     assert md.count("one dent of the reed") == 1, md
     assert "footnotetext" not in md, md
     assert not any(o.type == "ListItem" for o in doc.objects.values())
+
+
+def test_a_footnote_anchor_that_opens_maths_leaves_it_open():
+    """docmodel-d3: `\\({ }^{11} x^{2}\\) Elf.` lost its `\\(` with the anchor
+    and kept the `\\)` -- maths closed that was never opened."""
+    from docmodel.footnote_adoption import _strip_anchor
+    assert _strip_anchor(r"\({ }^{11} x^{2}\) Elf.") == ("11", r"\(x^{2}\) Elf.")
+    assert _strip_anchor(r"\({ }^{5}\) A relation") == ("5", "A relation")

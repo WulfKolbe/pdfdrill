@@ -40,7 +40,7 @@ from docmodel.line_content import figure_display, line_content
 import re
 from typing import Any, Optional
 
-from ._captions import (FIGURE_KINDS, TABLE_KINDS, extract_figure_caption,
+from ._captions import (printed_label, FIGURE_KINDS, TABLE_KINDS, extract_figure_caption,
                         parse_caption)
 from ..base_module import BaseModule
 from ..core import Document, DocObject, Realization
@@ -196,7 +196,7 @@ class PictureProcessor(BaseModule):
                     kind, refnum, body = parse_caption(alt)
                     cands.append({"anchor": anchor, "page": payload.get("_page"),
                                   "alt": alt, "kind": kind, "refnum": refnum,
-                                  "caption": body})
+                                  "label": printed_label(alt), "caption": body})
                 continue
             urls.append(url)
         for m in _CDN_URL.finditer(text):
@@ -278,6 +278,7 @@ class PictureProcessor(BaseModule):
                     props["kind"] = cand["kind"]
                 if props.get("refnum") in (None, "") and cand.get("refnum") not in (None, ""):
                     props["refnum"] = cand["refnum"]
+                    props["label"] = props.get("label") or cand.get("label", "")
                 used.add(id(obj))
                 break
 
@@ -290,6 +291,7 @@ class PictureProcessor(BaseModule):
                 "caption": cap_body,
                 "kind": kind,           # 'Figure' / 'Picture' / 'Sketch' / ... / None
                 "refnum": refnum,
+                "label": printed_label(item["caption"]),   # "Fig. 3." as printed
                 "page": item["page"],
                 "region": item["region"],
                 "from_line_type": item["from_line_type"],

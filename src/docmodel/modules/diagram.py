@@ -27,7 +27,7 @@ from typing import Any, Optional
 
 import re
 
-from ._captions import (FIGURE_KINDS, adjacent_label_caption,
+from ._captions import (printed_label, FIGURE_KINDS, adjacent_label_caption,
                         extract_figure_caption, parse_caption,
                         stated_description)
 from ..base_module import BaseModule
@@ -160,6 +160,7 @@ class DiagramProcessor(BaseModule):
                 "caption": cap_body,
                 "kind": kind,           # 'Picture' / 'Sketch' / 'Figure' / ... / None
                 "refnum": refnum,
+                "label": printed_label(item.get("caption", "")),   # "Fig. 3." as printed
                 # In-figure text (MathPix `figure_label` children). NOT a
                 # caption — see extract_items. Empty for all but 49 lines.
                 "labels": item.get("labels", []),

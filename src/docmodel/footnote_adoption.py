@@ -30,6 +30,25 @@ def _balanced(text: str, open_pos: int) -> int:
 
 _FOOTNOTETEXT = re.compile(r"\\footnotetext\s*\{")
 _FN_ANCHOR = re.compile(r"^\s*\\?\(?\s*\{\s*\}\s*\^\s*\{?(\d+)\}?\s*\\?\)?\s*")
+#: the anchor's own maths opener and closer, when the regex took them
+_OPENED = re.compile(r"^\s*\\\(")
+_CLOSED = re.compile(r"\\\)\s*$")
+
+
+def _strip_anchor(body: str):
+    """(refnum, the body without its `\\({ }^{N}\\)` anchor), or None.
+
+    When the anchor opened maths that goes on after the number --
+    `\\({ }^{11} x^{2}\\) Elf.` -- the `\\(` stays, so the rest is
+    `\\(x^{2}\\) Elf.` and not `x^{2}\\) Elf.` (docmodel-d3)."""
+    am = _FN_ANCHOR.match(body)
+    if not am:
+        return None
+    took = body[:am.end()]
+    rest = body[am.end():].strip()
+    if _OPENED.match(took) and not _CLOSED.search(took):
+        rest = "\\(" + rest
+    return am.group(1), rest
 
 
 def _para_lines(doc, para):
@@ -345,10 +364,10 @@ def extract_footnote_paragraphs(doc) -> int:
                 body = seg.body
                 refnum = seg.refnum
                 if i == 0:                     # the loose leading spellings, as before
-                    am = _FN_ANCHOR.match(body)
+                    am = _strip_anchor(body)
                     if am:
-                        refnum = refnum or am.group(1)
-                        body = body[am.end():].strip()
+                        refnum = refnum or am[0]
+                        body = am[1]
                 orphan += 1 if seg.tail_unassigned else 0
                 props = {
                     "refnum": refnum,
