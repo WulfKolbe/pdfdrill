@@ -62,6 +62,24 @@ def test_a_row_without_pieces_hosts_the_fold_before_a_row_of_pieces():
     assert dm._fold_fence_stacks([top, pieces, body], SIZE) == {}
 
 
+def test_a_fraction_beside_the_bottom_pieces_does_not_stop_the_fold():
+    """Tall cmex fences of a top and a bottom piece (y up), a formula on a baseline between them, and `M` over `N`,
+    a fraction set before the fences, which the grouper gave the bottom pieces' row. A fraction is no line of its
+    own: both piece rows fold into the formula's row. Side by side (above) the two letters still stop it."""
+    font = "ABCDEF+CMEX10"
+    top = [_g("parenlefttp", 186, 196, 135, 129, 140, "fragment", piecefont=font),
+           _g("parenrighttp", 504, 514, 135, 129, 140, "fragment", piecefont=font)]
+    pieces = [_g("parenleftbt", 186, 196, 116, 112, 127, "fragment", piecefont=font),
+              _g("M", 171, 182, 121, 121, 129), _g("N", 172, 181, 106, 104, 114),
+              _g("parenrightbt", 504, 514, 116, 112, 127, "fragment", piecefont=font)]
+    body = [_g(c, 200 + 26 * k, 210 + 26 * k, 113, 111, 121) for k, c in enumerate("uvwxyzabcdef")]
+    rows = [top, pieces, body]
+    assert dm._fold_fence_stacks(rows, SIZE) == {0: 2, 1: 2}
+    assert rows[0] == [] and rows[1] == [] and len(rows[2]) == 12 + 6
+    side = [top, [pieces[0], _g("M", 160, 170, 116, 116, 124), _g("N", 171, 181, 116, 116, 124), pieces[3]], body]
+    assert dm._fold_fence_stacks(side, SIZE) == {}
+
+
 def test_two_fences_one_above_the_other_in_one_column_are_two_stacks():
     """Two displays' tall parentheses at the same x, one display above the other: each fence is its own stack (TeX
     builds it from the bottom piece up to the top piece), so each folds into its own display's row. As one stack,

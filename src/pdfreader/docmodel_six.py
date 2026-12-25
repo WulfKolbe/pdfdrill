@@ -5110,6 +5110,21 @@ def merge_fragments(glyphs: list[GlyphNode]) -> tuple[list[GlyphNode], int]:
 _BAR_PIECES = frozenset({"vextendsingle", "barex", "vextenddouble"})
 
 
+def _stacked(g, grp) -> bool:
+    """`g` stands above or below another full-size glyph of its row, as a fraction's numerator and denominator do:
+    they overlap across half the narrower width and not at all in height. Outside page 7d7f3fcb p25 sets
+    `\\frac{M}{N}` beside the bottom pieces of tall cmex fences; the grouper gave M and N the pieces' row, and read as
+    a line of its own it stopped the fold: the fences were drawn twice around nothing (171 for the page)."""
+    for h in grp:
+        if h is g or h.tex.kind == "fragment" or h.size < 0.95 * g.size:
+            continue
+        w = min(g.rect[2] - g.rect[0], h.rect[2] - h.rect[0])
+        if (min(g.rect[2], h.rect[2]) - max(g.rect[0], h.rect[0]) >= 0.5 * w
+                and (g.rect[3] <= h.rect[1] or h.rect[3] <= g.rect[1])):
+            return True
+    return False
+
+
 def _fold_fence_stacks(groups: list, span_pt: float) -> dict[int, int]:
     r"""Fold the rows holding a built-up fence's pieces into its display row.
 
@@ -5195,7 +5210,7 @@ def _fold_fence_stacks(groups: list, span_pt: float) -> dict[int, int]:
             continue
         rows.discard(host)
         hsize = max(g.size for g in groups[host])
-        if not rows or any(g.tex.kind != "fragment" and g.size >= 0.95 * hsize
+        if not rows or any(g.tex.kind != "fragment" and g.size >= 0.95 * hsize and not _stacked(g, groups[r])
                            for r in rows for g in groups[r]):
             continue                     # a row of its own is not folded
         for r in rows:
