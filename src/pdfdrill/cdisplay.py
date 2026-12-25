@@ -55,7 +55,7 @@ _CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\
 #: replaces (see `splice`).
 _SYMBOLS_KEPT = 0.5
 #: The relation signs a reading of a display must not lose (`_relations`).
-_RELATION = re.compile(r"=|<|>|\\(?:leqslant|geqslant|leq?|geq?|in)(?![a-zA-Z])|[\u2264\u2265\u2208]")
+_RELATION = re.compile(r"=|<|>|\\(?:leqslant|geqslant|varleq|vargeq|leq?|geq?|in)(?![a-zA-Z])|[\u2264\u2265\u2208]")
 _COMMAND = re.compile(r"\\[A-Za-z]+|\\.|[{}\s$&^_]")
 #: a space command, with its width: it sets no symbol. `\hspace{1.37em}` counted
 #: six (c6b9d2e8 writes the measured width), and heldout2 lib:31f55b2d27c8 p4's
@@ -902,7 +902,12 @@ def splice(pdf: Path, data: dict) -> tuple:
             # `=`, `<`, `\leq`, `\in` carry what it says, and a C reading with
             # fewer of them than our lines has dropped or merged one, however
             # much structure it gained elsewhere.
-            if _relations(c.get("text")) < sum(_relations(lines[i].get("text")) for i in mine):
+            # A SIGN THE C ROUTE LEFT UNREAD IN PLACE (`\text{ ĺ }`, `_UNMAPPED`) is not a relation it dropped: it is
+            # one it could not name. Open page 0d07a4c8 p12: the C route has no name for mathabx's barred \leq, ours
+            # reads it, and once ours wrote it `\leq` rather than `\varleq` (ruling B) this guard counted it and kept
+            # ours' flat `|A1| \leq KK-4\delta||aa|..` over the C reading's fraction and integral (judge 61 -> 89).
+            if (_relations(c.get("text")) + len(_UNMAPPED.findall(c.get("text") or ""))
+                    < sum(_relations(lines[i].get("text")) for i in mine)):
                 continue
             # ...AND IT TAKES WITH IT A STALE LINE OF OURS LYING INSIDE ITS BOX
             # whose glyphs it now holds, of any type but a container (heldout2
