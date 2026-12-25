@@ -19033,6 +19033,9 @@ def cmd_glyphlines(pdf: Path, force: bool = False,
     # reading the splice left (docmodel_six.join_aligned_rows)
     from pdfreader import docmodel_six as _dm6
     data = _dm6.join_aligned_rows(data)
+    # ...and a name amsmath + amssymb do not define gets its stand-in, counted (amsonly)
+    from . import amsonly as _ams
+    _ams.apply(data)
     _mio._atomic_write(lines_path, json.dumps(data))
     # T-0155 -- THE COLUMNS IN ORDER, on a born page only. glyphdrill4-order
     # --columns keeps the reader's order and moves only what a column gutter
