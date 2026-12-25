@@ -756,9 +756,12 @@ class EquationProcessor(BaseModule):
         """
         used = used if used is not None else set()
         lo, hi = max(0, i - 3), min(len(anchors), i + 4)
+        # ...on the equation's own page: a window of stream lines reaches across a page break, and an equation at the
+        # top of a page took the number printed at the foot of the one before (docmodel-d3's invented fixture)
+        page = stream.payload[anchors[i]].get("_page") if 0 <= i < len(anchors) else None
         for j in range(lo, hi):
             p = stream.payload[anchors[j]]
-            if p.get("type") == "equation_number":
+            if p.get("type") == "equation_number" and p.get("_page") == page:
                 t = normalize_equation_number(line_content(p))
                 if t and t not in used:
                     return t

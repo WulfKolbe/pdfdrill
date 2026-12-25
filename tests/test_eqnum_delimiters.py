@@ -101,6 +101,17 @@ def test_the_fallback_still_serves_a_number_nobody_has_taken():
     assert EP._refnum_near(anchors, stream, 0, used=set()) == "9.9"
 
 
+def test_the_fallback_takes_no_number_from_another_page():
+    """An equation at the top of page 2 and a number at the foot of page 1, one stream line apart."""
+    from docmodel.modules.equation import EquationProcessor as EP
+    anchors, stream = _page([("text", 700, "end of page one"), ("equation_number", 705, "(4.2)"),
+                             ("math", 50, "a=b")])
+    stream.payload["a2"]["_page"] = 2
+    assert EP._refnum_near(anchors, stream, 2, used=set()) == ""
+    stream.payload["a2"]["_page"] = 1
+    assert EP._refnum_near(anchors, stream, 2, used=set()) == "4.2"
+
+
 def test_the_fallback_normalises_delimiters_too():
     from docmodel.modules.equation import EquationProcessor as EP
     anchors, stream = _page([("math", 100, "a=b"), ("equation_number", 105, r"\((3.1)\)")])
