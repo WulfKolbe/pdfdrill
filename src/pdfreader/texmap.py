@@ -1506,7 +1506,18 @@ def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
         if big:
             return TexToken(big, "bigop", None, "corpus")
     name = mathabx_name(fontname, cid)
+    if name and m and m.group(1) == "matha":
+        name = _MATHABX_AMS.get(name, name)
     return TexToken("\\" + name, "atom", "mathabx", "corpus") if name else None
+
+
+#: THE READING IS AMSSYMB LATEX (coordinator's ruling B, 2026-12-24): where mathabx's name sets another glyph than the
+#: same name does under amssymb, the reading writes amssymb's name. mathabx draws \leq \geq \nleq \ngeq slanted (matha
+#: "A4-"A7: amssymb's \leqslant ...) and its \varleq \vargeq \nvarleq \nvargeq with a bar ("A8-"AB: amssymb's \leq ...).
+#: The judge restores amssymb's meanings after the page's package, so the package's own names drew the other glyph.
+#: The same four pairs pdfreader writes since 3e248fd (R-STREAM-68).
+_MATHABX_AMS = {"leq": "leqslant", "geq": "geqslant", "nleq": "nleqslant", "ngeq": "ngeqslant",
+                "varleq": "leq", "vargeq": "geq", "nvarleq": "nleq", "nvargeq": "ngeq"}
 
 
 # --- Computer Modern encodings, by CID ------------------------------------
