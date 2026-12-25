@@ -1801,6 +1801,11 @@ class LaTeXProjector(BaseProjector):
         sn = self._by_title.get(title)
         if sn is None:
             return None
+        return self._marginpar(sn)
+
+    def _marginpar(self, sn) -> str | None:
+        """A Sidenote's body as `\\marginpar{\\footnotesize …}`, or None when
+        it has no text. Shared by `{{…||SN}}` and the flow's Sidenote branch."""
         # the page of the SIDENOTE, not of whatever block was rendered last —
         # a `<sup>n</sup>` inside this body is decided against it (fix round 2).
         was_page = getattr(self, "_sup_page", None)
@@ -2093,6 +2098,13 @@ class LaTeXProjector(BaseProjector):
             # printed number: a bare `\footnotetext{…}` never steps the counter,
             # so every one of penev_A's 54 of them printed as footnote "0".
             return self._footnotetext(obj)
+        if t == "Sidenote":
+            # A margin note no text points to. One that IS pointed to is in
+            # `_skip_ids` and printed by its `{{…||SN}}`. Before held_lines
+            # (2ff251a0) its lines were also a Paragraph, which printed them;
+            # now the Sidenote is their only holder, and `""` here lost them
+            # (docmodel-d3: 53 lines in 7 of 250 files).
+            return self._marginpar(obj) or ""
         if t == "Toc":
             # 635 — read the Toc, don't skip it. `\tableofcontents` needs two
             # xelatex passes (642 already made the compile two-pass) and a

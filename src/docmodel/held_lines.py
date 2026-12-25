@@ -19,7 +19,7 @@ Two shapes, both stated by the reading:
     from `\\caption{}` in the float's own `text_display`, from `caption_id`, or
     from a labelled neighbour; the same words stand as a `figure_label` line
     (its text in its children) or as `text` lines beside the float: the lines
-    within a few lines of the float, on its page, whose words begin the
+    within a few lines of the float, on its page, whose words all stand in the
     caption the object carries. These are NOT held: the caption keeps its own
     box as a Paragraph (pagecheck's reference counts it as a unit of its own:
     holding it cost the board fixture 0864 p3 one matched unit). The lines are
@@ -57,8 +57,6 @@ _ALL_CHILDREN = frozenset({"Abstract", "Sidenote"})
 _FLOATS = frozenset({"Picture", "Diagram", "Table"})
 #: How far from the float a caption line may stand, in stream lines.
 _CAPTION_WINDOW = (4, 6)
-#: How many leading characters of two normalised texts must agree.
-_PROBE = 40
 #: The pages `page._extract_title` reads the document title from.
 _FRONT_PAGES = 5
 _MIN = 12
@@ -73,10 +71,15 @@ def _body(s: str) -> str:
     return _norm(parse_caption(s or "")[2])
 
 
-def _agree(a: str, b: str) -> bool:
-    if len(a) < _MIN or len(b) < _MIN:
+def _part_of(line: str, cap: str) -> bool:
+    """The line's words, all of them, stand in the caption: its first line or
+    a continuation. "Hier steht: <caption>, und mehr." is not part of it.
+    (It was `line[:40] in cap or cap[:40] in line`, which took that sentence
+    and printed it nowhere -- docmodel-d3, 2 of 663 captions in 898 files.)"""
+    if len(line) < _MIN or len(cap) < _MIN:
         return False
-    return a[:_PROBE] in b or b[:_PROBE] in a
+    # a word broken at the line's end ("corre-") is whole in the caption
+    return line in cap or (line.endswith("-") and line[:-1] in cap)
 
 
 def stamp(doc, stream) -> dict:
@@ -174,10 +177,16 @@ def stamp(doc, stream) -> dict:
             words = line_content(pl)
             if not words.strip() and kids:
                 words = " ".join(line_content(stream.payload[ka]) for ka in kids)
-            if _agree(_body(words), cap):
+            if _part_of(_body(words), cap):
                 for x in [a] + kids:
                     if x not in held:
                         captions.setdefault(x, obj.id)
+                # the label the line prints, when the float read none: its
+                # caption paragraph is not printed, so the float has to say it
+                kind, num, _ = parse_caption(words.strip())
+                if num and obj.props.get("refnum") in (None, ""):
+                    obj.props["kind"] = obj.props.get("kind") or kind
+                    obj.props["refnum"] = num
 
     counts: dict = {}
     for a, kind in held.items():

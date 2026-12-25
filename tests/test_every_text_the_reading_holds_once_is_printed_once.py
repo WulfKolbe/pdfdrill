@@ -67,9 +67,9 @@ def _reading():
                        "page_height": 2800, "lines": lines}]}
 
 
-def _markdown(tmp_path):
+def _markdown(tmp_path, reading=None):
     src = tmp_path / "r.lines.json"
-    src.write_text(json.dumps(_reading()), encoding="utf-8")
+    src.write_text(json.dumps(reading or _reading()), encoding="utf-8")
     out = tmp_path / "m.json"
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
         M.run(str(src), M.DEFAULT_CONFIG_PATH, "loom", str(out), [])
@@ -117,3 +117,48 @@ def test_a_caption_a_figure_took_keeps_its_box_and_names_its_figure(tmp_path):
     assert len(cap) == 1 and cap[0].realizations
     fig = doc.objects.get(cap[0].props.get("caption_of"))
     assert fig is not None and fig.type == "Diagram"
+
+
+WARP = "Fig. 3. The warp beam of the loom, seen from the side, with its brake and lever."
+AFTER = "The weaver stood at the brake whenever the warp was let out by a turn."
+QUOTE = ("As the plate puts it: the warp beam of the loom, seen from the side, "
+         "with its brake and lever, and more besides.")
+
+
+def _reading_with_a_caption_in_running_lines():
+    """A caption set as two `text` lines that the reader joins straight on into
+    prose (`line_break: space`), and a
+    sentence that quotes the caption inside more words."""
+    lines = [
+        _line(0, "text", PROSE, 300),
+        _line(1, "diagram", "", 400,
+              text_display="\\begin{figure}\\includegraphics{x}\\caption{%s}\\end{figure}" % WARP),
+        _line(2, "text", "Fig. 3. The warp beam of the loom, seen from the si-", 900),
+        _line(3, "text", "de, with its brake and lever.", 940),
+        _line(4, "text", AFTER, 980, line_break="space"),
+        _line(5, "text", QUOTE, 1100),
+    ]
+    return {"pages": [{"page": 1, "image_id": "loom-2", "page_width": 1700,
+                       "page_height": 2800, "lines": lines}]}
+
+
+def test_a_caption_running_into_prose_is_printed_once(tmp_path):
+    """docmodel-d3 on 2ff251a0: 16 captions stood twice because the paragraph
+    that held them held other lines too, so no `caption_of` was set."""
+    doc, md = _markdown(tmp_path, _reading_with_a_caption_in_running_lines())
+    assert md.count("with its brake and lever.") == 1, md   # the caption; the quote goes on ", and"
+    assert md.count("The weaver stood at the brake") == 1, md
+
+
+def test_a_sentence_that_quotes_a_caption_is_not_the_caption(tmp_path):
+    """docmodel-d3 on 2ff251a0: the rule asked "contains" where it meant "is part
+    of", and a sentence holding the caption inside more words was printed nowhere."""
+    doc, md = _markdown(tmp_path, _reading_with_a_caption_in_running_lines())
+    assert md.count("As the plate puts it") == 1, md
+
+
+def test_the_figure_prints_the_label_its_caption_paragraph_carried(tmp_path):
+    """docmodel-d3 on 2ff251a0: the caption paragraph is left to the figure, and
+    the figure kept only the caption's body, so "Figure 1." was printed nowhere."""
+    _doc, md = _markdown(tmp_path)
+    assert len(re.findall(r"Fig\.? 1\. The card reader", md)) == 1, md

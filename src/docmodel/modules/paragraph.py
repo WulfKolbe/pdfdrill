@@ -356,6 +356,16 @@ class ParagraphProcessor(BaseModule):
                 self.bump("lines_owned_by_a_list_item")
                 continue
 
+            # A float's caption is a paragraph of its own: a line that enters
+            # or leaves a caption (`_caption_of`, held_lines) ends the paragraph
+            # before it, so `caption_of` can name the whole paragraph and the
+            # projections leave it to its float (docmodel-d3: 16 captions were
+            # printed twice because their paragraph held other lines too).
+            if current is not None and payload.get("_caption_of") != \
+                    (current["lines"][-1][2] or {}).get("_caption_of"):
+                flush()
+                self.bump("paragraphs_cut_at_a_caption_edge")
+
             # 811 — a `text` line HeaderProcessor promoted to a Section (a
             # back-matter label, or a number-series gap its own document
             # witnesses). Its type is still `text`, so without this it would be

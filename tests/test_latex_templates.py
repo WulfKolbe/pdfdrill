@@ -151,6 +151,21 @@ def test_sidenote_transclusion_becomes_a_marginpar():
     assert counts.get("resolved:SN") == 1
 
 
+def test_a_sidenote_no_text_points_to_is_printed_where_it_stands():
+    """docmodel-d3 on 2ff251a0: a margin note whose lines no Paragraph prints
+    any more fell to the flow's `return ""` -- 53 lines in 7 of 250 files."""
+    out, _ = _project(_doc())
+    assert out.count("\\marginpar{\\footnotesize a margin note}") == 1
+
+
+def test_a_sidenote_text_points_to_is_printed_once():
+    d = _doc()
+    p = next(o for o in d.objects.values() if o.type == "Paragraph")
+    p.props["text"] = "prose {{D_SN0001||SN}} more"
+    out, _ = _project(d)
+    assert out.count("a margin note") == 1
+
+
 def test_a_footnote_marker_inside_a_footnote_body_does_not_nest():
     """`\\footnotetext` inside `\\footnotetext` is a LaTeX error, and 638
     measured that a marker inside a body is usually the NEXT body's printed

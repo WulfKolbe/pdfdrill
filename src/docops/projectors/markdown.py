@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..base import BaseProjector
+from docmodel.modules._captions import parse_caption
 from .common import (resolve_citation_markers, resolve_formula_markers,
                      theorem_head)
 
@@ -688,9 +689,21 @@ class MarkdownProjector(BaseProjector):
         link = self._image_link(obj)
         return f"![]({link})" if link else ""
 
+    def _caption(self, obj) -> str:
+        """The float's caption with the label the page prints ("Figure 1."):
+        the model keeps the label in `kind`/`refnum` and the body in `caption`.
+        Since a caption paragraph is left to its float (2ff251a0), the float is
+        the only place the label can come from (docmodel-d3: one "Figure 1."
+        was printed nowhere)."""
+        cap = self._clean(str(obj.props.get("caption") or ""))
+        kind, num = obj.props.get("kind"), obj.props.get("refnum")
+        if cap and kind and num not in (None, "") and parse_caption(cap)[1] is None:
+            cap = f"{kind} {num}. {cap}"
+        return cap
+
     def _figure(self, obj) -> str:
         link = self._image_link(obj)
-        cap = self._clean(str(obj.props.get("caption") or ""))
+        cap = self._caption(obj)
         if not link:
             # No image to link. The CAPTION is still content and is kept — a
             # figure whose bytes are missing is not a reason to lose its words.
@@ -705,7 +718,7 @@ class MarkdownProjector(BaseProjector):
         measured only the rectangle has none, and for those the crop IS the
         table. Both are better than the nothing this used to emit.
         """
-        cap = self._clean(str(obj.props.get("caption") or ""))
+        cap = self._caption(obj)
         rows = self._rows(obj, doc) or self._tabular_rows(obj)
         if rows:
             width = max(len(r) for r in rows)
