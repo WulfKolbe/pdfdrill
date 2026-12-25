@@ -216,6 +216,7 @@ def sanitize_math(latex: str) -> str:
     latex = _plain_tex_matrices(latex)            # \pmatrix{…} -> the environment
     latex = _strip_math_delimiters(latex)         # unwrap \[…\] / $…$ / …
     latex = _INNER_MATH_DELIM.sub(" ", latex)     # and any left inside
+    latex = guard_aligned_lead(latex)
     latex = _drop_dangling_backslash(latex)
     latex = _fix_text_mode_specials(latex)
     if latex.lstrip().startswith("["):
@@ -1522,6 +1523,20 @@ def guard_floats(text: str) -> str:
             i = j; continue
         out.append(text[i]); i += 1
     return "".join(out)
+
+
+#: `aligned` whose first cell is empty: under mathtools v1.31 (TeX Live 2026) a
+#: `\cdots`, `\dots` or `\exp` in it is "Missing control sequence inserted",
+#: inline or display, with or without `\label` (3 of the 10 pdfreader readings
+#: xelatex refused over docmodel-d3's 250 files). An empty group in the empty
+#: first cell typesets nothing and avoids it; `align*`, `split` and `alignedat`
+#: are not affected.
+_ALIGNED_LEAD = re.compile(r"(\\begin\{aligned\}(?:\[[tcb]\])?)(\s*)&")
+
+
+def guard_aligned_lead(text: str) -> str:
+    """`{}` before the `&` that opens an `aligned`."""
+    return _ALIGNED_LEAD.sub(r"\1\2{}&", text)
 
 
 def not_cited_keys(doc: Document) -> set:

@@ -605,6 +605,7 @@ class LaTeXProjector(BaseProjector):
         body_text = _pipe.uncite(body_text, _pipe.not_cited_keys(doc))
         body_text = _pipe.guard_rule_brackets(body_text)
         body_text = _pipe.guard_floats(body_text)
+        body_text = _pipe.guard_aligned_lead(body_text)
 
         preamble = self._doc_preamble(meta)
         # mathtools only for a body that uses it. Loaded always, it turned
