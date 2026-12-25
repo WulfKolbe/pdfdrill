@@ -251,12 +251,36 @@ def ensure_reference_stub(doc: Document, citation: DocObject, bibkey: str) -> Op
     return ref
 
 
+#: a line that BEGINS with a bracketed label and goes on with text: an entry of
+#: an alphabetic bibliography ("[Sh 87b] S. Shelah, ..."), also as a list item
+_ENTRY_LABEL = re.compile(r"^\s*(?:\\item\s*)?\[\[?([^\[\]]+)\]\]?\s*[^\W\d_]")
+
+
+def _norm_key(k: str) -> str:
+    return " ".join(k.split())
+
+
+def _entry_labels(stream) -> set:
+    """Every label a line of the document begins with, blanks normalised."""
+    out = set()
+    for a in stream.anchors:
+        t = line_content(stream.payload[a]) or ""
+        m = _ENTRY_LABEL.match(t)
+        # an entry goes on with its author's name, "[Le 13] J.-F. Le Gall.";
+        # a sentence does not: "[Lemma 5] shows that" (the year is often on
+        # the entry's next line, so it cannot be the test)
+        if m and t[m.end() - 1].isupper():
+            out.add(_norm_key(m.group(1)))
+    return out
+
+
 class CitationProcessor(BaseModule):
     def find_items(self, doc: Document) -> list[dict[str, Any]]:
         if self.LINES_STREAM not in doc.streams:
             return []
         stream = doc.stream(self.LINES_STREAM)
         items: list[dict[str, Any]] = []
+        labels = _entry_labels(stream)
 
         for anchor in stream.anchors:
             payload = stream.payload[anchor]
@@ -278,12 +302,16 @@ class CitationProcessor(BaseModule):
                 # to the same anchor + sub-range.
                 offsets = self._split_offsets(key, match)
                 for sub_key, sub_off, sub_len in offsets:
-                    # A KEY HAS NO SPACE IN IT. "[3, Lemma 5]" is citation 3
-                    # with the locator "Lemma 5"; split at the comma, the
-                    # locator became a citekey of its own, a stub Reference and
-                    # a `\bibitem{Lemma 5}` (lib:385081713e90: "Lemma 5",
-                    # "Figure 2", "Proposition 1", "Proof of Lemma 3").
-                    if re.search(r"\s", sub_key):
+                    # A bracket text with a blank is a key only when an entry
+                    # of the document's bibliography is labelled with it
+                    # ("[Sh 87b] S. Shelah, ...", "[Le 13]"). Without one it
+                    # is a locator or a label: "[3, Lemma 5]" made a citekey
+                    # "Lemma 5" with its own `\bibitem` (lib:385081713e90;
+                    # also "Section 9", "Theorem 9", "K : Q"). docmodel-d3
+                    # measured the blank-only rule losing 58 real citations
+                    # in 10 files.
+                    if re.search(r"\s", sub_key) and \
+                            _norm_key(sub_key) not in labels:
                         self.bump("locators_not_taken_for_a_key")
                         continue
                     items.append({

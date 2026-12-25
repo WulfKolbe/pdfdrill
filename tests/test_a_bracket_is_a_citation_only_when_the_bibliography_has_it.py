@@ -42,6 +42,19 @@ def test_a_locator_after_the_comma_is_no_key():
     assert keys == ["Weaver", "Loom"], keys
 
 
+def test_a_key_with_a_blank_that_labels_an_entry_is_a_key():
+    """docmodel-d3: "[Sh 87b]", "[Le 13]" are real keys -- each labels a
+    line of the bibliography, which goes on with its author's name (the
+    year may be on the next line). A sentence ("[Lemma 5] shows") is not an
+    entry."""
+    d = _doc_with_line("by [Wv 87b] and [Loom, Lemma 5], also [Lemma 5].")
+    st = d.streams["mathpix_lines"]
+    st.append(type="text", text="[Wv 87b] A. Weaver. On looms, Textile J. 3,", _page=2, id="l2")
+    st.append(type="text", text="[Lemma 5] shows that the warp holds.", _page=2, id="l3")
+    keys = _keys(d)
+    assert "Wv 87b" in keys and "Lemma 5" not in keys, keys
+
+
 def _refs(*refs):
     d = Document()
     for key, stub in refs:
