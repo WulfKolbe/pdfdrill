@@ -1483,6 +1483,10 @@ def guard_rule_brackets(text: str) -> str:
 
 _URL_GRAPHIC = re.compile(r"\\includegraphics\s*(?:\[[^\]]*\])?\s*\{\s*https?://[^{}]*\}")
 _FLOAT_EDGE = re.compile(r"\\(begin|end)\{(figure|table|wrapfigure|sidewaysfigure|sidewaystable)\*?\}")
+#: a heading inside a caption (`\caption{\section*{January Sales}}`, MathPix's figure title): a fragile
+#: command in a moving argument, "Incomplete \iffalse"; the caption keeps the heading's words
+_SECTION_IN_CAPTION = re.compile(
+    r"(\\caption\s*(?:\[[^\]]*\])?\s*\{)\s*\\(?:sub)*section\*?\s*\{([^{}]*)\}")
 _CAPTION_CMD = re.compile(r"\\caption(setup)?\s*(?:\[[^\]]*\])?\s*\{")
 
 
@@ -1493,10 +1497,12 @@ def guard_floats(text: str) -> str:
     - `\\includegraphics{https://cdn.mathpix.com/...}` -- xelatex needs a
       local file, and a missing image ends the compile. The figure keeps its
       caption; the image is the document's own crop elsewhere.
+    - `\\caption{\\section*{...}}`: the heading's words only;
     - `\\caption{...}` / `\\captionsetup{...}` outside any float ("\\caption
       outside float"): the caption's words stay as text, `\\captionsetup` goes.
     """
     text = _URL_GRAPHIC.sub("", text)
+    text = _SECTION_IN_CAPTION.sub(r"\1\2", text)
     out, depth, i = [], 0, 0
     edges = {m.start(): m for m in _FLOAT_EDGE.finditer(text)}
     while i < len(text):

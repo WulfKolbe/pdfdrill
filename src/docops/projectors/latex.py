@@ -301,6 +301,8 @@ _BODY_PACKAGES: "tuple" = (
     # "Undefined control sequence" and "keyval Error: max width undefined" (3 of the 16 MathPix readings
     # refused over docmodel-d3's 250 library files)
     ((r"\captionsetup",), "\\usepackage{caption}", None),
+    # MathPix writes conditional independence as `\Perp` (txfonts' name), which no loaded package defines
+    ((r"\Perp",), "\\providecommand{\\Perp}{\\mathrel{\\perp\\mkern-10mu\\perp}}", None),
     ((r"max width", r"max height", r"max totalheight"), "\\usepackage[export]{adjustbox}", None),
     ((r"\EuScript",), "\\usepackage{euscript}", None),
     ((r"\xspace",), "\\usepackage{xspace}", None),
@@ -430,6 +432,16 @@ _UNPAIRED_ENV = re.compile(
     r"\\(?:begin|end)\{[A-Za-z*]+\}\s*(?:\[[^\]]*\])?\s*(?:\{[^{}]*\})?")
 
 
+_CELL_DISPLAY = re.compile(r"\\\[(.*?)\\\]|\$\$(.*?)\$\$", re.S)
+_CELL_MATH = re.compile(r"(\\\(.*?\\\)|(?<!\\)\$[^$]+?(?<!\\)\$)", re.S)
+
+
+def _outside_math(t: str, f) -> str:
+    """`f` applied to the parts of `t` that are not inline mathematics."""
+    parts = _CELL_MATH.split(t)
+    return "".join(f(p) if i % 2 == 0 else p for i, p in enumerate(parts))
+
+
 def _cell_tex(text: str) -> str:
     r"""One table cell's LaTeX.
 
@@ -454,7 +466,14 @@ def _cell_tex(text: str) -> str:
     t = (text or "").strip()
     if not t:
         return ""
-    t = _CELL_ENV.sub(lambda m: m.group(2).strip(), t)
+    # A DISPLAY IN A CELL is set inline, and its mathematics is left alone.
+    # MathPix puts a whole `\[ \begin{aligned} & ... \\ & ... \end{aligned} \]`
+    # in one cell; unwrapping the `aligned` below and turning its `\\` into a
+    # space left its `&` loose in the tabular ("Missing $ inserted", a MathPix
+    # reading over docmodel-d3's 250 files). Inside `\(...\)` the `aligned`
+    # keeps its own `&` and `\\`, which a tabular cell accepts.
+    t = _CELL_DISPLAY.sub(lambda m: "\\(\\displaystyle " + (m.group(1) or m.group(2)).strip() + "\\)", t)
+    t = _outside_math(t, lambda s: _CELL_ENV.sub(lambda m: m.group(2).strip(), s))
     # AN ENVIRONMENT THE CELL CANNOT CLOSE MUST NOT BE EMITTED. The pair above
     # unwraps a balanced one; what is left is a `\begin` whose `\end` is in
     # another cell or nowhere. Inside a tabular that is catastrophic rather than
@@ -467,7 +486,7 @@ def _cell_tex(text: str) -> str:
     # begins (which is what MathPix emits); that is real work and not this
     # change. Keeping the words and dropping the wrapper loses the monospacing
     # and keeps the document.
-    t = _UNPAIRED_ENV.sub(" ", t)
+    t = _outside_math(t, lambda s: _UNPAIRED_ENV.sub(" ", s))
     # `\item` outside a list environment is an error, and unwrapping an
     # `itemize`/`description` above leaves its items behind. Measured on
     # 2605.23109: `\item[] \(…\) \item[] \(…\)` inside a longtable cell.
@@ -488,9 +507,26 @@ def _cell_tex(text: str) -> str:
     # first and deleted: `escape_prose_specials` already splits on math spans
     # and is where the rule belongs.
     t = _pipe.escape_prose_specials(t)
-    t = re.sub(r"\\\\", " ", t)                  # a row break inside a cell
+    t = _outside_math(t, lambda s: re.sub(r"\\\\", " ", s))   # a row break inside a cell
     t = re.sub(r"\s*\n\s*", " ", t)
     return _balance_braces(t.strip())
+
+
+#: list markup MathPix wraps a footnote or a margin note in, and the `\\` it starts one with
+_NOTE_LIST = re.compile(r"\\(?:begin|end)\{(?:itemize|enumerate)\}|\\item\s*\[\s*\]")
+_NOTE_LEAD_BREAK = re.compile(r"^(?:\s*\\\\(?:\[[^\]]*\])?)+\s*")
+
+
+def _note_body(body: str) -> str:
+    """A footnote's or margin note's body without the list it came in.
+
+    `\\footnotetext{ \\begin{itemize} \\item[] \\({ }^{7}\\) For ...}` -- the
+    list was closed outside the note, or never: "Extra }, or forgotten
+    \\endgroup"; `\\marginpar{\\footnotesize \\\\ ...}`: "There's no line here
+    to end" (two MathPix readings over docmodel-d3's 250 files). A note is one
+    paragraph, so neither the list nor a leading line break has a place in it."""
+    body = _NOTE_LIST.sub(" ", body)
+    return re.sub(r"[ \t]{2,}", " ", _NOTE_LEAD_BREAK.sub("", body)).strip()
 
 
 def _balance_braces(s: str) -> str:
@@ -509,7 +545,23 @@ def _balance_braces(s: str) -> str:
     if opens > closes:
         return s + "}" * (opens - closes)
     if closes > opens:
-        return "{" * (closes - opens) + s
+        # DROP the close that matches nothing, rather than open a group before
+        # the block: a footnote MathPix opened with `\\footnotetext{` three
+        # Paragraphs earlier ends here as `it. \\end{itemize} }`, and a `{`
+        # in front opened a group across `\\end{itemize}` ("Missing }
+        # inserted", a MathPix reading over docmodel-d3's 250 files)
+        out, depth = [], 0
+        for i, c in enumerate(s):
+            if c in "{}" and i and s[i - 1] == "\\":
+                out.append(c); continue
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                if depth == 0:
+                    continue
+                depth -= 1
+            out.append(c)
+        return "".join(out)
     return s
 
 
@@ -1292,6 +1344,7 @@ class LaTeXProjector(BaseProjector):
             self._in_footnote_body = was
             self._sup_page = was_page
         body = re.sub(r"\n\s*\n+", " ", body).strip()     # no \par inside a footnote
+        body = _note_body(body)
         refnum = str(fn.props.get("refnum") or "").strip()
         opt = f"[{refnum}]" if refnum.isdigit() else ""
         return f"\\footnotetext{opt}{{{body}}}"
@@ -1845,7 +1898,7 @@ class LaTeXProjector(BaseProjector):
                                    or sn.props.get("content") or "").strip())
         finally:
             self._sup_page = was_page
-        body = re.sub(r"\n\s*\n+", " ", body).strip()
+        body = _note_body(re.sub(r"\n\s*\n+", " ", body).strip())
         if not body:
             return None
         return f"\\marginpar{{\\footnotesize {body}}}"
