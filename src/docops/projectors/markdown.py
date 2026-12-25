@@ -322,6 +322,10 @@ def _strip_transclusions(text: str) -> str:
     return _TRANSCLUSION.sub("", text)
 
 
+
+#: `\item` or `\item[(i)]` with what follows it, inside text no ListItem took.
+_ITEM = re.compile(r"\s*\\item\b\s*(?:\[([^\]]*)\])?\s*")
+
 class MarkdownProjector(BaseProjector):
     """The document as Markdown: headings, prose, images, tables, mathematics.
 
@@ -568,7 +572,13 @@ class MarkdownProjector(BaseProjector):
             return f"## Abstract\n\n{body}"
         if kind == "Footnote":
             num = obj.props.get("refnum") or ""
-            return f"[^{num}]: {body}" if num else f"> {body}"
+            if num:
+                # a footnote's later lines (its list) stay in the footnote:
+                # Markdown continues a footnote on lines indented four spaces
+                return f"[^{num}]: " + "\n".join(
+                    ("    " + ln if ln.strip() else ln) if i else ln
+                    for i, ln in enumerate(body.split("\n")))
+            return "\n".join("> " + ln for ln in body.split("\n"))
         if kind == "Sidenote":
             return f"> {body}"
         return body
@@ -963,6 +973,11 @@ class MarkdownProjector(BaseProjector):
         # items are rendered elsewhere.
         text = re.sub(r"\\(?:begin|end)\s*\{(?:itemize|enumerate|description)\}",
                       "", text)
+        # ...but an `\item` still in the text is an item no ListItem holds --
+        # a list inside a footnote, which is the footnote's text (6af7b0b7).
+        # It becomes a Markdown list line, its printed label kept: "- (i) ...".
+        text = _ITEM.sub(lambda m: "\n- " + (m.group(1).strip() + " " if m.group(1) else ""),
+                         text)
         # `\\` is a TeX line break, and in Markdown two trailing spaces are.
         text = re.sub(r"\s*\\\\\s*", "  \n", text)
         text = re.sub(r"\n{3,}", "\n\n", text)

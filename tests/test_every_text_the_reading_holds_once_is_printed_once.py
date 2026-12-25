@@ -202,3 +202,20 @@ def test_a_footnote_anchor_that_opens_maths_leaves_it_open():
     from docmodel.footnote_adoption import _strip_anchor
     assert _strip_anchor(r"\({ }^{11} x^{2}\) Elf.") == ("11", r"\(x^{2}\) Elf.")
     assert _strip_anchor(r"\({ }^{5}\) A relation") == ("5", "A relation")
+    # the number outside maths: the next `\(` keeps its backslash (docmodel-d3)
+    assert _strip_anchor(r"{ }^{5} \(z\) lose.") == ("5", r"\(z\) lose.")
+
+
+def test_a_footnotes_latex_list_reaches_markdown_as_a_list():
+    """lib:e8868a147969: a footnote whose content carries MathPix's
+    `\\begin{itemize} \\item[(i)] ...` printed it raw in the Markdown."""
+    from docmodel.core import DocObject
+    fn = DocObject(type="Footnote", props={"refnum": "1", "content": (
+        r"A loom is threaded when every warp end passes \begin{itemize}"
+        r" \item[(i)] through one heddle, \item[(ii)] through one dent, \end{itemize}")})
+    out = MarkdownProjector(OperatorConfig(op="projector", classname="MarkdownProjector",
+                                           params={}))._prose(fn, "Footnote")
+    assert "\\item" not in out and "itemize" not in out, out
+    assert out.splitlines() == ["[^1]: A loom is threaded when every warp end passes",
+                                "    - (i) through one heddle,",
+                                "    - (ii) through one dent,"], out

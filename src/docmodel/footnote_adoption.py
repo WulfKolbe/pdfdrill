@@ -29,7 +29,10 @@ def _balanced(text: str, open_pos: int) -> int:
 
 
 _FOOTNOTETEXT = re.compile(r"\\footnotetext\s*\{")
-_FN_ANCHOR = re.compile(r"^\s*\\?\(?\s*\{\s*\}\s*\^\s*\{?(\d+)\}?\s*\\?\)?\s*")
+#: `\(` and `\)` are taken as PAIRS: a bare `\\?\)?` took the backslash of the
+#: next `\(` when the number stood outside maths -- `{ }^{5} \(z\) lose.` became
+#: `(z\) lose.` (docmodel-d3)
+_FN_ANCHOR = re.compile(r"^\s*(?:\\\()?\s*\{\s*\}\s*\^\s*\{?(\d+)\}?\s*(?:\\\))?\s*")
 #: the anchor's own maths opener and closer, when the regex took them
 _OPENED = re.compile(r"^\s*\\\(")
 _CLOSED = re.compile(r"\\\)\s*$")
