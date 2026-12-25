@@ -338,13 +338,14 @@ def test_clean_prose_strips_nested_brace_title_no_orphan():
     """`\\title{{\\large\\NoCaseChange{X}}}` leaked into prose must be removed WHOLE
     (nested braces) — the old `\\{[^}]*\\}` left a `}}` orphan that errored."""
     t = "before \\title{{\\large\\NoCaseChange{Similarity Algebra}}} after"
-    out = LP.clean_prose(t)
+    out = LP.clean_prose(t, doc_title=LP.leaked_title(t))
     assert "\\title" not in out and "}}" not in out
     assert "before" in out and "after" in out
     # \author with nested braces + a following affiliation group
     t2 = "\\author{\\NoCaseChange{Ada, Alan}\\\\ Somewhere Univ.} rest"
     out2 = LP.clean_prose(t2)
-    assert "\\author" not in out2 and "NoCaseChange" not in out2 and "rest" in out2
+    assert "\\author" not in out2 and "rest" in out2
+    assert "Ada, Alan" in out2 and "Somewhere Univ." in out2   # the names stay
 
 
 def test_normalize_cite_commands_maps_natbib_to_cite():

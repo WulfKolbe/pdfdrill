@@ -621,6 +621,9 @@ class LaTeXProjector(BaseProjector):
         levels = [int(o.props.get("level", 1) or 1)
                   for o in doc.objects.values() if o.type == "Section"]
         self._level_shift = (min(levels) - 1) if levels else 0
+        # the title the preamble prints: its leaked `\title{…}` in the body is
+        # the one frontmatter argument `clean_prose` drops rather than keeps
+        self._doc_title = doc.meta.get("title") or self._leaked_title(doc)
         # the object list the figure numbering and label-uniqueness check read
         self._all_objects = list(doc.objects.values())
         self._by_object_id = {o.id: o for o in self._all_objects}
@@ -1854,7 +1857,8 @@ class LaTeXProjector(BaseProjector):
         behind the claim, so this method has no citation branch left to
         disagree with."""
         ti = getattr(self, "_title_index", {})
-        text = _pipe.clean_prose(text)                # ligatures + leaked \bibliography
+        text = _pipe.clean_prose(                     # ligatures + leaked \bibliography
+            text, doc_title=getattr(self, "_doc_title", None))
         text = _pipe.resolve_transclusions(
             text, ti, handlers=getattr(self, "_tpl_handlers", None),
             counts=getattr(self, "_template_counts", None))

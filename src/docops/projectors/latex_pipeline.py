@@ -547,17 +547,60 @@ _STRUCT_CMD = re.compile(
 )
 # frontmatter commands whose ARGUMENT can carry NESTED braces
 # (`\title{{\large\NoCaseChange{…}}}`) — a plain `\{[^}]*\}` strips only to the
-# FIRST `}` and leaves a `}}` orphan in the prose. Removed brace-balanced instead.
+# FIRST `}` and leaves a `}}` orphan in the prose. Handled brace-balanced.
 _BALANCED_STRIP_CMDS = ("title", "author", "date", "institute", "institution",
                         "affiliation", "affil", "thanks")
+# THE COMMAND GOES, ITS TEXT STAYS. Deleting the argument deleted the names:
+# measured on 110 library readings, the authors of 65 files reached the
+# Markdown and not the LaTeX (70 of 91 author groups). Only a `\title` that IS
+# the document's title is dropped whole, because the preamble already carries
+# it; every other title, author, affiliation and date is unwrapped, and a
+# `\thanks{…}` note becomes the `\footnote{…}` it prints as.
+# `\and` and a `\\` line break are separators of the frontmatter block and
+# errors in running text, so inside an unwrapped argument they become ", ".
+_FRONT_SEP = re.compile(r"\s*(?:\\and(?![a-zA-Z])|\\\\(?:\s*\[[^\]]*\])?)\s*")
 # a leaked `\title{…}` — captured so a title-less model still gets one.
-_TITLE_CMD = re.compile(r"\\title\s*\{([^}]*)\}")
+_TITLE_CMD = re.compile(r"\\title\s*\{")
 
 
-def _strip_balanced_command(text: str, cmd: str) -> str:
-    """Remove every `\\<cmd>{ … }` from `text`, honouring NESTED braces (so
-    `\\title{{\\large X{y}}}` is removed whole, not up to the first `}`)."""
+def _balanced_arg(text: str, k: int) -> int | None:
+    """End (exclusive) of the brace group opening at `text[k] == "{"`, or None
+    when it does not close before a blank line. A reading writes a frontmatter
+    block over several lines (`\\author{` alone, the names below it), so the
+    group may span lines; but MathPix also leaves a brace open, and an
+    unclosed group must never swallow the next paragraph."""
+    depth, m, n = 0, k, len(text)
+    while m < n:
+        c = text[m]
+        if c == "\n" and text.startswith("\n", m + 1):
+            return None
+        if c == "\\":                            # `\{`, `\}`, `\\`: one escaped char
+            m += 2
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return m + 1
+        m += 1
+    return None
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def _strip_balanced_command(text: str, cmd: str,
+                            drop_if: str | None = None) -> str:
+    """Remove every `\\<cmd>` from `text` and keep its argument's text,
+    honouring NESTED braces (`\\title{{\\large X{y}}}` is one argument).
+
+    The argument itself is dropped only when it equals `drop_if` (the title
+    the preamble already prints). An argument whose brace never closes on its
+    paragraph loses only the `\\<cmd>{` and keeps everything after it."""
     out, i, n, tok = [], 0, len(text), "\\" + cmd
+    want = _norm(drop_if) if drop_if else None
     while i < n:
         j = text.find(tok, i)
         if j == -1:
@@ -569,26 +612,34 @@ def _strip_balanced_command(text: str, cmd: str) -> str:
         out.append(text[i:j])
         while k < n and text[k] in " \t":
             k += 1
-        if k < n and text[k] == "{":              # brace-balanced arg → drop it
-            depth = 0
-            while k < n:
-                if text[k] == "{":
-                    depth += 1
-                elif text[k] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        k += 1; break
-                k += 1
-            i = k                                 # arg consumed
+        if k < n and text[k] == "{":
+            end = _balanced_arg(text, k)
+            if end is None:                       # unclosed: keep the rest
+                i = k + 1
+                continue
+            arg = text[k + 1:end - 1]
+            if cmd == "thanks":                   # a note on a name is a footnote
+                out.append("\\footnote{" + arg + "}")
+            elif want is None or _norm(arg) != want:
+                out.append(_FRONT_SEP.sub(", ", arg).strip(" ,\n\t"))
+            i = end
         else:
             i = k                                 # no arg — drop the bare command
     return "".join(out)
 
 
 def leaked_title(text: str) -> str | None:
-    """A `\\title{…}` the source builder left in body prose (title-less model)."""
+    """A `\\title{…}` the source builder left in body prose (title-less model),
+    read brace-balanced so a nested group is the whole title."""
     m = _TITLE_CMD.search(text or "")
-    return m.group(1).strip() if m and m.group(1).strip() else None
+    if not m:
+        return None
+    k = m.end() - 1
+    end = _balanced_arg(text, k)
+    if end is None:
+        return None
+    t = text[k + 1:end - 1].strip()
+    return t or None
 
 
 # every natbib / biblatex cite variant → plain `\cite` (the projection's
@@ -1064,14 +1115,17 @@ def _escape_prose_run(run: str) -> str:
     return _PROSE_SPECIALS.sub(lambda m: _PROSE_ESCAPES[m.group(1)], run)
 
 
-def clean_prose(text: str) -> str:
+def clean_prose(text: str, doc_title: str | None = None) -> str:
     """Normalise prose before it is emitted: expand ligatures, strip leaked
     source-LaTeX bibliography / structure commands (the projection owns those),
-    and normalise natbib/biblatex cite commands to `\\cite`."""
+    unwrap leaked frontmatter commands to their text (`doc_title`, the title the
+    preamble prints, is the one argument dropped), and normalise
+    natbib/biblatex cite commands to `\\cite`."""
     text = _LIG_RE.sub(lambda m: _LIGATURES[m.group(0)], text)
     text = _LEAKED_CMD.sub("", text)
     for _cmd in _BALANCED_STRIP_CMDS:         # \title{{…}}/\author{…} (nested braces)
-        text = _strip_balanced_command(text, _cmd)
+        text = _strip_balanced_command(
+            text, _cmd, drop_if=doc_title if _cmd == "title" else None)
     text = _STRUCT_CMD.sub("", text)          # leaked \maketitle/\begin{document}/…
     text = normalize_cite_commands(text)      # \citep/\citet/… → \cite
     return text
