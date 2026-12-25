@@ -197,6 +197,13 @@ def _plain_tex_matrices(latex: str) -> str:
     return latex
 
 
+#: a math delimiter INSIDE a formula body, which already sits in math mode:
+#: "\(V\)¯ :=", ":= \(S,\)" as an Equation stopped xelatex with "Bad math
+#: environment delimiter" (pdfreader readings, docmodel-d3's 250 files). Not
+#: the `[` of a row skip `\\[2pt]`, which the lookbehind keeps.
+_INNER_MATH_DELIM = re.compile(r"(?<!\\)\\[()\[\]]")
+
+
 def sanitize_math(latex: str) -> str:
     """Make a formula body compile in math mode: replace Unicode math operators
     (U+2212 minus, ×, ≤, Greek, …) with their LaTeX macros, DROP text-mode
@@ -208,6 +215,7 @@ def sanitize_math(latex: str) -> str:
     latex = _LEAKED_MATH_ENV.sub(" ", latex)      # drop leaked list/float envs
     latex = _plain_tex_matrices(latex)            # \pmatrix{…} -> the environment
     latex = _strip_math_delimiters(latex)         # unwrap \[…\] / $…$ / …
+    latex = _INNER_MATH_DELIM.sub(" ", latex)     # and any left inside
     latex = _drop_dangling_backslash(latex)
     latex = _fix_text_mode_specials(latex)
     if latex.lstrip().startswith("["):
