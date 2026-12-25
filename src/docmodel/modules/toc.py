@@ -129,8 +129,20 @@ class TocProcessor(BaseModule):
 
         if not toc_anchors:
             return []
+        # ...and the lines it realizes are its entries, run by run: one realization from the first entry to the
+        # last claimed every line between them, and a reading whose contents pages are typed at the front and again
+        # at chapter openings gave the Toc 3,918 of 5,699 lines -- page numbers, captions, prose, equation numbers
+        # that no module could take any more (docmodel's step 6 test plan, 2026-12-25: 4,550 lines in 40 files).
+        pos = {a: i for i, a in enumerate(stream.anchors)}
+        runs: list[list] = []
+        for a in toc_anchors:
+            if runs and pos[a] == pos[runs[-1][-1]] + 1:
+                runs[-1].append(a)
+            else:
+                runs.append([a])
         return [{
             "anchors": toc_anchors,
+            "runs": [(r[0], r[-1]) for r in runs],
             "entries": entry_strings,
             "rows": rows,
         }]
@@ -155,10 +167,7 @@ class TocProcessor(BaseModule):
                 "bibkey": self.bibkey,
             },
         )
-        obj.add_realization(Realization(
-            stream=self.LINES_STREAM,
-            start=item["anchors"][0], end=item["anchors"][-1],
-            role="surface",
-        ))
+        for start, end in item.get("runs") or [(item["anchors"][0], item["anchors"][-1])]:
+            obj.add_realization(Realization(stream=self.LINES_STREAM, start=start, end=end, role="surface"))
         self.bump("toc_created")
         return obj

@@ -289,6 +289,11 @@ class ParagraphProcessor(BaseModule):
         typed_abstract = any(
             (stream.payload.get(a) or {}).get("type") == "abstract"
             for a in stream.anchors)
+        # ...and where it does not, the fence is markup in text lines, read once by `abstract.text_fenced_abstracts`
+        # for both modules: those lines are the Abstract's, and the fence ends at the next heading if no
+        # `\end{abstract}` comes.
+        from .abstract import text_fenced_abstracts
+        fenced = {a for run in text_fenced_abstracts(stream) for a in run}
 
         def flush() -> None:
             nonlocal current
@@ -352,8 +357,13 @@ class ParagraphProcessor(BaseModule):
 
             text = line_content(payload)
 
-            # Defensive: text-typed lines may also delimit the abstract.
-            if ltype in _PROSE_TYPES:
+            if anchor in fenced:
+                flush()
+                self.bump("lines_skipped_inside_an_abstract")
+                continue
+
+            # Defensive: text-typed lines may also delimit the abstract (a typed reading's stray markup).
+            if typed_abstract and ltype in _PROSE_TYPES:
                 if _ABSTRACT_BEGIN.search(text):
                     in_abstract = True
                     flush()

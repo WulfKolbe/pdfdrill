@@ -136,6 +136,12 @@ class DocumentStructureProcessor(BaseModule):
                 # made its own parent and `_ancestors` would loop.
                 if child is None or child is parent:
                     continue
+                # ...nor a relation that would close a circle: two objects whose lines list each other's lines as
+                # children (lib:1be1fdae23c2, a Sidenote and a Diagram) became each other's parent, and everything below
+                # them was out of the Document's reach. The first link stands; the one that would make the child its
+                # own ancestor is refused.
+                if self._is_ancestor(child, parent, doc):
+                    continue
                 # OWNERSHIP IS EXCLUSIVE, and this is the part that decides
                 # whether the relation is visible at all.
                 #
@@ -161,6 +167,17 @@ class DocumentStructureProcessor(BaseModule):
                     parent.children.append(child.id)
                 child.parent = parent.id
 
+
+    @staticmethod
+    def _is_ancestor(obj: DocObject, of: DocObject, doc: Document) -> bool:
+        """`obj` is `of` or above it in the `parent` chain (a circle already there ends the walk)."""
+        seen, x = set(), of
+        while x is not None and x.id not in seen:
+            if x is obj:
+                return True
+            seen.add(x.id)
+            x = doc.objects.get(x.parent) if x.parent else None
+        return False
 
     @staticmethod
     def _flow_index(obj: DocObject) -> int:
