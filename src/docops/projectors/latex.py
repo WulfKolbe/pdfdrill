@@ -543,6 +543,16 @@ class LaTeXProjector(BaseProjector):
         body_text = _pipe.uncite(body_text, _pipe.not_cited_keys(doc))
 
         preamble = self._doc_preamble(meta)
+        # mathtools only for a body that uses it. Loaded always, it turned
+        # every `equation` holding an `aligned` with a leading `&` and a
+        # `\label` into "Missing control sequence inserted" at the next
+        # `\cdots`/`\exp`/`\log` (TeX Live 2026, mathtools v1.31): 10 of the
+        # 40 pdfreader readings xelatex refused over docmodel-d3's 250.
+        # (the formulas themselves may sit in the transclusion array)
+        if not _pipe.uses_mathtools(body_text + "\n" + (self._formula_preamble or "")):
+            preamble = preamble.replace(
+                "\\usepackage{amsmath,amssymb,amsfonts,mathtools,bm}",
+                "\\usepackage{amsmath,amssymb,amsfonts,bm}", 1)
         # T-0156 — the author's figures live with the author's source, and a
         # missing image is FATAL under xelatex (xdvipdfmx aborts and xetex
         # dies of the broken pipe). See `_pipe.add_source_graphicspath`.

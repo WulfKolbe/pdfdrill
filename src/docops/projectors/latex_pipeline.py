@@ -1437,6 +1437,25 @@ def _bibitem(ref) -> str:
             + (" " + link if link else ""))
 
 
+#: commands and environments only mathtools provides (amsmath has the rest)
+_MATHTOOLS = re.compile(
+    r"\\(?:coloneqq|eqqcolon|Coloneqq|Eqqcolon|coloneq|eqcolon|vcentcolon|"
+    r"dblcolon|colonapprox|colonsim|Colonapprox|Colonsim|mathclap|mathllap|"
+    r"mathrlap|clap|prescript|splitfrac|splitdfrac|cramped|crampedclap|"
+    r"smashoperator|adjustlimits|MoveEqLeft|Aboxed|ArrowBetweenLines|"
+    r"shortintertext|underbracket|overbracket|mathmbox|mathmakebox|"
+    r"DeclarePairedDelimiter\w*|xmapsto|xhookrightarrow|xhookleftarrow|"
+    r"xLeftarrow|xRightarrow|xLeftrightarrow|xleftrightarrow|xrightharpoon\w+|"
+    r"xleftharpoon\w+|xrightleftharpoons|xleftrightharpoons|lparen|rparen|"
+    r"refeq|noeqref|newtagform|usetagform|showonlyrefs)(?![A-Za-z])"
+    r"|\\begin\{(?:dcases\*?|rcases\*?|drcases\*?|cases\*|multlined|"
+    r"lgathered|rgathered|spreadlines|[pbBvV]?matrix\*|[pbBvV]?smallmatrix\*?)\}")
+
+
+def uses_mathtools(text: str) -> bool:
+    return bool(_MATHTOOLS.search(text or ""))
+
+
 def not_cited_keys(doc: Document) -> set:
     """The keys of stub References in a document that HAS a bibliography.
 

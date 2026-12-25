@@ -56,6 +56,9 @@ _FACE_WRAPPERS = ("\\textbf{", "\\textit{", "\\textsl{", "\\texttt{",
                   "\\textsc{", "\\textsf{")
 
 
+_CTRL_WORD_END = re.compile(r"(?<!\\)\\[A-Za-z]+$")
+
+
 def strip_face_wrappers(text: str) -> str:
     r"""`text` with `\textbf{…}` and its siblings unwrapped, braces and all.
 
@@ -70,12 +73,21 @@ def strip_face_wrappers(text: str) -> str:
     depth = 0
     i = 0
     n = len(text)
+    def glue_guard(nxt):
+        # a control word must not run into the letter the unwrapping brings
+        # next to it: `\setminus\textit{ev}` became `\setminusev`, an
+        # undefined command that stopped xelatex (pdfreader readings,
+        # docmodel-d3's 250 files)
+        if nxt.isalpha() and _CTRL_WORD_END.search("".join(out[-40:])):
+            out.append(" ")
+
     while i < n:
         for cmd in _FACE_WRAPPERS:
             if text.startswith(cmd, i):
                 opened.append(depth)
                 depth += 1
                 i += len(cmd)
+                glue_guard(text[i:i + 1])
                 break
         else:
             ch = text[i]
@@ -86,6 +98,7 @@ def strip_face_wrappers(text: str) -> str:
                 depth -= 1
                 if opened and opened[-1] == depth:
                     opened.pop()          # the wrapper's own closing brace
+                    glue_guard(text[i + 1:i + 2])
                 else:
                     out.append(ch)
             else:

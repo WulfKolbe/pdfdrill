@@ -75,9 +75,11 @@ def test_the_preamble_declares_a_package_for_every_symbol_it_can_emit():
 
 def test_the_preamble_still_declares_what_it_declared_before():
     """stmaryrd redefines a few amssymb glyphs, so the order and the existing
-    set matter; this pins that nothing was dropped to make room."""
+    set matter; this pins that nothing was dropped to make room. (mathtools
+    is loaded only when the body uses it, 2026-12-25: see
+    test_mathtools_is_loaded_only_when_the_body_uses_it.)"""
     tex = _proj().project(_doc())
-    for pkg in ("amsmath", "amssymb", "amsfonts", "mathtools", "bm",
+    for pkg in ("amsmath", "amssymb", "amsfonts", "bm",
                 "graphicx", "booktabs", "multirow", "longtable", "xcolor",
                 "url", "hyperref", "listings"):
         assert pkg in tex, f"{pkg} is no longer declared"
