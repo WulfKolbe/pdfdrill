@@ -307,6 +307,12 @@ def _citekey(author: str, year: str, idx: int) -> str:
     return f"ref{idx + 1}"
 
 
+#: the list markup MathPix wraps a numbered bibliography in
+_LIST_OPEN = re.compile(r"\\begin\s*\{(?:itemize|enumerate|description|thebibliography)\}(?:\{[^{}]*\})?")
+_LIST_END = re.compile(r"\\end\s*\{(?:itemize|enumerate|description|thebibliography)\}")
+_ITEM_LABEL = re.compile(r"\\item\b\s*(?:\[([^\]]*)\])?")
+
+
 def parse_bibliography(doc) -> list[dict]:
     """Return [{raw_text, year, author, citekey, anchors}] for each entry."""
     mp = doc.streams.get("mathpix_lines")
@@ -356,6 +362,20 @@ def parse_bibliography(doc) -> list[dict]:
                                            # (one became an entry whose whole
                                            # text was "68")
         t = (line_content(p)).strip()
+        # MathPix sets a numbered bibliography as a LaTeX list: `\item[10.]`
+        # is the entry's printed label, and the list's `\end{itemize}` is
+        # where the bibliography ends -- what follows on the page (the
+        # authors' addresses, lib:385081713e90) is not its last entry. That
+        # address block rode into `raw_text` with the `\end{itemize}`, and the
+        # .tex it was printed into stopped xelatex.
+        t = _LIST_OPEN.sub(" ", t)
+        t = _ITEM_LABEL.sub(lambda m: (m.group(1) or "") + " ", t).strip()
+        end = _LIST_END.search(t)
+        if end:
+            t = t[:end.start()].strip()
+            if t:
+                body.append((a, t))
+            break
         if t:
             body.append((a, t))
 

@@ -1343,6 +1343,10 @@ def _sanitize_bib_body(s: str) -> str:
     THEN balance math (every OTHER paragraph is routed through
     `balance_math` in `_prose`; a `\\bibitem` body is prose too and was the
     one block that skipped it), then balance braces."""
+    # a `\\bibitem` body is one entry, never a list: list markup a reading
+    # left in it (`\\item[10.]`, `\\end{itemize}`) stops the compile
+    s = re.sub(r"\\(?:begin|end)\s*\{(?:itemize|enumerate|description)\}", " ", s)
+    s = re.sub(r"\\item\b\s*(?:\[[^\]]*\])?", " ", s)
     s = s.replace("\\\\", " ")                    # OCR forced line breaks first
     s = _BROKEN_ACCENT.sub("", s)                 # truncated `{\` accent → drop
     s = _bib_escape(s)                            # escape unescaped &/%/#/_/~
