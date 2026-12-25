@@ -38,19 +38,40 @@ def test_the_source_records_a_failure_and_does_not_swallow_it():
 
 
 def test_each_step_fails_on_its_own():
-    """One failing step must not cost the other two. The loop names all
-    three, so a throw in the middle one still runs the third."""
+    """One failing step must not cost the other. The loop names both, so a
+    throw in the first still runs the second.
+
+    The footnote repair is no longer one of them (2026-12-25): it runs inside
+    the module pipeline as FootnoteAdoptionProcessor, where an exception is
+    not caught at all -- the build stops and says why, which is louder than
+    a recorded cleanup failure (see the test below)."""
     src = Path(C.__file__).read_text("utf-8")
     i = src.index("Auto-strip MathPix HEADING RESIDUALS")
     block = src[i:i + 3000]
     assert "for _name, _step in" in block, "the steps must run one at a time"
     loop = block[block.index("for _name, _step in"):]
-    for step in ("clean_heading_residuals", "extract_footnote_paragraphs",
-                 "flag_document"):
+    for step in ("clean_heading_residuals", "flag_document"):
         assert step in loop, "%s is not in the loop that isolates failures" % step
     #: and the recovery is inside the loop, so step three runs after step two
     #: throws.
     assert loop.index("except Exception as _exc") < loop.index("if _changed:")
+
+
+def test_a_failing_footnote_repair_stops_the_build(monkeypatch):
+    """The repair is a module now; a throw in it reaches the caller."""
+    import pytest
+    from docmodel.core import Document
+    from docmodel.modules import footnote_adoption as FA
+
+    def boom(doc):
+        raise KeyError("children_ids")
+    monkeypatch.setattr(FA, "extract_footnote_paragraphs", boom)
+    from docmodel.base_module import ModuleConfig
+    m = FA.FootnoteAdoptionProcessor(
+        ModuleConfig.from_dict({"classname": "FootnoteAdoptionProcessor",
+                                "procOrder": 15}), "T")
+    with pytest.raises(KeyError):
+        m.process_document(Document())
 
 
 def test_a_model_without_the_key_is_what_a_clean_build_looks_like():

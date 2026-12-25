@@ -96,6 +96,9 @@ CONTAINER_TYPES = ("Page",)
 SITE_MODULE = {
     "heading_cleanup.extract_footnote_paragraphs": "footnote_cleanup",
     "heading_cleanup._fill_footnote": "footnote_cleanup",
+    # the same pass after it moved into the module pipeline
+    "footnote_adoption.extract_footnote_paragraphs": "footnote_cleanup",
+    "footnote_adoption._fill_footnote": "footnote_cleanup",
 }
 
 #: Beyond this many recorded objects the recorder stops and says so, rather

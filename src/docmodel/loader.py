@@ -47,6 +47,7 @@ DEFAULT_REGISTRY: dict[str, str] = {
     "FormulaProcessor":            "docmodel.modules.formula",
     "ParagraphProcessor":          "docmodel.modules.paragraph",
     "DehyphenationProcessor":      "docmodel.modules.dehyphenation",
+    "FootnoteAdoptionProcessor":   "docmodel.modules.footnote_adoption",
     # 998: everything in the reading reaches the model (owner 2026-11-10).
     # Last before the flow pass, so these objects take their place in the
     # reading order like any other.

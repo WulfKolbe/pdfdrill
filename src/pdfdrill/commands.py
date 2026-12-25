@@ -8247,8 +8247,10 @@ def cmd_model(pdf: Path, force: bool = False, bibkey: str | None = None,
         #: better than no model -- but the failure is on stderr and in
         #: `meta["cleanup_failures"]`, where a test can see it.
         _changed = 0
+        #: The footnote repair is no longer one of them: it runs inside the
+        #: module pipeline (`FootnoteAdoptionProcessor`, procOrder 15), so the
+        #: model `docmodel` builds is the model this writes (docmodel-d3).
         for _name, _step in (("clean_heading_residuals", _hc.clean_heading_residuals),
-                             ("extract_footnote_paragraphs", _hc.extract_footnote_paragraphs),
                              ("flag_document", _eb.flag_document)):
             try:
                 _changed += _step(_doc) or 0

@@ -6,8 +6,8 @@ docmodel-d3 measured on 110 library files that Diagram captions 338 of 338,
 Picture 66 of 66, Table 61 of 61 and Abstract 90 of 92 stood there twice. `docmodel.held_lines` marks a line whose words an object
 already carries; ParagraphProcessor skips it and UnclaimedLineProcessor counts
 it as claimed. A caption a figure took stays a Paragraph marked `caption_of`,
-which the projections leave to the figure. Footnotes are deduplicated by the cleanup `pdfdrill model`
-runs after the build, which this test runs too.
+which the projections leave to the figure. Footnotes are deduplicated by the module pipeline itself
+(FootnoteAdoptionProcessor); this test runs no footnote step of its own.
 
 The reading below is invented and has the shapes MathPix writes: an abstract
 container with its text as children, a diagram whose `text_display` carries
@@ -74,10 +74,10 @@ def _markdown(tmp_path, reading=None):
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
         M.run(str(src), M.DEFAULT_CONFIG_PATH, "loom", str(out), [])
         doc = Document.from_dict(json.loads(out.read_text(encoding="utf-8")))
-        # the cleanup `pdfdrill model` runs after the build: it adopts the
-        # footnote block's Paragraph into its Footnote (637)
-        for step in (_hc.clean_heading_residuals, _hc.extract_footnote_paragraphs):
-            step(doc)
+        # the cleanup `pdfdrill model` runs after the build; the footnote
+        # repair is not part of it any more -- the modules adopt the footnote
+        # block's Paragraph into its Footnote themselves (FootnoteAdoptionProcessor)
+        _hc.clean_heading_residuals(doc)
         md = MarkdownProjector(OperatorConfig(op="projector", classname="MarkdownProjector",
                                               params={})).project(doc)
     return doc, md

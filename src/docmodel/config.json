@@ -103,6 +103,12 @@
     "procOrder": 14
   },
   {
+    "title": "FootnoteAdoptionProcessor",
+    "type": "application/python",
+    "classname": "FootnoteAdoptionProcessor",
+    "procOrder": 15
+  },
+  {
     "title": "UnclaimedLineProcessor",
     "type": "application/python",
     "classname": "UnclaimedLineProcessor",
