@@ -13271,6 +13271,38 @@ def _pages_on_disk(out: Path, pdf: Path, want: "list[int] | None",
     return found
 
 
+def _no_image_reason(pages_dir, model_path) -> str:
+    """Why the inspector has no page image although nothing reported a failed
+    render. It said "Ghostscript is not installed" whatever the cause, and on
+    a page extract (the reading numbers the page 207, the render is p1.png)
+    that sent the owner to install a program he had."""
+    import shutil
+    from .pdf_reading import gs_missing_message
+    from .docinspect import _rendered_numbers
+    if not shutil.which("gs"):
+        return gs_missing_message()
+    have = _rendered_numbers(str(pages_dir) if pages_dir else None)
+    try:
+        model = json.loads(Path(model_path).read_text(encoding="utf-8"))
+        wanted = sorted({int(p.get("page")) for p in (model.get("meta") or {}).get("pages") or []
+                         if str(p.get("page", "")).isdigit()})
+    except Exception:                                # noqa: BLE001
+        wanted = []
+    if not have:
+        return ("Ghostscript is installed but rendered no page into %s; run "
+                "`gs -sDEVICE=png16m -r120 -o x.png <pdf>` to see its error." % pages_dir)
+    return ("The reading numbers its pages %s and the PDF's renders are pages %s: "
+            "no reading page has a render. Is the reading of another PDF (a page "
+            "extract keeps the book's numbers)?" % (_span(wanted), _span(have)))
+
+
+def _span(nums) -> str:
+    nums = list(nums)
+    if not nums:
+        return "(none)"
+    return str(nums[0]) if len(nums) == 1 else "%d..%d (%d)" % (nums[0], nums[-1], len(nums))
+
+
 def _inspect_pages_dir(pdf: Path, sc: "Sidecar", pages: str | None,
                        src_dpi: int) -> tuple[Path | None, int, str]:
     """Rasterize page(s) into <drill>/inspect/pages as p{N}.png (the naming
@@ -13584,7 +13616,7 @@ def cmd_inspect(pdf: Path, pages: str | None = None, embed: bool = True,
         from .cli import EXIT_LANE_NOT_RUN, Report
         from .pdf_reading import gs_missing_message
         why = f"\n{render_reason}" if render_reason else (
-            "\n" + gs_missing_message())
+            "\n" + _no_image_reason(pages_dir, model_path))
         return Report(
             f"{pdf.name}: the inspector has 0 of {n_pages} page images, so every "
             f"box sits on a blank page.{why}\nThe element tree ({n_el} elements) "

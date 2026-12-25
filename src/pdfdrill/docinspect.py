@@ -764,6 +764,33 @@ def _page_jpeg(png: str, embed_dpi: int, src_dpi: int) -> tuple[bytes, int, int]
     return data, w, h
 
 
+def _rendered_numbers(pages_dir: Optional[str]) -> list[int]:
+    """The page numbers rendered into `pages_dir` as p{N}.png, ascending."""
+    import re as _re
+    if not pages_dir or not os.path.isdir(pages_dir):
+        return []
+    return sorted(int(m.group(1)) for f in os.listdir(pages_dir)
+                  for m in [_re.fullmatch(r"p(\d+)\.png", f)] if m)
+
+
+def page_files(pages_meta: list[dict], pages_dir: Optional[str]) -> dict:
+    """{reading page: the rendered page's number} where they differ.
+
+    A PAGE EXTRACT KEEPS ITS ORIGINAL NUMBERS. A reading of page 207 of a
+    book, beside a one-page PDF cut out of it, says `page: 207`; the render of
+    that PDF is p1.png, and looking for p207.png found nothing, so every box
+    sat on a blank page and the inspector blamed a missing Ghostscript. When
+    NO reading page has a render of its own number and there are exactly as
+    many renders as reading pages, the k-th reading page is the k-th render.
+    Anything else is left as it is: a partial render must not shift pages."""
+    nums = [pm["page"] for pm in pages_meta]
+    have = _rendered_numbers(pages_dir)
+    if (not nums or len(set(nums)) != len(nums) or len(have) != len(nums)
+            or set(nums) & set(have)):
+        return {}
+    return dict(zip(sorted(nums), have))
+
+
 def prepare_pages(
     pages_meta: list[dict],
     *,
@@ -778,6 +805,7 @@ def prepare_pages(
     For --embed, downscale the folder PNGs to embed_dpi JPEGs and inline them.
     """
     out: dict[int, dict] = {}
+    file_no = page_files(pages_meta, pages_dir) if mode != "image-base" else {}
     for pm in pages_meta:
         n = pm["page"]
         if mode == "image-base":
@@ -785,7 +813,8 @@ def prepare_pages(
                       "img_w": None, "img_h": None}
             continue
         # both folder and embed need the on-disk PNG
-        png = os.path.join(pages_dir, f"p{n}.png") if pages_dir else None
+        png = (os.path.join(pages_dir, f"p{file_no.get(n, n)}.png")
+               if pages_dir else None)
         if not png or not os.path.exists(png):
             out[n] = {"src": "", "img_w": None, "img_h": None}
             continue
