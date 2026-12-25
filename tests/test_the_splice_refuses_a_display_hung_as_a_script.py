@@ -39,3 +39,13 @@ def test_a_long_limit_under_a_big_operator_is_a_script():
 def test_a_display_hung_from_an_empty_group_is_refused():
     assert cdisplay.hung_display(r"\[ {}_{k=1}^{\forall_{j-q\geq1}\mathcal{M}(j,q|x)=d_{0}+\sum^{j-q-1}"
                                  r"\frac{c_{k}|}{|d_{k}}}+\frac{2j(j-q)}{-1+\tfrac{m(j,q|x)}{x}} \]")
+
+
+def test_a_relation_hung_from_an_empty_group_is_hung_whatever_its_share():
+    """The left side and its relation set as a script of `{}`, the rest of the display outside it (share 0.3)."""
+    t = r"\[ {}_{\|P_{n}(x)-y\|\leq3c}-_{2n}\sqrt{\frac{a_{1}-a_{0}}{b_{1}-b_{0}+c_{1}-c_{0}}} \]"
+    assert cdisplay.hung_display(t)
+
+
+def test_a_prescript_without_a_relation_is_not_hung():
+    assert not cdisplay.hung_display(r"\[ {}_{1}F_{0}(a;;x) = \sum_{k} \frac{(a)_{k}x^{k}}{k!} \]")

@@ -55,7 +55,10 @@ _CLOSE = re.compile(r"\\right(?:\)|\]|\\\}|\\rangle|\\rbrace|\\rvert|\\vert|\||\
 #: replaces (see `splice`).
 _SYMBOLS_KEPT = 0.5
 #: The relation signs a reading of a display must not lose (`_relations`).
-_RELATION = re.compile(r"=|<|>|\\(?:leqslant|geqslant|varleq|vargeq|leq?|geq?|in)(?![a-zA-Z])|[\u2264\u2265\u2208]")
+#: `\neq`, `\ne` and `\notin` too, one each: ours may spell not-equal `\not=` (counted by its `=`) where the C route
+#: writes `\neq`, and uncounted the C reading seemed to have lost a relation (outside page 9602e9fc p58: display C.16,
+#: ours flat and scrambled, the C reading whole, refused 4 to 3).
+_RELATION = re.compile(r"=|<|>|\\(?:leqslant|geqslant|varleq|vargeq|leq?|geq?|in|neq?|notin)(?![a-zA-Z])|[\u2264\u2265\u2208\u2260\u2209]")
 _COMMAND = re.compile(r"\\[A-Za-z]+|\\.|[{}\s$&^_]")
 #: a space command, with its width: it sets no symbol. `\hspace{1.37em}` counted
 #: six (c6b9d2e8 writes the measured width), and heldout2 lib:31f55b2d27c8 p4's
@@ -80,6 +83,8 @@ def _relations(text) -> int:
 
 #: A script group holding this share of a C line's symbols, and a relation, holds a display, not a script.
 _HUNG_SHARE = 0.4
+#: ...and a group hung from no base or an empty one, with a relation, holding this many symbols, whatever its share.
+_HUNG_MIN = 6
 
 
 def _base(text: str, i: int) -> str:
@@ -111,7 +116,7 @@ def _base(text: str, i: int) -> str:
 _HUNG_BASES = {"", "|", "\\vert", "\\|", "["}
 
 
-def _top_scripts(text: str) -> list:
+def _top_scripts(text: str, bases: bool = False) -> list:
     """The top-level `_{..}` and `^{..}` groups of a reading hung from no base, an empty group or a bar, as their
     contents. A limit of `\\sum` or `\\sup` may hold a relation and much of a line; a display hung as a script
     hangs from nothing the page prints, or from a bar the C route took for its base."""
@@ -135,8 +140,9 @@ def _top_scripts(text: str) -> list:
                     if d == 0:
                         break
                     k += 1
-                if _base(text, i) in _HUNG_BASES:
-                    out.append(text[j + 1:k])
+                b = _base(text, i)
+                if b in _HUNG_BASES:
+                    out.append((b, text[j + 1:k]) if bases else text[j + 1:k])
                 i = k + 1
                 continue
         depth += {"{": 1, "}": -1}.get(ch, 0)
@@ -150,8 +156,13 @@ def hung_display(text) -> bool:
     two displays set as the sub- and superscript of a lone bar). A limit or an evaluation bar holds a few symbols."""
     t = text or ""
     total = _symbols(t)
-    return bool(total) and any((_relations(_outer(g)) or _HUNG_RELATION.search(_outer(g)))
-                               and _symbols(g) >= _HUNG_SHARE * total for g in _top_scripts(t))
+    rel = lambda g: _relations(_outer(g)) or _HUNG_RELATION.search(_outer(g))
+    # ...OR A RELATION HUNG FROM NOTHING: a script on no base or an empty group holds a display's relation and
+    # _HUNG_MIN symbols, whatever its share. Outside page 7d7f3fcb p25: `{}_{\|Q_{q}(..)-|\Omega'\rangle..\|\leq2e}
+    # -_{2q}\sqrt{\frac{..}{..}}`, the left side and \leq hung on `{}`, the exponent's root outside it (share 0.3);
+    # spliced, 51 glyph findings on that display. A bar is a base the page prints: there the share still decides.
+    return bool(total) and any(rel(g) and (_symbols(g) >= _HUNG_SHARE * total or (b == "" and _symbols(g) >= _HUNG_MIN))
+                               for b, g in _top_scripts(t, bases=True))
 
 
 #: what relates the two sides of a display besides `_RELATION`, for `hung_display` only: the arrows of an exact sequence
