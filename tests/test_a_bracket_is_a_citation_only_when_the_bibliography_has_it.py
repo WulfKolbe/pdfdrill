@@ -55,6 +55,40 @@ def test_a_key_with_a_blank_that_labels_an_entry_is_a_key():
     assert "Wv 87b" in keys and "Lemma 5" not in keys, keys
 
 
+def test_an_author_year_bracket_is_one_key_and_a_semicolon_splits():
+    """docmodel-d3: "[Weaver and Spinner, 1901]" split at its comma kept the
+    year alone as the key; "[Wv01; Sp02]" gave nothing."""
+    keys = _keys(_doc_with_line(
+        "as in [Weaver and Spinner, 1901], [Loom et al., 1902; Heddle 1903] and [Wv01; Sp02]."))
+    assert keys == ["Weaver and Spinner, 1901", "Loom et al., 1902", "Heddle 1903",
+                    "Wv01", "Sp02"], keys
+
+
+def test_a_bracket_that_labels_an_entry_is_one_key():
+    d = _doc_with_line("see [Weaver, Spinner, Loom] for this.")
+    d.streams["mathpix_lines"].append(
+        type="text", text="[Weaver, Spinner, Loom] A. Weaver. On looms.", _page=2, id="l2")
+    assert "Weaver, Spinner, Loom" in _keys(d)
+
+
+def test_a_bracket_against_a_word_is_mathematics_unless_it_labels_an_entry():
+    """`k[S]`, `Var[Ma]` are maths in running text; `2[Wv21]` cites an entry."""
+    d = _doc_with_line("the ring k[S] and Var[Ma] hold for [B]M25, as 2[Wv21] shows.")
+    d.streams["mathpix_lines"].append(
+        type="text", text="[Wv21] A. Weaver. On looms.", _page=2, id="l2")
+    keys = _keys(d)
+    assert "S" not in keys and "Ma" not in keys and "B" not in keys and "Wv21" in keys, keys
+
+
+def test_a_cite_is_never_set_inside_a_word():
+    """docmodel-d3, lib:5d06262a5be0: the key "Co" of "[Co, Section 2]" was
+    placed in "Costello": `\\cite{Co}stello`."""
+    from docops.projectors.citations import Sub, apply_subs
+    sub = Sub(anchor=None, offset=0, length=2, source="Co", replacement=r"\cite{Co}", keys=("Co",))
+    out = apply_subs("analogous to Costello [Co, Section 2]", [sub])
+    assert out == r"analogous to Costello [\cite{Co}, Section 2]", out
+
+
 def _refs(*refs):
     d = Document()
     for key, stub in refs:

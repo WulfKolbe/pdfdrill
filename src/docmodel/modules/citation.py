@@ -23,7 +23,9 @@ from ..core import Alignment, Document, DocObject, Range, Realization
 
 # Matches [citekey], where citekey contains letters, digits, _, - and contains
 # no LaTeX backslashes (avoids picking up `\cite[opt]{key}` artifacts).
-_CITE = re.compile(r"\[([A-Za-z0-9_\-,;:\s]+?)\]")
+#: `.` admits "et al." -- a key with one is kept only as an author-year group
+#: or an entry label (`_split_offsets`, `find_items`)
+_CITE = re.compile(r"\[([A-Za-z0-9_\-,;:.\s]+?)\]")
 
 # Inline/display math spans. A `[...]` inside one of these is math (e.g.
 # `\([A x, B x]\)` — an interval, MathPix's render of `[A_x, B_x]`), NOT a
@@ -256,6 +258,10 @@ def ensure_reference_stub(doc: Document, citation: DocObject, bibkey: str) -> Op
 _ENTRY_LABEL = re.compile(r"^\s*(?:\\item\s*)?\[\[?([^\[\]]+)\]\]?\s*[^\W\d_]")
 
 
+#: one author-year citation: a name, maybe "and"/"et al.", a year
+_AUTHOR_YEAR = re.compile(r"[^\W\d_][^,;\[\]]*?,?\s+(?:1[5-9]|20)\d\d[a-z]?")
+
+
 def _norm_key(k: str) -> str:
     return " ".join(k.split())
 
@@ -297,10 +303,22 @@ class CitationProcessor(BaseModule):
                 key = match.group(1).strip()
                 if not _is_valid_citekey(key):
                     continue
+                # A bracket set against a letter or digit, on either side, is
+                # mathematics or a typeset name in running text -- `k[S]`,
+                # `Var[Ma]`, `[B]M25`, `Lemma[T]7` (docmodel-d3) -- unless it
+                # labels an entry: `2[Gar21]` is a citation.
+                glued = (match.start() > 0 and text[match.start() - 1].isalnum()) \
+                    or (match.end() < len(text) and text[match.end()].isalnum())
+                if glued \
+                        and _norm_key(key) not in labels \
+                        and not any(_norm_key(k) in labels
+                                    for k in re.split(r"[;,]", key)):
+                    self.bump("brackets_against_a_word_not_taken")
+                    continue
                 # The pattern may be a comma-separated list (e.g. [smith,jones]).
                 # We create one Citation per key; their realizations all point
                 # to the same anchor + sub-range.
-                offsets = self._split_offsets(key, match)
+                offsets = self._split_offsets(key, match, labels)
                 for sub_key, sub_off, sub_len in offsets:
                     # A bracket text with a blank is a key only when an entry
                     # of the document's bibliography is labelled with it
@@ -310,8 +328,11 @@ class CitationProcessor(BaseModule):
                     # also "Section 9", "Theorem 9", "K : Q"). docmodel-d3
                     # measured the blank-only rule losing 58 real citations
                     # in 10 files.
-                    if re.search(r"\s", sub_key) and \
-                            _norm_key(sub_key) not in labels:
+                    # (an author-year group, "[Klyne and Carroll, 2006]",
+                    # comes out of `_split_offsets` whole and is a key)
+                    if (re.search(r"\s", sub_key) or "." in sub_key) and \
+                            _norm_key(sub_key) not in labels and \
+                            not _AUTHOR_YEAR.fullmatch(sub_key):
                         self.bump("locators_not_taken_for_a_key")
                         continue
                     items.append({
@@ -325,20 +346,42 @@ class CitationProcessor(BaseModule):
         return items
 
     @staticmethod
-    def _split_offsets(group_text: str, match: re.Match) -> list[tuple[str, int, int]]:
-        """Split a citation group `[a, b, c]` into individual (key, off, len)."""
+    def _split_offsets(group_text: str, match: re.Match,
+                       labels=frozenset()) -> list[tuple[str, int, int]]:
+        """Split a citation group into individual (key, off, len).
+
+        A bracket that labels an entry ("[Budanitsky and Hirst, 2006] A. B.")
+        is one key. Otherwise the group splits at `;` ("[Val79; Pap94]"), and
+        each part at `,` -- unless the part is one author-year citation
+        ("Klyne and Carroll, 2006", "Bridson 2009") or an entry label: split
+        at its comma, the authors were refused as a locator and the year
+        became the key, `[Klyne and Carroll, \\cite{2006}]` (docmodel-d3:
+        70 citations in 8 files; 46 more lost in `;` groups)."""
         out: list[tuple[str, int, int]] = []
         base = match.start() + 1  # skip past '['
+
+        def whole(t):
+            return _norm_key(t) in labels or bool(_AUTHOR_YEAR.fullmatch(t))
+
+        def emit(raw, at):
+            stripped = raw.strip()
+            if stripped and "\\" not in stripped:
+                lead = len(raw) - len(raw.lstrip())
+                out.append((stripped, base + at + lead, len(stripped)))
+
+        if _norm_key(group_text) in labels:
+            emit(group_text, 0)
+            return out
         cursor = 0
-        for raw_part in group_text.split(","):
-            stripped = raw_part.strip()
-            if not stripped or "\\" in stripped:
-                cursor += len(raw_part) + 1  # +1 for the comma we ate
-                continue
-            # find stripped's offset within raw_part
-            lead = len(raw_part) - len(raw_part.lstrip())
-            out.append((stripped, base + cursor + lead, len(stripped)))
-            cursor += len(raw_part) + 1
+        for chunk in group_text.split(";"):
+            if whole(chunk.strip()):
+                emit(chunk, cursor)
+            else:
+                c2 = cursor
+                for raw_part in chunk.split(","):
+                    emit(raw_part, c2)
+                    c2 += len(raw_part) + 1          # +1 for the comma
+            cursor += len(chunk) + 1                 # +1 for the semicolon
         return out
 
     def create_object(self, item: dict[str, Any], doc: Document) -> Optional[DocObject]:

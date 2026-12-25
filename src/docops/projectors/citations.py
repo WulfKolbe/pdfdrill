@@ -412,6 +412,19 @@ def _inside_math(ranges: "list[tuple[int, int]]", at: int, end: int) -> bool:
     return any(a <= at and end <= b for a, b in ranges)
 
 
+def _inside_a_word(text: str, at: int, source: str) -> bool:
+    """A source that begins (ends) with a letter or digit, found where a letter
+    or digit stands before (after) it, is part of a word, not the citation:
+    the key "Co" of "[Co, Section 2]" was placed in "Costello" --
+    `\\cite{Co}stello` (docmodel-d3, lib:5d06262a5be0), `alrea\\cite{dy}`."""
+    end = at + len(source)
+    if source[:1].isalnum() and at > 0 and text[at - 1].isalnum():
+        return True
+    if source[-1:].isalnum() and end < len(text) and text[end].isalnum():
+        return True
+    return False
+
+
 def apply_subs(text: str, subs: list[Sub], *,
                on_missing=None) -> str:
     """Apply `subs` to `text` by LITERAL search, in order, from a moving cursor.
@@ -449,6 +462,7 @@ def apply_subs(text: str, subs: list[Sub], *,
         # for a bare digit, while its context says it is a coincidence.
         while at >= 0 and (
                 _inside_math(ranges, at, at + len(s.source))
+                or _inside_a_word(text, at, s.source)
                 or (numeric
                     and not _numeric_source_in_context(text, at, s.source))):
             at = text.find(s.source, at + 1)
