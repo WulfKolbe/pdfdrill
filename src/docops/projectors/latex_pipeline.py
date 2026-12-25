@@ -1448,10 +1448,15 @@ def not_cited_keys(doc: Document) -> set:
     (a page cut from a paper) keeps its stubs: there the bibliography is
     missing, not the entry."""
     refs = [o for o in doc.objects.values() if o.type == "Reference"]
+    stubs = {str(r.props.get("citekey") or "").strip()
+             for r in refs if r.props.get("stub")} - {""}
+    # an author-year key ("Klyne and Carroll, 2006") holds a comma, and LaTeX
+    # splits `\\cite{}` at commas: it can be neither a `\\cite` nor a
+    # `\\bibitem` key, so it prints as the page's bracket in every document
+    comma = {k for k in stubs if "," in k}
     if not any(not r.props.get("stub") for r in refs):
-        return set()
-    return {str(r.props.get("citekey") or "").strip()
-            for r in refs if r.props.get("stub")} - {""}
+        return comma
+    return stubs
 
 
 #: a plain `\\cite{k1,k2}` (not `_CITE_CMD`, the natbib normaliser's pattern)
@@ -1464,8 +1469,19 @@ def uncite(text: str, keys: set) -> str:
     if not keys:
         return text
 
+    commas = sorted((k for k in keys if "," in k), key=len, reverse=True)
+
+    def split(content):
+        # a key that holds a comma is one key: mask it before splitting
+        masked, held = content, {}
+        for i, k in enumerate(commas):
+            if k in masked:
+                tok = f"\x00{i}\x00"
+                masked = masked.replace(k, tok); held[tok] = k
+        return [held.get(p.strip(), p.strip()) for p in masked.split(",")]
+
     def one(m):
-        ks = [k.strip() for k in m.group(1).split(",")]
+        ks = split(m.group(1))
         kept = [k for k in ks if k not in keys]
         gone = [k for k in ks if k in keys]
         if not gone:

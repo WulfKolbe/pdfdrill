@@ -110,3 +110,17 @@ def test_a_document_without_a_bibliography_keeps_its_stubs():
     d = _refs(("AB", True))
     assert LP.not_cited_keys(d) == set()
     assert r"\bibitem{AB}" in LP.bibliography_block(d)
+
+
+def test_an_author_year_key_never_reaches_cite_or_bibitem():
+    """LaTeX splits `\\cite{}` at commas: `\\cite{Weaver and Spinner, 1901}`
+    was two undefined keys (lib:f5adbf740d77). Unfilled, it prints as the
+    page's bracket -- with a bibliography or without one."""
+    for refs in ((("Weaver1901", False), ("Weaver and Spinner, 1901", True)),
+                 (("Weaver and Spinner, 1901", True),)):
+        d = _refs(*refs)
+        keys = LP.not_cited_keys(d)
+        assert "Weaver and Spinner, 1901" in keys, keys
+        body = LP.uncite(r"model \cite{Weaver and Spinner, 1901}, and \cite{Weaver1901}", keys)
+        assert "[Weaver and Spinner, 1901]" in body and "\\cite{Weaver and" not in body, body
+        assert "Weaver and Spinner" not in LP.bibliography_block(d)
