@@ -155,7 +155,7 @@ def flow_ordered_content(doc: Document,
     items: list[tuple[tuple, DocObject]] = []
     lines = doc.streams.get("mathpix_lines")
     for obj in doc.objects.values():
-        if obj.type not in wanted:
+        if obj.type not in wanted or printed_with_its_float(obj, doc):
             continue
         fi = obj.props.get("flow_index")
         if isinstance(fi, int):
@@ -193,6 +193,22 @@ def equation_label(eq: DocObject) -> str:
     # Some refnums come in like '\1.1\' from MathPix display strings; strip.
     refnum = refnum.replace("\\", "").strip()
     return refnum
+
+
+def printed_with_its_float(obj, doc) -> bool:
+    """True for a Paragraph that is the caption a Picture, Diagram or Table
+    already prints (`caption_of`, set by `docmodel.held_lines`).
+
+    The caption keeps its own Paragraph so the model keeps its box; the
+    words are printed once, with the float. A caption whose float is gone or
+    carries no caption of its own is printed as the paragraph it is."""
+    if getattr(obj, "type", None) != "Paragraph":
+        return False
+    fid = (getattr(obj, "props", None) or {}).get("caption_of")
+    if not fid:
+        return False
+    flt = doc.objects.get(fid)
+    return flt is not None and bool(str(flt.props.get("caption") or "").strip())
 
 
 def is_derived(obj) -> bool:

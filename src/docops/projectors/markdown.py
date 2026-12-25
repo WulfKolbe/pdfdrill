@@ -498,7 +498,9 @@ class MarkdownProjector(BaseProjector):
         """
         skip = {"Document", "Page", "TableRow", "TableCell", "AlgorithmStep",
                 "Formula", "SyntheticFormula", "Citation", "LtxCommand"}
-        objs = [o for o in doc.objects.values() if o.type not in skip]
+        from .common import printed_with_its_float
+        objs = [o for o in doc.objects.values()
+                if o.type not in skip and not printed_with_its_float(o, doc)]
         return sorted(objs, key=lambda o: (o.props.get("flow_index") is None,
                                            o.props.get("flow_index") or 0))
 

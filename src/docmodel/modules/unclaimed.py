@@ -104,6 +104,9 @@ class UnclaimedLineProcessor(BaseModule):
             if anchor in claimed:
                 continue
             payload = stream.payload[anchor]
+            # a line an object holds the words of (held_lines) is accounted for
+            if payload.get("_held_by"):
+                continue
             items.append({
                 "anchor": anchor,
                 "page": payload.get("_page"),
@@ -113,6 +116,7 @@ class UnclaimedLineProcessor(BaseModule):
                 "text": line_content(payload),
                 "image_id": payload.get("_image_id"),
                 "cnt": payload.get("cnt"),
+                "caption_of": payload.get("_caption_of"),
             })
         return items
 
@@ -132,7 +136,9 @@ class UnclaimedLineProcessor(BaseModule):
         # of 173 in a 44-file sample, docmodel's reading of 2026-12-24). It stays a paragraph, its type kept.
         kind = ("Paragraph" if item["lines_type"] in ("figure_label", "caption") and (item["text"] or "").strip()
                 else "ReadingRecord")
-        if kind == "Paragraph":
+        if kind == "Paragraph" and item.get("caption_of"):
+            props["caption_of"] = item["caption_of"]       # a float took it: printed with the float
+        elif kind == "Paragraph":
             props["caption_unattached"] = True
         obj = DocObject(type=kind, props=props)
         obj.add_realization(Realization(

@@ -65,9 +65,11 @@ def _module(cls, bibkey=BK):
     return cls(ModuleConfig(title=cls.__name__, classname=cls.__name__), bibkey)
 
 
-def _doc_from_lines(lines):
+def _doc_from_lines(lines, title=None):
     doc = Document()
     doc.meta["bibkey"] = BK
+    if title:
+        doc.meta["title"] = title
     ingest_lines_json(doc, {"pages": [{"page": 1, "image_id": "i",
                                        "lines": lines}]})
     return doc
@@ -283,12 +285,12 @@ def test_a_formula_with_no_surface_realization_is_published():
 # 676 --- the review's findings, each pinned by the case that exposed it
 # =====================================================================
 
-def _projected(lines):
+def _projected(lines, title=None):
     """Run the real pipeline over `lines` and return the tiddler array."""
     from docmodel.modules.page import PageProcessor
     from docmodel.modules.paragraph import ParagraphProcessor
     from docmodel.modules.document_flow import DocumentFlowProcessor
-    doc = _doc_from_lines(lines)
+    doc = _doc_from_lines(lines, title)
     for cls in (PageProcessor, FormulaProcessor, ParagraphProcessor):
         _module(cls).process_document(doc)
     _module(DocumentFlowProcessor).process_objects(doc)
@@ -367,11 +369,14 @@ def test_the_text_half_of_a_welded_paragraph_keeps_its_own_math():
     transclusion and creates no object, so the refusal holds while the
     reader still sees typeset mathematics instead of `\(R(4,4)\)`.
     """
+    # The document's own title is another: a `title` line whose words ARE
+    # the document title is printed as the title, not in a paragraph
+    # (`held_lines`), and this test is about a welded heading.
     doc, arr = _projected([
         _line("title", r"Heading with \(R(4,4)\)", block_num=1, par_num=1),
         _line("text", r"and prose with \(z^{5}\) in it", block_num=1,
               par_num=1),
-    ])
+    ], title="A Paper on Ramsey Numbers")
     para = next(t for t in arr if "paragraph" in (t.get("tags") or ""))
     assert "||FO}}" in para["text"], para["text"]
     assert "<$latex text=\"R(4,4)\"" in para["text"], para["text"]

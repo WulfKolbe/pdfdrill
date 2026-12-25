@@ -1,0 +1,119 @@
+r"""Every text the reading holds once is printed once.
+
+An object that takes a line's words did not claim the line, so the line was
+composed into a Paragraph as well, and the Markdown printed it twice:
+docmodel-d3 measured on 110 library files that Diagram captions 338 of 338,
+Picture 66 of 66, Table 61 of 61 and Abstract 90 of 92 stood there twice. `docmodel.held_lines` marks a line whose words an object
+already carries; ParagraphProcessor skips it and UnclaimedLineProcessor counts
+it as claimed. A caption a figure took stays a Paragraph marked `caption_of`,
+which the projections leave to the figure. Footnotes are deduplicated by the cleanup `pdfdrill model`
+runs after the build, which this test runs too.
+
+The reading below is invented and has the shapes MathPix writes: an abstract
+container with its text as children, a diagram whose `text_display` carries
+`\caption{}` while the same caption stands as a `figure_label` line with text
+children, a caption no figure took, a footnote block, a title line that is
+the document's title, and plain prose. Each
+sentence must occur in the Markdown exactly once.
+"""
+import contextlib
+import io
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from docmodel import main as M                                  # noqa: E402
+from docmodel.core import Document                              # noqa: E402
+from docops.base import OperatorConfig                          # noqa: E402
+from docops.projectors.markdown import MarkdownProjector        # noqa: E402
+from pdfdrill import heading_cleanup as _hc                     # noqa: E402
+
+ABSTRACT = "We describe a loom that reads punched cards and weaves any pattern."
+PROSE = "The second hall held forty looms and one card punch for every ten."
+CAPTION = "Fig. 1. The card reader of the loom with its forty needles shown."
+LONE = "Fig. 2. A pattern card from the third hall, punched by hand alone."
+NOTE = "The hall was rebuilt after the flood of the following spring season."
+
+
+def _line(i, typ, text="", y=0, **kw):
+    ln = {"id": f"l{i}", "type": typ, "text": text, "text_display": text,
+          "region": {"top_left_x": 100, "top_left_y": y, "width": 1400, "height": 40},
+          "confidence": 1, "conversion_output": True}
+    ln.update(kw)
+    return ln
+
+
+def _reading():
+    lines = [
+        _line(0, "title", "Notes on Looms", 100),
+        _line(1, "abstract", "", 200, children_ids=["l2"]),
+        _line(2, "text", ABSTRACT, 200, parent_id="l1"),
+        _line(3, "section_header", "1 Introduction", 300, children_ids=["l4"]),
+        _line(4, "text", "1 Introduction", 300, parent_id="l3"),
+        _line(5, "text", PROSE, 400),
+        _line(6, "diagram", "", 500,
+              text_display="\\begin{figure}\\includegraphics{x}\\caption{%s}\\end{figure}" % CAPTION),
+        _line(7, "figure_label", "", 900, children_ids=["l8"]),
+        _line(8, "text", CAPTION, 900, parent_id="l7"),
+        _line(9, "figure_label", LONE, 1000),
+        _line(10, "text", PROSE.replace("second", "third"), 1100),
+        _line(11, "footnote", "", 2600, children_ids=["l12"]),
+        _line(12, "text", "\\footnotetext{${ }^{1}$ %s}" % NOTE, 2600, parent_id="l11"),
+    ]
+    return {"pages": [{"page": 1, "image_id": "loom-1", "page_width": 1700,
+                       "page_height": 2800, "lines": lines}]}
+
+
+def _markdown(tmp_path):
+    src = tmp_path / "r.lines.json"
+    src.write_text(json.dumps(_reading()), encoding="utf-8")
+    out = tmp_path / "m.json"
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        M.run(str(src), M.DEFAULT_CONFIG_PATH, "loom", str(out), [])
+        doc = Document.from_dict(json.loads(out.read_text(encoding="utf-8")))
+        # the cleanup `pdfdrill model` runs after the build: it adopts the
+        # footnote block's Paragraph into its Footnote (637)
+        for step in (_hc.clean_heading_residuals, _hc.extract_footnote_paragraphs):
+            step(doc)
+        md = MarkdownProjector(OperatorConfig(op="projector", classname="MarkdownProjector",
+                                              params={})).project(doc)
+    return doc, md
+
+
+def _count(md, sentence):
+    words = re.escape(sentence.split(". ", 2)[-1][:40])
+    return len(re.findall(words, md))
+
+
+def test_every_sentence_is_printed_once(tmp_path):
+    _doc, md = _markdown(tmp_path)
+    for s in (ABSTRACT, PROSE, CAPTION, LONE, NOTE):
+        assert _count(md, s) == 1, (s, _count(md, s))
+    assert md.count("Notes on Looms") == 1, md[:200]       # the title, as the title
+
+
+def test_a_caption_no_figure_took_stays_a_paragraph(tmp_path):
+    doc, _md = _markdown(tmp_path)
+    kept = [o for o in doc.objects.values()
+            if o.type == "Paragraph" and o.props.get("caption_unattached")]
+    assert any("pattern card" in str(o.props.get("text")) for o in kept)
+
+
+def test_no_paragraph_carries_a_held_line(tmp_path):
+    doc, _md = _markdown(tmp_path)
+    paras = [o for o in doc.objects.values() if o.type == "Paragraph"]
+    assert not any("punched cards" in str(o.props.get("text")) for o in paras)
+
+
+def test_a_caption_a_figure_took_keeps_its_box_and_names_its_figure(tmp_path):
+    """The caption stays a Paragraph, so the model keeps its box (pagecheck
+    counts it as a unit of its own); it names the figure that prints it."""
+    doc, _md = _markdown(tmp_path)
+    cap = [o for o in doc.objects.values()
+           if o.type == "Paragraph" and "forty needles" in str(o.props.get("text"))]
+    assert len(cap) == 1 and cap[0].realizations
+    fig = doc.objects.get(cap[0].props.get("caption_of"))
+    assert fig is not None and fig.type == "Diagram"

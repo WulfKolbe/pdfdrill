@@ -294,6 +294,12 @@ class ParagraphProcessor(BaseModule):
         # `\end{abstract}` comes.
         from .abstract import text_fenced_abstracts
         fenced = {a for run in text_fenced_abstracts(stream) for a in run}
+        # EVERY TEXT THE READING HOLDS ONCE IS PRINTED ONCE: a line whose words an
+        # object already carries (an abstract's or a margin note's child, a
+        # heading's text, a caption a figure took) is not prose. See held_lines.
+        from ..held_lines import stamp as _stamp_held
+        for kind, n in sorted(_stamp_held(doc, stream).items()):
+            self.bump(f"lines_held_by_{kind}", n)
 
         def flush() -> None:
             nonlocal current
@@ -340,6 +346,11 @@ class ParagraphProcessor(BaseModule):
             # twice: once as a ListItem, once inside a Paragraph. The stamp is
             # set (procOrder 10, before this one at 13) only for containers
             # whose content already holds the child's words, so nothing is lost.
+            if payload.get("_held_by"):
+                flush()
+                self.bump("lines_skipped_as_held")
+                continue
+
             if payload.get("_in_list_item"):
                 flush()
                 self.bump("lines_owned_by_a_list_item")
@@ -627,6 +638,12 @@ class ParagraphProcessor(BaseModule):
                 "bibkey": self.bibkey,
             },
         )
+        # a paragraph made only of a float's caption lines is that caption:
+        # the float prints it, so a projection does not print it again
+        owners = {(ln[2] or {}).get("_caption_of") for ln in item["lines"]}
+        if len(owners) == 1 and None not in owners:
+            obj.props["caption_of"] = owners.pop()
+            self.bump("paragraphs_that_are_a_float_caption")
         obj.add_realization(Realization(
             stream=self.LINES_STREAM,
             start=item["start_anchor"],

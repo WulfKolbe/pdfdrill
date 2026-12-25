@@ -33,7 +33,7 @@ from docmodel import line_types
 from .. import mathdelims
 from ..base import BaseProjector
 from .. import citation_spans as _cspans
-from .common import embed_image, is_derived
+from .common import embed_image, is_derived, printed_with_its_float
 
 
 def _tw_now() -> str:
@@ -1309,7 +1309,10 @@ class TiddlyWikiProjector(BaseProjector):
         can reuse the same ordered lists without re-sorting.
         """
         inv: dict[str, list[DocObject]] = {
-            "paragraphs": self._sort_by_flow(doc.objects_of_type("Paragraph")),
+            # a float's caption paragraph is printed with its float (held_lines)
+            "paragraphs": self._sort_by_flow(
+                [p for p in doc.objects_of_type("Paragraph")
+                 if not printed_with_its_float(p, doc)]),
             "sections":   self._sort_by_flow(doc.objects_of_type("Section")),
             "equations":  self._sort_by_flow(doc.objects_of_type("Equation")),
             "formulas":   self._sort_by_flow(doc.objects_of_type("Formula")),
