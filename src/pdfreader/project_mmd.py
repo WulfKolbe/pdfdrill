@@ -2777,8 +2777,20 @@ def _listing_rows(page: PageNode) -> dict:
                                for r in regions)
                            for ln in page.lines[a:b + 1]):
             continue
+        # ONLY THE LISTING'S OWN LINES: `line_start..line_end` is a range in reading order, and a page that sets its
+        # source beside what it typesets (fncom-16-1078150 p4: LaTeX in DejaVuSansMono on the left, the formulas on
+        # the right) has the other column's lines inside that range. Typed `code`, the maths came out verbatim, its
+        # `$` and backslashes as text. A line is the listing's if the listing counted it, lies in its box, or is
+        # set mostly in a monospace face (the same page's second block of source lay outside both).
+        ids, box = getattr(lst, "ids", None) or set(), getattr(lst, "rect", None)
         for i in range(a, b + 1):
-            rows[i] = lst
+            ln = page.lines[i]
+            gs = [g for g in getattr(ln, "glyphs", None) or [] if (g.text or "").strip()]
+            mono = bool(gs) and 2 * sum(1 for g in gs if texmap.is_monospace(g.fontname)) > len(gs)
+            if (not ids and box is None) or mono or getattr(ln, "id", None) in ids or (box is not None and box[0] - 2 <= ln.rect[0]
+                                                          and ln.rect[2] <= box[2] + 2 and box[1] - 2 <= ln.rect[1]
+                                                          and ln.rect[3] <= box[3] + 2):
+                rows[i] = lst
     return rows
 
 
@@ -3340,7 +3352,7 @@ def _uncaptioned_tables(page: PageNode, taken: list) -> list:
         # prose line above the top rule (`following values.`); the line
         # crosses the rule, and its head glyphs are the table's.
         def _mostly_in(ln) -> bool:
-            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            gs = [g for g in getattr(ln, "glyphs", None) or [] if (g.text or "").strip()]
             return bool(gs) and sum(1 for g in gs
                                     if x0 - 6.0 <= 0.5 * (g.rect[0] + g.rect[2]) <= x1 + 6.0
                                     and y0 - 2.0 <= 0.5 * (g.rect[1] + g.rect[3]) <= y1 + 2.0) > 0.5 * len(gs)
@@ -3899,7 +3911,7 @@ def _head_rule_tables(page: PageNode, taken: list) -> list:
             continue
 
         def _within(ln) -> bool:
-            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            gs = [g for g in getattr(ln, "glyphs", None) or [] if (g.text or "").strip()]
             return bool(gs) and sum(1 for g in gs if x0 - 6.0 <= g.rect[0] and g.rect[2] <= x1 + 6.0) >= 0.8 * len(gs)
         lines = sorted((i for i, ln in enumerate(page.lines) if ln.glyphs and _within(ln)),
                        key=lambda i: -page.lines[i].rect[3])
@@ -4000,7 +4012,7 @@ def _crossed_rule_tables(page: PageNode, taken: list) -> list:
         # most of a line's GLYPHS inside, not most of its width: a row with
         # its display's number far out right (840d p242's `(7.18)`) is a row
         def _inside(ln) -> bool:
-            gs = [g for g in ln.glyphs if (g.text or "").strip()]
+            gs = [g for g in getattr(ln, "glyphs", None) or [] if (g.text or "").strip()]
             return bool(gs) and sum(1 for g in gs if x0 - 6.0 <= g.rect[0] and g.rect[2] <= x1 + 6.0) \
                 >= 0.6 * len(gs)
         inner = [i for i, ln in enumerate(page.lines)
