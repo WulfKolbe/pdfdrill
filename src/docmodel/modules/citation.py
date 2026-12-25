@@ -259,7 +259,9 @@ _ENTRY_LABEL = re.compile(r"^\s*(?:\\item\s*)?\[\[?([^\[\]]+)\]\]?\s*[^\W\d_]")
 
 
 #: one author-year citation: a name, maybe "and"/"et al.", a year
-_AUTHOR_YEAR = re.compile(r"[^\W\d_][^,;\[\]]*?,?\s+(?:1[5-9]|20)\d\d[a-z]?")
+#: (a page or volume pointer, "p. 1619", is not a name)
+_AUTHOR_YEAR = re.compile(r"(?!(?:pp?|vol|no|ch|chap|sec|eq|fig|thm)\.?\s)"
+                          r"[^\W\d_][^,;\[\]]*?,?\s+(?:1[5-9]|20)\d\d[a-z]?", re.I)
 
 
 def _norm_key(k: str) -> str:
@@ -318,7 +320,16 @@ class CitationProcessor(BaseModule):
                 # The pattern may be a comma-separated list (e.g. [smith,jones]).
                 # We create one Citation per key; their realizations all point
                 # to the same anchor + sub-range.
-                offsets = self._split_offsets(key, match, labels)
+                # an ellipsis is a sequence, not a citation: "[1, . . . , d]",
+                # "[L1,...,Ln]" (admitted with "." for "et al.", docmodel-d3)
+                if re.search(r"\.\s*\.", key):
+                    self.bump("ellipsis_brackets_not_taken")
+                    continue
+                # the UNSTRIPPED group: `_split_offsets` counts from the
+                # bracket, so a stripped "[ r ;0]" put every key one blank
+                # early and the first source was " " (docmodel-d3,
+                # lib:7bf25895fc66: `Z\cite{r}variable`)
+                offsets = self._split_offsets(match.group(1), match, labels)
                 for sub_key, sub_off, sub_len in offsets:
                     # A bracket text with a blank is a key only when an entry
                     # of the document's bibliography is labelled with it

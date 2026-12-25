@@ -89,6 +89,20 @@ def test_a_cite_is_never_set_inside_a_word():
     assert out == r"analogous to Costello [\cite{Co}, Section 2]", out
 
 
+def test_an_ellipsis_a_page_and_a_blank_after_the_bracket():
+    """docmodel-d3 on e7c5919e: "[1, . . . , d]" and "[L1,...,Ln]" became
+    citations; "p. 1619" passed as author and year; "[ Wv ;Sp]" put each key
+    one blank early, so the first source was a blank."""
+    keys = _keys(_doc_with_line("for i in [1, . . . , d] and [L1,...,Ln], see [p. 1619]."))
+    assert keys == [], keys
+    t = "the [ Wv ;Sp] rule"
+    m = CitationProcessor(ModuleConfig.from_dict({"classname": "CitationProcessor",
+                                                  "procOrder": 3}), "T")
+    items = m.find_items(_doc_with_line(t))
+    assert [(i["citekey"], t[i["offset"]:i["offset"] + i["length"]]) for i in items] \
+        == [("Wv", "Wv"), ("Sp", "Sp")], items
+
+
 def _refs(*refs):
     d = Document()
     for key, stub in refs:
