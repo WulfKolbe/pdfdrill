@@ -278,6 +278,14 @@ class CitationProcessor(BaseModule):
                 # to the same anchor + sub-range.
                 offsets = self._split_offsets(key, match)
                 for sub_key, sub_off, sub_len in offsets:
+                    # A KEY HAS NO SPACE IN IT. "[3, Lemma 5]" is citation 3
+                    # with the locator "Lemma 5"; split at the comma, the
+                    # locator became a citekey of its own, a stub Reference and
+                    # a `\bibitem{Lemma 5}` (lib:385081713e90: "Lemma 5",
+                    # "Figure 2", "Proposition 1", "Proof of Lemma 3").
+                    if re.search(r"\s", sub_key):
+                        self.bump("locators_not_taken_for_a_key")
+                        continue
                     items.append({
                         "citekey": sub_key,
                         "anchor": anchor,

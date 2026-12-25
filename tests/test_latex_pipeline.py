@@ -169,10 +169,12 @@ def test_stub_reference_prints_bibitem_with_visible_placeholder_body():
     assert "\\textit{[unresolved: unresolved2024]}" in bib, bib
 
 
-def test_one_filled_and_one_stub_reference_project_two_bibitems():
-    """A filled Reference renders as today; a stub sits alongside it with its
-    placeholder body -- both must appear, so a document with a partially
-    resolved bibliography compiles with every citekey covered."""
+def test_one_filled_and_one_stub_reference_project_one_bibitem():
+    """A filled Reference renders as today. A stub beside it is a key the
+    bibliography never filled, so no citation: it gets no `\\bibitem`, and
+    `uncite` prints its `\\cite` as the page's bracket, so every remaining
+    `\\cite` still resolves. (Until 2026-12-25 both were printed; that made
+    `\\bibitem{BC} [unresolved]` of author initials "[BC]", lib:385081713e90.)"""
     d = Document(); d.meta["bibkey"] = "DOC"
     d.add(DocObject(type="Reference", props={
         "citekey": "smith2020", "author": "Smith, J.", "year": "2020",
@@ -180,9 +182,9 @@ def test_one_filled_and_one_stub_reference_project_two_bibitems():
     d.add(DocObject(type="Reference", props={
         "citekey": "unresolved2024", "stub": True, "ref_source": "citation"}))
     bib = LP.bibliography_block(d)
-    assert bib.count("\\bibitem{") == 2, bib
+    assert bib.count("\\bibitem{") == 1, bib
     assert "\\bibitem{smith2020} Smith, J. (2020) A Study" in bib, bib
-    assert "\\bibitem{unresolved2024} \\textit{[unresolved: unresolved2024]}" in bib, bib
+    assert LP.uncite("see \\cite{unresolved2024}", LP.not_cited_keys(d)) == "see [unresolved2024]"
 
 
 def test_reference_section_ids_covers_section_and_its_content():

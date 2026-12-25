@@ -538,6 +538,9 @@ class LaTeXProjector(BaseProjector):
         # `resolve_xrefs` changes nothing, because `out` is joined with the
         # same "\n" that built it.
         body_text, self._xref_counts = _pipe.resolve_xrefs(doc, body_text)
+        # a bracket the bibliography never filled is the page's bracket, not a
+        # citation (author initials "[BC]"); see `_pipe.not_cited_keys`
+        body_text = _pipe.uncite(body_text, _pipe.not_cited_keys(doc))
 
         preamble = self._doc_preamble(meta)
         # T-0156 — the author's figures live with the author's source, and a

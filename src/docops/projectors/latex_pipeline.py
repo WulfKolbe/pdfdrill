@@ -1433,11 +1433,52 @@ def _bibitem(ref) -> str:
             + (" " + link if link else ""))
 
 
+def not_cited_keys(doc: Document) -> set:
+    """The keys of stub References in a document that HAS a bibliography.
+
+    A stub is made for every bracketed key at its first Citation, before the
+    bibliography fills it (010). Once the bibliography is read, a key it never
+    filled was not a citation: "Work by the second [BC] and sixth [JW]
+    authors" (author initials, lib:385081713e90) printed `\\cite{BC}` and a
+    `\\bibitem{BC} [unresolved]`. A document with no filled Reference at all
+    (a page cut from a paper) keeps its stubs: there the bibliography is
+    missing, not the entry."""
+    refs = [o for o in doc.objects.values() if o.type == "Reference"]
+    if not any(not r.props.get("stub") for r in refs):
+        return set()
+    return {str(r.props.get("citekey") or "").strip()
+            for r in refs if r.props.get("stub")} - {""}
+
+
+#: a plain `\\cite{k1,k2}` (not `_CITE_CMD`, the natbib normaliser's pattern)
+_CITE_KEYS = re.compile(r"\\cite\{([^{}]*)\}")
+
+
+def uncite(text: str, keys: set) -> str:
+    """`\\cite{K}` for a key in `keys` becomes the bracket the page prints,
+    "[K]"; in `\\cite{a,K}` only K leaves the command."""
+    if not keys:
+        return text
+
+    def one(m):
+        ks = [k.strip() for k in m.group(1).split(",")]
+        kept = [k for k in ks if k not in keys]
+        gone = [k for k in ks if k in keys]
+        if not gone:
+            return m.group(0)
+        out = ("\\cite{" + ",".join(kept) + "}") if kept else ""
+        return out + ("~" if out else "") + "[" + ", ".join(gone) + "]"
+    return _CITE_KEYS.sub(one, text)
+
+
 def bibliography_block(doc: Document) -> str:
     """A `thebibliography` environment from the model's Reference objects (empty
     string when there are none). References carrying full `bibtex` are emitted to
-    a `.bib` by `bib_database` instead; here we render the printed entries."""
-    refs = [o for o in doc.objects.values() if o.type == "Reference"]
+    a `.bib` by `bib_database` instead; here we render the printed entries.
+    A stub the bibliography never filled is no entry (`not_cited_keys`)."""
+    skip = not_cited_keys(doc)
+    refs = [o for o in doc.objects.values() if o.type == "Reference"
+            and str(o.props.get("citekey") or "").strip() not in skip]
     refs.sort(key=lambda o: str(o.props.get("citekey") or ""))
     items = [b for b in (_bibitem(r) for r in refs) if b]
     if not items:
