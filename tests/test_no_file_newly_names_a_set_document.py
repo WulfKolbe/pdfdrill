@@ -1,6 +1,10 @@
 """No tracked file names a set document (board, held-out, closed) it did not name on 2026-12-25 (coordinator,
 2026-12-25: a session developed a fix on a closed document's pages and named it in a comment; the names already in
-the repo stay, none are added). Skips where the group's set list is not on the machine (a fresh clone elsewhere)."""
+the repo stay, none are added). Skips where the group's set list is not on the machine (a fresh clone elsewhere).
+
+A file that is moved or renamed changes its pairs. Then the baseline may be regenerated without asking, provided the
+set of documents in it does not grow; the commit message gives the document count before and after (coordinator,
+2026-12-25). Any other regeneration only on the coordinator's word."""
 import os
 import sys
 

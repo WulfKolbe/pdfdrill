@@ -1508,6 +1508,8 @@ def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
     name = mathabx_name(fontname, cid)
     if name and m and m.group(1) == "matha":
         name = _MATHABX_AMS.get(name, name)
+    if name in _MATHABX_PLAIN:
+        return TexToken(_MATHABX_PLAIN[name], "atom", None, "corpus")
     return TexToken("\\" + name, "atom", "mathabx", "corpus") if name else None
 
 
@@ -1516,6 +1518,12 @@ def mathabx_token(fontname: str | None, cid: int) -> "TexToken | None":
 #: "A4-"A7: amssymb's \leqslant ...) and its \varleq \vargeq \nvarleq \nvargeq with a bar ("A8-"AB: amssymb's \leq ...).
 #: The judge restores amssymb's meanings after the page's package, so the package's own names drew the other glyph.
 #: The same four pairs pdfreader writes since 3e248fd (R-STREAM-68).
+#: mathabx names that amsmath + amssymb do not define, written as what they do define (ruling B: a reading is amssymb
+#: LaTeX). Only exact equivalents: mathabx's \coloneq is mathtools' \coloneqq, its \ldbrack stmaryrd's \llbracket,
+#: and neither package is loaded. A name with no exact equivalent (\widecheck, \vvvert, the corners) stays.
+_MATHABX_PLAIN = {"coloneq": ":=", "eqcolon": "=:", "divides": r"\mid", "notdivides": r"\nmid",
+                  "dotseq": r"\doteqdot", "ldbrack": r"[\![", "rdbrack": r"]\!]"}
+
 _MATHABX_AMS = {"leq": "leqslant", "geq": "geqslant", "nleq": "nleqslant", "ngeq": "ngeqslant",
                 "varleq": "leq", "vargeq": "geq", "nvarleq": "nleq", "nvargeq": "ngeq"}
 
