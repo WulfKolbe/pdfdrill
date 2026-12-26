@@ -19,6 +19,7 @@ from __future__ import annotations
 from docmodel.line_content import line_content
 
 import re
+from bisect import bisect_left, bisect_right
 from typing import Any, Optional
 
 from ..base_module import BaseModule
@@ -291,6 +292,55 @@ _NUMBERED_ROW_ENVS = _MULTI_EQ_ENVS | {"array"}
 _FENCED_ARRAY = re.compile(r"(?:\\left\s*[\(\[\|]|\\left\\[\{\|]|[\(\[]|\\\{)\s*$")
 
 
+#: How many numbers above and below a formula's band the pairing considers.
+#: Every number inside the band is a candidate; beyond it, a formula whose
+#: NEAR nearest numbers on each side are all taken gets none -- a number
+#: further away than that belongs to some other formula.
+NEAR_NUMBERS = 3
+
+
+def _near_numbers(nums, ys, ey, eys):
+    """The numbers a formula may pair with: those inside its band, and the
+    NEAR_NUMBERS nearest above and below it. `nums` sorted by height, `ys`
+    their heights; a binary search finds the band (no scan of the page)."""
+    lo, hi = (eys if eys is not None else (ey, ey))
+    a, b = bisect_left(ys, lo), bisect_right(ys, hi)
+    return nums[max(0, a - NEAR_NUMBERS):b + NEAR_NUMBERS]
+
+
+def _owners(formulas, numbers) -> dict:
+    """{formula index: [numbers it owns]} on one page, by a sweep down the page.
+
+    `formulas` are ((y0, y1), anchor, payload), `numbers` (y, text, id, xspan,
+    column). A number is owned by a formula whose box holds its height, in a
+    column not stated otherwise, the nearest across the page. Both lists are
+    sorted by height once; the formulas open at the number's height are the
+    only ones looked at, so the cost is the sort plus the overlap of formula
+    boxes, never formulas times numbers (code doctrine, 2026-12-26).
+    """
+    order = sorted(range(len(formulas)), key=lambda i: formulas[i][0][0])
+    active: list = []
+    nxt = 0
+    out: dict = {}
+    for n in sorted(numbers, key=lambda n: n[0]):
+        while nxt < len(order) and formulas[order[nxt]][0][0] <= n[0]:
+            active.append(order[nxt])
+            nxt += 1
+        active = [i for i in active if formulas[i][0][1] >= n[0]]
+        best = None
+        for i in active:
+            p = formulas[i][2]
+            if not _same_column(p.get("column"), n[4]):
+                continue
+            ex, nx = _xspan(p), n[3]
+            h = (max(0.0, nx[0] - ex[1], ex[0] - nx[1]) if ex and nx else 0.0)
+            if best is None or (h, i) < best:
+                best = (h, i)
+        if best:
+            out.setdefault(best[1], []).append(n)
+    return out
+
+
 def _same_column(a, b):
     """Two lines in one column, or a column not stated on either."""
     return a is None or b is None or a == b
@@ -352,9 +402,7 @@ def _rows_named(ys, top, height, weights):
         edges.append(edges[-1] + w * unit)
     at = []
     for y in ys:
-        i = 0
-        while i < len(weights) - 1 and y >= edges[i + 1]:
-            i += 1
+        i = min(len(weights) - 1, max(0, bisect_right(edges, y) - 1))
         if min(y - edges[i], edges[i + 1] - y) < 0.1 * (edges[i + 1] - edges[i]):
             return None
         at.append(i)
@@ -738,29 +786,15 @@ class EquationProcessor(BaseModule):
         # reading STATES decides before distance: a left-aligned formula ends far
         # from its own number at the column's edge, nearer to the other column's
         # formula, and two numbers swapped across the columns (docmodel-d3).
-        owner: dict = {}
-        for pg, ns in nums.items():
-            for n in ns:
-                best = None
-                for (y0, y1), a, p in eqs.get(pg, []):
-                    if not (y0 <= n[0] <= y1) or not _same_column(p.get("column"), n[4]):
-                        continue
-                    ex, nx = _xspan(p), n[3]
-                    h = (max(0.0, nx[0] - ex[1], ex[0] - nx[1]) if ex and nx else 0.0)
-                    if best is None or h < best[0]:
-                        best = (h, a)
-                if best:
-                    owner[n[2]] = best[1]
-
         plan: dict = {}
         for pg, here in eqs.items():
-            for (y0, y1), a, p in here:
+            owned = _owners(here, nums.get(pg, []))
+            for k, ((y0, y1), a, p) in enumerate(here):
                 # by position, then text; twins (the same number printed twice
                 # at one place) keep stream order. The whole tuple ended in the
                 # anchor's RANDOM id, so twins swapped from run to run and 12
                 # builds of one reading gave three models (docmodel-d3).
-                inside = sorted((n[:3] for n in nums.get(pg, [])
-                                 if y0 <= n[0] <= y1 and owner.get(n[2]) is a),
+                inside = sorted((n[:3] for n in owned.get(k, [])),
                                 key=lambda n: (n[0], n[1]))
                 if len(inside) < 2:
                     continue
@@ -880,10 +914,12 @@ class EquationProcessor(BaseModule):
 
         out: dict = {}
         for pg, eqs in eqs_by_page.items():
-            nums = nums_by_page.get(pg, [])
+            nums = sorted(nums_by_page.get(pg, []), key=lambda n: n[0])
+            ys = [n[0] for n in nums]
             pairs = sorted(
                 ((key(ey, exs, eys, ny, nxs, ec, nc), ea, ny, nt, na)
-                 for (ey, ea, exs, eys, ec) in eqs for (ny, nt, na, nxs, nc) in nums),
+                 for (ey, ea, exs, eys, ec) in eqs
+                 for (ny, nt, na, nxs, nc) in _near_numbers(nums, ys, ey, eys)),
                 key=lambda t: t[0],
             )
             used_num: set = set()
