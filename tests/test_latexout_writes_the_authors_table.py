@@ -60,7 +60,9 @@ def test_a_diagrams_words_are_not_printed_as_its_latex():
         doc.add(DocObject(type="Diagram", props={"page": 1, "flow_index": 0, "latex_code": code}))
         return LaTeXProjector(OperatorConfig(op="projector", classname="LaTeXProjector")).project(doc)
     words = one("UniMER\nNougat\nSyntax Error")
-    assert "Syntax Error" not in words and "\\begin{figure}" in words    # the float, not the picture's words
+    # not the picture's words; with no graphic and no caption not an empty float either, a comment line
+    # (an empty float queues: 726 on one reading ran out of float slots, 2026-12-25)
+    assert "Syntax Error" not in words and "no local crop" in words and "\\begin{figure}" not in words
     assert r"\draw (0,0)--(1,1);" in one(r"\draw (0,0)--(1,1);")            # drawing code is still written
 
 

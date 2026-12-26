@@ -1651,6 +1651,11 @@ class LaTeXProjector(BaseProjector):
         parts = ["\\begin{figure}[htbp]", "  \\centering"]
         img = self._crop_path(obj)
         own = "" if img else self._author_crop(obj)
+        if not (img or own or cap):
+            # NO GRAPHIC AND NO CAPTION IS NO FLOAT: an empty `figure` still
+            # queues, and 726 of them on one pdfreader reading (over docmodel-d3's
+            # 250 files) ran out of float slots, "Too many unprocessed floats"
+            return "%% figure with no local crop and no caption (page %s)" % p.get("page")
         if img:
             parts.append("  \\includegraphics[width=\\linewidth]{%s}" % img)
         elif own:

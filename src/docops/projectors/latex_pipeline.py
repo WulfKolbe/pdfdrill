@@ -1179,14 +1179,18 @@ def balance_math(text: str) -> str:
     unclosed inline-math span then swallows everything up to the next `\\section`
     ('Not allowed in LR mode'). Balance the delimiters PER BLOCK — append the
     missing `\\)` / `$` — so a malformed span stays inside its own paragraph."""
-    opens = len(re.findall(r"\\\(", text))
-    closes = len(re.findall(r"\\\)", text))
+    # by the parity of the backslash run: in a matrix row `\\\\(1+b)` the
+    # `\\\\` is a row break, not the `\\(` it ends with -- counted as an
+    # open, it got a `\\)` appended that closed nothing ("Bad math environment
+    # delimiter", a pdfreader reading over docmodel-d3's 250 files)
+    opens = len(re.findall(r"(?<!\\)(?:\\\\)*\\\(", text))
+    closes = len(re.findall(r"(?<!\\)(?:\\\\)*\\\)", text))
     if opens > closes:
         text = text + "\\)" * (opens - closes)
     elif closes > opens:
         text = "\\(" * (closes - opens) + text
     # `$` inline math: an odd count is unbalanced (ignore `\$` escaped dollars)
-    dollars = len(re.findall(r"(?<!\\)\$", text))
+    dollars = len(re.findall(r"(?<!\\)(?:\\\\)*\$", text))
     if dollars % 2:
         text = text + "$"
     return text
