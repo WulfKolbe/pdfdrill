@@ -285,6 +285,11 @@ _NUMBERED_ROW_ENVS = _MULTI_EQ_ENVS | {"array"}
 _FENCED_ARRAY = re.compile(r"(?:\\left\s*[\(\[\|]|\\left\\[\{\|]|[\(\[]|\\\{)\s*$")
 
 
+def _same_column(a, b):
+    """Two lines in one column, or a column not stated on either."""
+    return a is None or b is None or a == b
+
+
 def _xspan(p):
     """(left, right) of a line's region, or None."""
     r = p.get("region") or {}
@@ -647,19 +652,22 @@ class EquationProcessor(BaseModule):
                 t = normalize_equation_number(line_content(p))
                 if t:
                     nums.setdefault(pg, []).append(
-                        ((b[0] + b[1]) / 2.0, t, getattr(a, "id", a), _xspan(p)))
+                        ((b[0] + b[1]) / 2.0, t, getattr(a, "id", a), _xspan(p), p.get("column")))
 
         # A NUMBER IS INSIDE THE FORMULA IN ITS OWN COLUMN. Of the formulas whose
         # box holds its height, the nearest across the page owns it: on
         # lib:5d5336d78d87 p5 the left column's (7) stood at the height of the
         # right column's two-row `gathered`, which then faced three numbers for
-        # two rows, did not split, and lost (10) (docmodel-d3).
+        # two rows, did not split, and lost (10) (docmodel-d3). A column the
+        # reading STATES decides before distance: a left-aligned formula ends far
+        # from its own number at the column's edge, nearer to the other column's
+        # formula, and two numbers swapped across the columns (docmodel-d3).
         owner: dict = {}
         for pg, ns in nums.items():
             for n in ns:
                 best = None
                 for (y0, y1), a, p in eqs.get(pg, []):
-                    if not (y0 <= n[0] <= y1):
+                    if not (y0 <= n[0] <= y1) or not _same_column(p.get("column"), n[4]):
                         continue
                     ex, nx = _xspan(p), n[3]
                     h = (max(0.0, nx[0] - ex[1], ex[0] - nx[1]) if ex and nx else 0.0)
@@ -759,7 +767,7 @@ class EquationProcessor(BaseModule):
             if p.get("type") in self.EQ_TYPES:
                 if a in skip_eq:          # 823 — already split, row by row
                     continue
-                eqs_by_page.setdefault(pg, []).append((yc, a, x_span(p), y_span(p)))
+                eqs_by_page.setdefault(pg, []).append((yc, a, x_span(p), y_span(p), p.get("column")))
             elif p.get("type") == "equation_number":
                 t = normalize_equation_number(line_content(p))
                 if t and getattr(a, "id", a) not in skip_num:
@@ -767,28 +775,35 @@ class EquationProcessor(BaseModule):
                     # and an Anchor object round-trips as its repr, which then
                     # matches nothing.
                     nums_by_page.setdefault(pg, []).append(
-                        (yc, t, getattr(a, "id", a), x_span(p)))
+                        (yc, t, getattr(a, "id", a), x_span(p), p.get("column")))
 
-        def key(ey, exs, eys, ny, nxs):
+        def key(ey, exs, eys, ny, nxs, ec=None, nc=None):
             """A NUMBER BELONGS TO THE FORMULA IN ITS OWN COLUMN. By height alone,
             on a two-column page the number of the formula in the other column
             can be the nearer one: lib:5d5336d78d87 p5 printed (5) and (9)
             swapped, and 21 of 1,672 numbers on a line of their own in 898
             library files (7 files) came from the other column (docmodel-d3).
             A number within the formula's vertical band ranks by horizontal
-            distance; any other ranks after it, by height as before."""
-            in_band = eys is not None and eys[0] - 20 <= ny <= eys[1] + 20
+            distance; any other ranks after it, by height as before.
+
+            The band is the formula's own height, as `_split_plan` reads it. It
+            had 20 units of slack, and a line ending at the top edge of a formula
+            and standing over it (h = 0) beat the formula's own number beside it:
+            a library page numbered a formula with the output line above it
+            instead of its (57)."""
+            in_band = eys is not None and eys[0] <= ny <= eys[1]
+            other = 0 if _same_column(ec, nc) else 1      # a stated column first
             if in_band and exs and nxs:
                 h = max(0.0, nxs[0] - exs[1], exs[0] - nxs[1])
-                return (0, h, abs(ey - ny))
-            return (1, abs(ey - ny), 0.0)
+                return (other, 0, h, abs(ey - ny))
+            return (other, 1, abs(ey - ny), 0.0)
 
         out: dict = {}
         for pg, eqs in eqs_by_page.items():
             nums = nums_by_page.get(pg, [])
             pairs = sorted(
-                ((key(ey, exs, eys, ny, nxs), ea, ny, nt, na)
-                 for (ey, ea, exs, eys) in eqs for (ny, nt, na, nxs) in nums),
+                ((key(ey, exs, eys, ny, nxs, ec, nc), ea, ny, nt, na)
+                 for (ey, ea, exs, eys, ec) in eqs for (ny, nt, na, nxs, nc) in nums),
                 key=lambda t: t[0],
             )
             used_num: set = set()

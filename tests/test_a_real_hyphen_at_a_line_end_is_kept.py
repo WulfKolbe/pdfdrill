@@ -75,3 +75,15 @@ def test_a_paragraph_keeps_the_compound_and_joins_the_break(tmp_path):
     assert "grammarian" in text, text
     assert "Foo2Bar-baz3" in text, text
     assert not re.search(r"gram-? marian|pebblestrewn|thminute|Foo2Barbaz3", text), text
+
+
+def test_a_word_the_document_writes_whole_is_a_soft_break():
+    # Word and InDesign break words TeX would not; the document's own word decides
+    assert not real_hyphen("the two-dimen-", "sional case", frozenset({"dimensional"}))
+    assert real_hyphen("the two-dimen-", "sional case")
+
+
+def test_a_mark_after_the_right_piece_is_no_digit_of_the_word():
+    assert not real_hyphen("the evalua-", "tion1 shows")
+    assert not real_hyphen("the evalua-", "tion(3) shows")
+    assert not real_hyphen("on Ro-", "bust04 data")

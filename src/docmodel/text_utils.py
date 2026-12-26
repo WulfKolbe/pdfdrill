@@ -148,14 +148,20 @@ _HYPHENATED = re.compile(r"[^\W_][\w]*(?:-[^\W_][\w]*)+")
 _EDGE_PUNCT = "([{\"'`*_<"
 
 
+_WORD = re.compile(r"[^\W_]+")
+_MARK_TAIL = re.compile(r"[\d()\[\]]+$")
+
+
 def hyphen_compounds(texts) -> frozenset:
     """Every `left-right` pair the document writes with a hyphen INSIDE a line,
-    lowercased. A line's end is not inside it, so a break there is not counted."""
+    lowercased, and every word it writes (no hyphen in it). A line's end is not
+    inside a line, so a break there is not counted as a pair."""
     out = set()
     for t in texts:
         for m in _HYPHENATED.finditer(t or ""):
             parts = m.group(0).lower().split("-")
             out.update(f"{a}-{b}" for a, b in zip(parts, parts[1:]))
+        out.update(w.lower() for w in _WORD.findall(t or ""))
     return frozenset(out)
 
 
@@ -186,6 +192,12 @@ def real_hyphen(head: str, tail: str, compounds=frozenset()) -> bool:
         real hyphen.
       * the document writes the pair with a hyphen inside a line elsewhere
         (`coarse-grained`, `category-category`).
+
+    The TeX rule is evidence only for a TeX-set page: Word and InDesign do break
+    such words (stain-less-steel, two-dimen-sional, Ro-bust04 were 15 wrong keeps
+    of 329 on 898 library files, docmodel-d3). So it does not hold where the two
+    pieces joined are a word the document writes, and a digit closing the right
+    piece after letters (a footnote mark, `tion1`, `tion(3)`) is not part of it.
     """
     words = head.rstrip().split()
     nxt = tail.lstrip().split()
@@ -195,11 +207,16 @@ def real_hyphen(head: str, tail: str, compounds=frozenset()) -> bool:
     right = nxt[0].rstrip(".,;:!?)]}\"'`*_>")
     if not left or not right:
         return False
-    if "-" in left or "-" in right or any(c.isdigit() for c in left + right):
-        return True
     a = left.split("-")[-1].lower()
     b = right.split("-")[0].lower()
-    return f"{a}-{b}" in compounds
+    if f"{a}-{b}" in compounds:
+        return True
+    if _WORD.sub("", a + b) == "" and (a + b) in compounds:
+        return False
+    core = _MARK_TAIL.sub("", right)
+    if core.isalpha():
+        right = core
+    return "-" in left or "-" in right or any(c.isdigit() for c in left + right)
 
 
 def join_stated(prev: str, text: str, action: str,

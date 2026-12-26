@@ -53,3 +53,18 @@ def test_each_formula_takes_the_number_in_its_own_column():
 def test_a_two_row_block_splits_with_the_numbers_of_its_own_column():
     got = [it["refnum"] for it in _items()]
     assert "10" in got and "11" in got, got
+
+
+def test_a_stated_column_decides_before_distance():
+    # a left-aligned formula ends far from its own number at the column's edge,
+    # nearer to the formula of the other column
+    doc = Document()
+    ingest_lines_json(doc, {"pages": [{"page": 1, "image_id": "im-01", "lines": [
+        {"id": "a", "type": "math", "column": 1, "region": _r(230, 834, 397, 39), "text": r"\[ w = x \]"},
+        {"id": "n4", "type": "equation_number", "column": 1, "region": _r(982, 829, 45, 39), "text": "(4)"},
+        {"id": "b", "type": "math", "column": 2, "region": _r(1143, 761, 198, 105), "text": r"\[ y = z \]"},
+        {"id": "n6", "type": "equation_number", "column": 2, "region": _r(1895, 795, 47, 39), "text": "(6)"},
+    ]}]})
+    m = EquationProcessor(ModuleConfig(title="E", classname="E", proc_order=0), "T")
+    got = {it["latex"].strip()[:5]: it["refnum"] for it in m.find_items(doc)}
+    assert got.get("w = x") == "4" and got.get("y = z") == "6", got
