@@ -142,7 +142,68 @@ STATED_JOIN = {
 }
 
 
-def join_stated(prev: str, text: str, action: str) -> tuple[str, str, bool]:
+#: A hyphenated token inside one line: its adjacent parts are compounds the
+#: document spells with a hyphen.
+_HYPHENATED = re.compile(r"[^\W_][\w]*(?:-[^\W_][\w]*)+")
+_EDGE_PUNCT = "([{\"'`*_<"
+
+
+def hyphen_compounds(texts) -> frozenset:
+    """Every `left-right` pair the document writes with a hyphen INSIDE a line,
+    lowercased. A line's end is not inside it, so a break there is not counted."""
+    out = set()
+    for t in texts:
+        for m in _HYPHENATED.finditer(t or ""):
+            parts = m.group(0).lower().split("-")
+            out.update(f"{a}-{b}" for a, b in zip(parts, parts[1:]))
+    return frozenset(out)
+
+
+def doc_hyphen_compounds(doc, stream_name: str = "mathpix_lines") -> frozenset:
+    """`hyphen_compounds` of a document's line stream, computed once per build.
+    Kept as a plain attribute: it is no dataclass field, so the model file never
+    carries it."""
+    got = getattr(doc, "_hyphen_compounds", None)
+    if got is None:
+        from .line_content import line_content
+        st = doc.streams.get(stream_name)
+        got = hyphen_compounds(line_content(st.payload[a]) for a in st.anchors) if st else frozenset()
+        doc._hyphen_compounds = got
+    return got
+
+
+def real_hyphen(head: str, tail: str, compounds=frozenset()) -> bool:
+    r"""Is the hyphen ending `head` part of the word, though the line breaks there?
+
+    MathPix states `continues_line_no_hyphen` for every hyphen at a line's end,
+    real compounds included: on lib:5d5336d78d87 all 88 of them, so
+    state-of-the-art, low-resource and Cat2Type-node2vec lost their hyphen
+    (docmodel-d3). Two pieces of evidence, neither of them a dictionary:
+
+      * TeX does not hyphenate a word that already holds a hyphen or a digit;
+        it breaks such a word only at its own hyphen. `state-of-the-` + `art`,
+        `bert-` + `base-uncased`, `Cat2Type-` + `node2vec` are breaks at a
+        real hyphen.
+      * the document writes the pair with a hyphen inside a line elsewhere
+        (`coarse-grained`, `category-category`).
+    """
+    words = head.rstrip().split()
+    nxt = tail.lstrip().split()
+    if not words or not nxt or not words[-1].endswith("-"):
+        return False
+    left = words[-1][:-1].lstrip(_EDGE_PUNCT)
+    right = nxt[0].rstrip(".,;:!?)]}\"'`*_>")
+    if not left or not right:
+        return False
+    if "-" in left or "-" in right or any(c.isdigit() for c in left + right):
+        return True
+    a = left.split("-")[-1].lower()
+    b = right.split("-")[0].lower()
+    return f"{a}-{b}" in compounds
+
+
+def join_stated(prev: str, text: str, action: str,
+                compounds=frozenset(), prev_raw: str = "") -> tuple[str, str, bool]:
     """
     Splice `text` onto `prev` as `action` (a STATED_JOIN value) states.
 
@@ -170,6 +231,15 @@ def join_stated(prev: str, text: str, action: str) -> tuple[str, str, bool]:
     tail = text.lstrip()
     dropped = False
     if action == "drop_hyphen":
+        # MathPix's `text_display` has already eaten the hyphen its subtype
+        # says the break ate; the line's raw `text` (`prev_raw`) still has it.
+        raw = (prev_raw or head).rstrip()
+        if raw.endswith("-") and real_hyphen(raw, tail, compounds):
+            left = raw.split()[-1][:-1]
+            if not head.endswith("-") and head.endswith(left):
+                head += "-"
+            if head.endswith("-"):
+                return head, tail, False
         m = HYPHEN_TAIL.search(head)
         if m is not None:
             head = head[: m.start()] + m.group(1)
@@ -180,9 +250,10 @@ def join_stated(prev: str, text: str, action: str) -> tuple[str, str, bool]:
     return head, (" " + tail if tail else ""), False
 
 
-def join_stated_lines(parts, default=None) -> str:
+def join_stated_lines(parts, default=None, compounds=frozenset()) -> str:
     """
-    Join `(text, subtype)` continuation lines into one string.
+    Join `(text, subtype)` continuation lines into one string. A part may carry
+    a third element, the line's raw `text`, for `real_hyphen`.
 
     `subtype` decides via STATED_JOIN. Where it is absent `default` decides —
     a STATED_JOIN action, or a callable `(joined_so_far, next_text) -> action`
@@ -203,19 +274,24 @@ def join_stated_lines(parts, default=None) -> str:
     """
     out = ""
     started = False
-    for text, subtype in parts:
+    prev_raw = ""
+    for part in parts:
+        text, subtype = part[0], part[1]
+        raw = part[2] if len(part) > 2 else ""     # the line's raw `text`, when it differs
         if not text:
             continue
         if not started:
             out = text
             started = True
+            prev_raw = raw
             continue
+        before, prev_raw = prev_raw, raw
         action = STATED_JOIN.get(subtype or "")
         if action is None and default is not None:
             action = default(out, text) if callable(default) else default
         if action is None:
             out = out + " " + text
             continue
-        head, chunk, _ = join_stated(out, text, action)
+        head, chunk, _ = join_stated(out, text, action, compounds, before)
         out = head + chunk
     return out

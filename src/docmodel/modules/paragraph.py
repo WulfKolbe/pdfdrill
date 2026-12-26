@@ -26,7 +26,7 @@ from typing import Any, Optional
 
 from ..base_module import BaseModule
 from ..core import Document, DocObject, Realization
-from ..text_utils import STATED_JOIN, join_stated
+from ..text_utils import STATED_JOIN, doc_hyphen_compounds, join_stated
 
 
 # Lines that always break a paragraph but never contribute to it.
@@ -627,8 +627,11 @@ class ParagraphProcessor(BaseModule):
                 if action is None:
                     current["text"] += " " + text
                 else:
+                    prev_line = current["lines"][-2][2] if len(current["lines"]) > 1 else {}
                     head, chunk, dropped = join_stated(
-                        current["text"], text, action)
+                        current["text"], text, action,
+                        doc_hyphen_compounds(doc, self.LINES_STREAM),
+                        (prev_line or {}).get("text") or "")
                     current["text"] = head + chunk
                     if dropped:
                         current["soft_breaks_joined"] = (

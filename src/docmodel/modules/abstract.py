@@ -12,7 +12,7 @@ from typing import Any, Optional
 
 from ..base_module import BaseModule
 from ..core import Document, DocObject, Realization
-from ..text_utils import join_stated_lines
+from ..text_utils import doc_hyphen_compounds, join_stated_lines
 
 
 _BEGIN_RE = re.compile(r"\\begin\{abstract\}")
@@ -80,10 +80,10 @@ class AbstractProcessor(BaseModule):
                     if not child:
                         continue
                     parts.append((line_content(child),
-                                  child.get("subtype") or ""))
+                                  child.get("subtype") or "", child.get("text") or ""))
                 # 256/T-0010 — honour the stated join, as the paragraph
                 # composer does; an abstract hyphenates like any prose.
-                text = join_stated_lines(parts)
+                text = join_stated_lines(parts, compounds=doc_hyphen_compounds(doc, self.LINES_STREAM))
             else:
                 text = line_content(payload)
             text = _BEGIN_RE.sub("", text)
@@ -95,9 +95,10 @@ class AbstractProcessor(BaseModule):
                 "page": payload.get("_page"),
             })
         for run in text_fenced_abstracts(stream):
-            parts = [(line_content(stream.payload[a]), stream.payload[a].get("subtype") or "")
+            parts = [(line_content(stream.payload[a]), stream.payload[a].get("subtype") or "",
+                      stream.payload[a].get("text") or "")
                      for a in run if stream.payload[a].get("type") in _FENCE_PROSE]
-            text = join_stated_lines(parts)
+            text = join_stated_lines(parts, compounds=doc_hyphen_compounds(doc, self.LINES_STREAM))
             for rx in (_BEGIN_RE, _END_RE, _SECTION_RE):
                 text = rx.sub("", text)
             items.append({"anchor": run[0], "end": run[-1], "text": text.strip(),
