@@ -285,6 +285,13 @@ _NUMBERED_ROW_ENVS = _MULTI_EQ_ENVS | {"array"}
 _FENCED_ARRAY = re.compile(r"(?:\\left\s*[\(\[\|]|\\left\\[\{\|]|[\(\[]|\\\{)\s*$")
 
 
+def _xspan(p):
+    """(left, right) of a line's region, or None."""
+    r = p.get("region") or {}
+    x = r.get("top_left_x")
+    return None if x is None else (float(x), float(x) + float(r.get("width") or 0))
+
+
 def numbered_rows(latex: str, count: int) -> list[str]:
     r"""The rows of a block that prints `count` numbers inside its own box.
 
@@ -640,7 +647,26 @@ class EquationProcessor(BaseModule):
                 t = normalize_equation_number(line_content(p))
                 if t:
                     nums.setdefault(pg, []).append(
-                        ((b[0] + b[1]) / 2.0, t, getattr(a, "id", a)))
+                        ((b[0] + b[1]) / 2.0, t, getattr(a, "id", a), _xspan(p)))
+
+        # A NUMBER IS INSIDE THE FORMULA IN ITS OWN COLUMN. Of the formulas whose
+        # box holds its height, the nearest across the page owns it: on
+        # lib:5d5336d78d87 p5 the left column's (7) stood at the height of the
+        # right column's two-row `gathered`, which then faced three numbers for
+        # two rows, did not split, and lost (10) (docmodel-d3).
+        owner: dict = {}
+        for pg, ns in nums.items():
+            for n in ns:
+                best = None
+                for (y0, y1), a, p in eqs.get(pg, []):
+                    if not (y0 <= n[0] <= y1):
+                        continue
+                    ex, nx = _xspan(p), n[3]
+                    h = (max(0.0, nx[0] - ex[1], ex[0] - nx[1]) if ex and nx else 0.0)
+                    if best is None or h < best[0]:
+                        best = (h, a)
+                if best:
+                    owner[n[2]] = best[1]
 
         plan: dict = {}
         for pg, here in eqs.items():
@@ -649,7 +675,8 @@ class EquationProcessor(BaseModule):
                 # at one place) keep stream order. The whole tuple ended in the
                 # anchor's RANDOM id, so twins swapped from run to run and 12
                 # builds of one reading gave three models (docmodel-d3).
-                inside = sorted((n for n in nums.get(pg, []) if y0 <= n[0] <= y1),
+                inside = sorted((n[:3] for n in nums.get(pg, [])
+                                 if y0 <= n[0] <= y1 and owner.get(n[2]) is a),
                                 key=lambda n: (n[0], n[1]))
                 if len(inside) < 2:
                     continue
@@ -711,6 +738,16 @@ class EquationProcessor(BaseModule):
             top = r.get("top_left_y")
             return None if top is None else top + (r.get("height") or 0) / 2.0
 
+        def x_span(p):
+            r = p.get("region") or {}
+            x = r.get("top_left_x")
+            return None if x is None else (float(x), float(x) + float(r.get("width") or 0))
+
+        def y_span(p):
+            r = p.get("region") or {}
+            top = r.get("top_left_y")
+            return None if top is None else (float(top), float(top) + float(r.get("height") or 0))
+
         eqs_by_page: dict = {}
         nums_by_page: dict = {}
         for a in anchors:
@@ -722,7 +759,7 @@ class EquationProcessor(BaseModule):
             if p.get("type") in self.EQ_TYPES:
                 if a in skip_eq:          # 823 — already split, row by row
                     continue
-                eqs_by_page.setdefault(pg, []).append((yc, a))
+                eqs_by_page.setdefault(pg, []).append((yc, a, x_span(p), y_span(p)))
             elif p.get("type") == "equation_number":
                 t = normalize_equation_number(line_content(p))
                 if t and getattr(a, "id", a) not in skip_num:
@@ -730,22 +767,36 @@ class EquationProcessor(BaseModule):
                     # and an Anchor object round-trips as its repr, which then
                     # matches nothing.
                     nums_by_page.setdefault(pg, []).append(
-                        (yc, t, getattr(a, "id", a)))
+                        (yc, t, getattr(a, "id", a), x_span(p)))
+
+        def key(ey, exs, eys, ny, nxs):
+            """A NUMBER BELONGS TO THE FORMULA IN ITS OWN COLUMN. By height alone,
+            on a two-column page the number of the formula in the other column
+            can be the nearer one: lib:5d5336d78d87 p5 printed (5) and (9)
+            swapped, and 21 of 1,672 numbers on a line of their own in 898
+            library files (7 files) came from the other column (docmodel-d3).
+            A number within the formula's vertical band ranks by horizontal
+            distance; any other ranks after it, by height as before."""
+            in_band = eys is not None and eys[0] - 20 <= ny <= eys[1] + 20
+            if in_band and exs and nxs:
+                h = max(0.0, nxs[0] - exs[1], exs[0] - nxs[1])
+                return (0, h, abs(ey - ny))
+            return (1, abs(ey - ny), 0.0)
 
         out: dict = {}
         for pg, eqs in eqs_by_page.items():
             nums = nums_by_page.get(pg, [])
             pairs = sorted(
-                ((abs(ey - ny), ea, ny, nt, na)
-                 for (ey, ea) in eqs for (ny, nt, na) in nums),
+                ((key(ey, exs, eys, ny, nxs), ea, ny, nt, na)
+                 for (ey, ea, exs, eys) in eqs for (ny, nt, na, nxs) in nums),
                 key=lambda t: t[0],
             )
             used_num: set = set()
-            for _d, ea, ny, nt, na in pairs:
-                if ea in out or ny in used_num:
+            for _k, ea, ny, nt, na in pairs:
+                if ea in out or na in used_num:
                     continue
                 out[ea] = (nt, na)
-                used_num.add(ny)
+                used_num.add(na)
         return out
 
     @staticmethod
