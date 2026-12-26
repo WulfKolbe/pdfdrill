@@ -69,8 +69,8 @@ def test_a_gated_line_is_reported_not_run_and_never_omitted():
     is read from the OUTPUT, because predicting it with `preflight.blocks` was
     wrong about `pdfdrill nonsense-command` — unknown commands are "not exempt"
     and so look gated, while pdfdrill refuses them before the gate."""
-    assert acceptance._gate_reason(
-        "⛔ pdfdrill STOP: BLOCKED until you attest that you read the SKILL", 2)
+    from pdfdrill import preflight
+    assert acceptance._gate_reason(preflight.gate_message("model"), 2)
     assert acceptance._gate_reason("all fine", 0) is None
 
 

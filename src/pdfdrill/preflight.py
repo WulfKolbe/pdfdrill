@@ -7,22 +7,22 @@ so an LLM that skimmed or truncated the SKILL produces trusted-but-wrong results
 (wrong extraction route, duplicate equations, a directory stat'ed as a PDF). A CLI
 cannot force an LLM to read anything, so instead:
 
-1. SKILL.md ends with an ATTESTATION TOKEN — a checksum of the SKILL body, printed
-   as the last CONTENT line, immediately before the `PREFLIGHT-TOKEN:END` marker
-   that closes the region (the marker is the file's literal last line, and
-   `tail -1` therefore returns the marker, not the token: say "before the END
-   marker", never "the last line"). An LLM that read the whole SKILL sees the
-   token; one that truncated/skimmed never does.
-2. `pdfdrill preflight` prints the critical rules + a dep check and instructs the
-   LLM to run `pdfdrill preflight --ack <TOKEN>`.
-3. `--ack <TOKEN>` verifies the token against pdfdrill's own copy of the SKILL and
-   writes a session marker.
-4. BUILD/COST commands hard-stop without the marker; read-only bootstrap commands
-   (size/pdfinfo/doctor/help/config/skill/steps/plan/status/…) stay open so the
-   LLM can always reach `preflight` and discover the gate.
+THE TOKEN IS THE OWNER'S (owner, 2026-12-26). It used to be a checksum of the
+SKILL printed at the SKILL's end, so any reader of the file -- every agent
+session -- could ack the gate itself, and one did for months. Now:
+
+1. The SKILL carries no token. `pdfdrill preflight` prints the critical rules.
+2. The owner sets a token once with `pdfdrill preflight --set-token`, which reads
+   it from a terminal without echo (a person at a terminal, never a pipe) and
+   stores only its sha256, beside the marker.
+3. `--ack <TOKEN>` hashes the token and compares; a match writes a 24 h marker.
+4. BUILD/COST commands hard-stop for a non-interactive caller without the marker;
+   read-only bootstrap commands stay open. A person at a terminal is not gated
+   (owner, 2026-11-10).
 
 Escape hatch: `PDFDRILL_NO_PREFLIGHT=1` disables the gate (CI, tests, trusted
-automation); `PDFDRILL_PREFLIGHT_TOKEN=<token>` attests statelessly.
+automation; an agent names it in every acceptance line);
+`PDFDRILL_PREFLIGHT_TOKEN=<token>` attests statelessly with the owner's token.
 
 Pure stdlib. Spec: docs/superpowers/specs/2026-07-14-preflight-attestation-gate.md.
 """
@@ -63,9 +63,11 @@ EXEMPT = frozenset({
 
 # ── token ──────────────────────────────────────────────────────────────────
 
+_OWNER_HASH_NAME = "preflight-owner.sha256"
+
+
 def _strip_token_region(text: str) -> str:
-    """The SKILL body with the token region removed — the thing we hash (so the
-    token can be stable: it never hashes itself)."""
+    """The SKILL without the token region an older skillsync appended."""
     if TOKEN_BEGIN in text and TOKEN_END in text:
         pre = text[: text.index(TOKEN_BEGIN)]
         post = text[text.index(TOKEN_END) + len(TOKEN_END):]
@@ -73,29 +75,46 @@ def _strip_token_region(text: str) -> str:
     return text
 
 
-def compute_token(text: str) -> str:
-    """`DRILL-<8 hex>` checksum of the SKILL body (excluding the token region).
-    Trailing whitespace is normalised (`.rstrip()`) so render-time and verify-time
-    agree regardless of how the token block is spaced at the end of the file."""
-    body = _strip_token_region(text).rstrip().encode("utf-8")
-    return _TOKEN_PREFIX + hashlib.sha256(body).hexdigest()[:8]
-
-
 def render_token_block(text: str) -> str:
-    """Return `text` with a fresh token region appended/replacing the old one, so
-    the SKILL ends with the current attestation token (skillsync calls this)."""
-    stripped = _strip_token_region(text).rstrip() + "\n"
-    token = compute_token(text)
-    block = (f"\n{TOKEN_BEGIN}\n"
-             f"Attestation token — the line directly below, and the last line "
-             f"of this SKILL that is not an HTML comment (one closing comment "
-             f"follows it, so `tail -1` gives that comment and "
-             f"`tail -2 | head -1` gives the token). If you can read this, you "
-             f"read the whole file. Run `pdfdrill preflight --ack {token}` "
-             f"before any build/extract command.\n"
-             f"{token}\n"
-             f"{TOKEN_END}\n")
-    return stripped + block
+    """The SKILL with NO token in it (skillsync calls this). The token is the
+    owner's and lives in no file a session reads."""
+    return _strip_token_region(text).rstrip() + "\n"
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+
+
+def _owner_hash_path() -> Path:
+    return marker_dir() / _OWNER_HASH_NAME
+
+
+def owner_hash() -> str:
+    """sha256 of the owner's token, "" when none is set."""
+    try:
+        return _owner_hash_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def set_owner_token(token: str) -> bool:
+    """Store the sha256 of `token` (never the token). The CLI calls this only for
+    a person at a terminal; see `cli._do_preflight`."""
+    token = (token or "").strip()
+    if len(token) < 8:
+        return False
+    p = _owner_hash_path()
+    try:
+        p.write_text(_digest(token) + "\n", encoding="utf-8")
+        os.chmod(p, 0o600)
+    except OSError:
+        return False
+    return True
+
+
+def _matches(token: str) -> bool:
+    h = owner_hash()
+    return bool(h and token and _digest(token) == h)
 
 
 def skill_text() -> str:
@@ -119,7 +138,7 @@ def skill_path() -> Path | None:
     promised the command "prints the rules and where the SKILL is"). In the
     sandbox the caller's cwd is not the repo, there are two candidate copies —
     bundled and repo — and the one that counts is whichever this returns,
-    because `expected_token` hashes exactly that file.
+    because it is the file the rules are read from.
     """
     for d in (_BUNDLED, _REPO_SKILL):
         cand = d / "SKILL.md"
@@ -129,11 +148,6 @@ def skill_path() -> Path | None:
         except OSError:
             continue
     return None
-
-
-def expected_token() -> str:
-    """The token pdfdrill currently expects (from its own SKILL.md)."""
-    return compute_token(skill_text())
 
 
 # ── marker (attestation state) ───────────────────────────────────────────────
@@ -181,31 +195,35 @@ def _marker_path() -> Path:
 
 
 def attest(token: str) -> bool:
-    """Validate `token` against the expected token; on success write a session
-    marker and return True. Wrong token → False, no marker."""
-    if not token or token.strip() != expected_token():
+    """`token` against the owner's; on a match write a 24 h marker and return
+    True. No owner token set, or a wrong one -> False, no marker."""
+    if not _matches(token or ""):
         return False
     try:
         _marker_path().write_text(json.dumps(
-            {"token": token.strip(), "ts": int(time.time())}), encoding="utf-8")
+            {"sha": owner_hash(), "ts": int(time.time())}), encoding="utf-8")
     except OSError:
         return False
     return True
 
 
 def is_attested() -> bool:
-    """True if a valid, unexpired marker exists whose token still matches the
-    current SKILL (a SKILL change invalidates it → the LLM must re-read/attest).
-    `PDFDRILL_PREFLIGHT_TOKEN` env attests statelessly."""
+    """True if `PDFDRILL_PREFLIGHT_TOKEN` is the owner's token, or a marker
+    written by a matching ack is younger than 24 h. A marker from before the
+    token became the owner's (it holds a SKILL checksum, not the owner hash)
+    attests nothing."""
     env_tok = os.environ.get("PDFDRILL_PREFLIGHT_TOKEN")
-    if env_tok and env_tok.strip() == expected_token():
+    if env_tok and _matches(env_tok):
         return True
+    h = owner_hash()
+    if not h:
+        return False
     for path in (_marker_path(), _legacy_marker_path()):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if data.get("token") != expected_token():
+        if data.get("sha") != h:
             continue
         if (time.time() - float(data.get("ts", 0))) < _TTL_SECONDS:
             return True
@@ -322,15 +340,20 @@ def rules_card() -> str:
     return "\n".join(lines)
 
 
+#: The words every refusal carries; `acceptance` reads them in a command's output to
+#: report the line NOT RUN rather than failed.
+GATE_MARK = "BLOCKED by the preflight gate"
+
+
 def gate_message(cmd: str) -> str:
     return (
-        f"⛔ pdfdrill STOP: `{cmd}` is a build/extract command and is BLOCKED "
-        f"until you attest that you read the SKILL.\n\n"
+        f"⛔ pdfdrill STOP: `{cmd}` is a build/extract command, {GATE_MARK}: this "
+        f"caller is not a person at a terminal.\n\n"
         f"Why: pdfdrill output looks authoritative, so using it without the usage "
-        f"rules produces silently-WRONG results. Read the SKILL, then:\n"
-        f"  1. run `pdfdrill preflight`\n"
-        f"  2. read SKILL.md to the END — the token is the `DRILL-…` line just "
-        f"before the `PREFLIGHT-TOKEN:END` marker (`tail -1` returns the "
-        f"marker; the token is the line above it)\n"
-        f"  3. run `pdfdrill preflight --ack <TOKEN>`\n"
-        f"Then re-run your command. (Automation may set PDFDRILL_NO_PREFLIGHT=1.)")
+        f"rules produces silently-WRONG results. Read the SKILL "
+        f"(`pdfdrill preflight` prints where it is and the critical rules).\n"
+        f"Then either:\n"
+        f"  - automation: set PDFDRILL_NO_PREFLIGHT=1 and say so wherever you "
+        f"report the result, or\n"
+        f"  - the owner: `pdfdrill preflight --ack <TOKEN>` with the owner's token "
+        f"(it is in no file; an agent never acks).")

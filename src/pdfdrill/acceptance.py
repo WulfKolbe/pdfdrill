@@ -112,14 +112,15 @@ LINES: list[dict] = [
 #: refuses an unknown command BEFORE the gate and answers "Unknown command" --
 #: which is exactly what A4 checks. A runner that predicts the program can be
 #: wrong about the program; one that reads its output cannot.
-GATE_MARK = "BLOCKED until you attest"
+from .preflight import GATE_MARK            # one phrase, written and read in one place
 
 
 def _gate_reason(out: str, code: int) -> str | None:
     """The reason this line did not really run, read from what it printed."""
     if GATE_MARK in out:
-        return ("preflight gate: BLOCKED until a token is attested, per working "
-                "directory (owner decision open — OWNER-TESTS.md §D)")
+        return ("preflight gate: a non-interactive caller without the owner's ack "
+                "(a person at a terminal is not gated; automation names "
+                "PDFDRILL_NO_PREFLIGHT=1)")
     return None
 
 

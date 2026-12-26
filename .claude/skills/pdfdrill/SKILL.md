@@ -38,24 +38,25 @@ command -v gs && command -v pdftotext || bash bootstrap.sh --required
 - `bash bootstrap.sh` without `--required` also installs LaTeX (large, several
   minutes), needed only for `svg`, `latexbook` and `standalone`.
 
-## ⛔ MANDATORY PREFLIGHT — do this before ANY build/extract command
+## ⛔ PREFLIGHT — read this before ANY build/extract command
 
 pdfdrill's output reads as authoritative, so using it **without** the rules
 below silently produces WRONG results (bad extraction route, duplicated
-equations, a directory treated as a PDF). To make that impossible, build/extract
-commands (`model`, `mathpix`, `latex`, `tiddlers`, `semantic`, `make`, …) are
-**HARD-BLOCKED** until you attest that you read this SKILL:
+equations, a directory treated as a PDF). Build/extract commands (`model`,
+`mathpix`, `latex`, `tiddlers`, `semantic`, `make`, …) run by a script or an
+agent are **HARD-BLOCKED**:
 
-1. Run **`pdfdrill preflight`** (it prints the critical rules + checks the env).
-2. Read this SKILL **to its very last line** — it ends with an attestation token
-   `DRILL-xxxxxxxx` (a checksum of this file: if you can quote it, you read it all).
-3. Run **`pdfdrill preflight --ack DRILL-xxxxxxxx`** with that exact token.
+1. Run **`pdfdrill preflight`** (it prints the critical rules, checks the env
+   and says where this SKILL is). Read this SKILL.
+2. An agent or a script then sets **`PDFDRILL_NO_PREFLIGHT=1`** and names it
+   wherever it reports the result.
+3. **An agent never runs `pdfdrill preflight --ack`.** The token is the owner's,
+   set with `pdfdrill preflight --set-token` at a terminal, and it is in no file.
 
-Only then do build/extract commands run. Read-only commands (`size`, `pdfinfo`,
-`doctor`, `status`, `config`, `steps`, `plan`) stay open so you can bootstrap.
-Trusted automation/CI may set `PDFDRILL_NO_PREFLIGHT=1` to skip the gate.
+A person typing at a terminal is not gated. Read-only commands (`size`,
+`pdfinfo`, `doctor`, `status`, `config`, `steps`, `plan`) stay open.
 
-**The distilled rules the token attests you have read:**
+**The distilled rules:**
 1. Pass an identifier (path / https URL / bare arXiv id) as `<pdf>`; pdfdrill
    downloads + resolves it. NEVER `curl`/`wget`/`tar`/`unzip` a PDF or e-print.
 2. Start shallow (`size`, `pdfinfo`, `links`, `abstract`) before a model; escalate
@@ -487,7 +488,7 @@ _Generated from `commands.yaml` by skillsync. Edit the manifest, not this sectio
 |---|---|
 | `pdfdrill acceptance` | Run the OWNER-TESTS.md one-line commands and check them: bare commands, bare document ids, no paths and no flags, each with what must appear plus a time budget where the defect was slowness rather than a wrong answer (md was 476 s and byte-correct). A gated line is reported NOT RUN with its reason, never omitted. Proves the PROGRAM, where pytest proves the code. Give a line id (A1, B3) or a group letter to run a subset. |
 | `pdfdrill doctor` | Requirement check: system tools (poppler/ghostscript/LaTeX+dvisvgm), Python deps, API keys, the free layout detector, plus the apt-get fix line. No OCR engine is checked for, because none is installed or wanted (docs/LANES.md). |
-| `pdfdrill preflight <token> [--ack]` | MANDATORY first step. Prints the critical usage rules + an env check; build/extract commands are hard-blocked until you attest you read the SKILL via `preflight --ack <TOKEN>` (the token is the `DRILL-…` line at the very END of the SKILL — the LAST line that is not an HTML comment. `tail -1` returns the closing comment marker, so the token is the line above it, and `tail -2 \| head -1` is it. Read-only commands stay open. Automation may set PDFDRILL_NO_PREFLIGHT=1. |
+| `pdfdrill preflight [--ack] [--set-token]` | First step. Prints the critical usage rules, an env check and where the SKILL is. A person at a terminal is not gated; build/extract commands from a script or an agent are blocked unless PDFDRILL_NO_PREFLIGHT=1 is set (named wherever the result is reported) or the owner acked with `preflight --ack <TOKEN>`. The token is the owner's, set with `preflight --set-token` at a terminal, and is in no file; an agent never acks. Read-only commands stay open. |
 | `pdfdrill config [--init] [--json] [--download-dir] [--library-root]` | Show / init / set the config FILE (not CLI flags): download_dir (where URL/arXiv downloads land) + library_root (the git folder holding one self-contained folder per drilled doc). --init; --json; --download-dir [DIR]; --library-root DIR |
 | `pdfdrill relocate <paths> [--apply] [--library] [--no-prefix]` | Bring a library to the canonical layout, in two migrations. (1) scattered → folder: <library>/<stem>/ holding the PDF + every X.* sibling + the flattened X.pdf.drill/ blobs (X.pdf.drill.json → X.drill.json). (2) id → host.id: <library>/1702.0234/ becomes vixra.1702.0234/, the files inside renamed with it and pdfdrill-downloads.json repointed — a bare id names a viXra e-print and a pre-2015 arXiv paper equally well (805/806). The archive comes from the id SHAPE first (arithmetic), then the download URL, then the sidecar last (it is derived, and nine sidecars here name the wrong archive); unprovable ids are skipped, never guessed. --no-prefix runs only (1). Dry-run by default; --apply moves. Collision-safe + idempotent. |
 | `pdfdrill artifacts <pdf> [--all] [--json]` | List the openable files in the doc's drill folder (report.html, the extracted <bibkey>.md, tiddlers/semantic/llm *.json/*.txt, SVGs) with paths — clickable in the drillui Outputs panel. Giant model JSON hidden unless --all. ALSO lists the projections NOT generated yet, each with the command that makes it: what is missing is as much a fact about the document as what is there, and it is the half a caller cannot learn by looking. --json for both lists machine-readable, which is what the drillui panel and an agent driving a reading list read. (`status` also lists them.) |
@@ -720,8 +721,3 @@ _Generated from `commands.yaml` by skillsync. Edit the manifest, not this sectio
 | `pdfdrill figpairs <pdf> [--json]` | 340: harvest the hand-edited figure pairings out of report.tex. The image table's Author-source column ships holding the MathPix crop's own path; a row where a person typed the author's figure file over it is a pair, and it is recorded once in <stem>.figpairs.json so nothing downstream re-derives a join that measured 4 correct of 62. Contested rows -- one crop several rows share -- are marked, since a person sees at a glance what no rule can. |
 
 <!-- COMMANDS:END -->
-
-<!-- PREFLIGHT-TOKEN:BEGIN -->
-Attestation token — the line directly below, and the last line of this SKILL that is not an HTML comment (one closing comment follows it, so `tail -1` gives that comment and `tail -2 | head -1` gives the token). If you can read this, you read the whole file. Run `pdfdrill preflight --ack DRILL-d709705d` before any build/extract command.
-DRILL-d709705d
-<!-- PREFLIGHT-TOKEN:END -->

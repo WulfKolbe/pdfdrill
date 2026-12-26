@@ -115,8 +115,8 @@ def main():
             print(f"Unknown command: {cmd}. Run `pdfdrill help` for usage.", file=sys.stderr)
             return 1
 
-    # PREFLIGHT HARD STOP: a build/extract command is refused until the LLM has
-    # attested it read the SKILL (`pdfdrill preflight --ack <TOKEN>`), so it can't
+    # PREFLIGHT HARD STOP: a build/extract command from a non-interactive caller
+    # is refused unless the owner acked (`pdfdrill preflight --ack <TOKEN>`), so it can't
     # silently produce trusted-but-wrong output from a half-read SKILL. Read-only
     # bootstrap commands stay open. Bypass with PDFDRILL_NO_PREFLIGHT=1.
     try:
@@ -759,32 +759,43 @@ def _do_artifacts(args):
 
 
 def _do_preflight(args):
-    """pdfdrill preflight [--ack <TOKEN>] — the mandatory first step. No arg:
-    print the critical rules + how to attest. `--ack <TOKEN>`: acknowledge that
-    you read the whole SKILL (the token is the `DRILL-…` line just before the
-    `PREFLIGHT-TOKEN:END` marker that ends it) → unlocks build/extract
-    commands for this session."""
+    """pdfdrill preflight [--ack <TOKEN>] [--set-token] — the first step. No arg:
+    print the critical rules and where the SKILL is. `--ack <TOKEN>`: the OWNER's
+    token unlocks build/extract commands for a non-interactive caller for 24 h.
+    `--set-token`: the owner sets that token, typed at a terminal without echo.
+
+    The token used to be a checksum printed at the end of the SKILL, so every
+    agent that read the file could ack, and one did; it is the owner's now
+    (owner, 2026-12-26). An agent uses PDFDRILL_NO_PREFLIGHT=1 and names it."""
     from . import preflight as pf
-    # accept `--ack TOKEN`, `--ack=TOKEN`, or a bare DRILL-… token positional
+    if "--set-token" in args:
+        if not pf.interactive():
+            return ("✗ --set-token reads the token from a person at a terminal; "
+                    "this caller is not one. Nothing changed.")
+        import getpass
+        t1 = getpass.getpass("owner preflight token (8+ characters, not shown): ")
+        t2 = getpass.getpass("again: ")
+        if t1 != t2:
+            return "✗ the two entries differ. Nothing changed."
+        if not pf.set_owner_token(t1):
+            return "✗ token too short (8+ characters) or not writable. Nothing changed."
+        return "✓ owner token set (its sha256 is stored, not the token)."
+    # accept `--ack TOKEN` or `--ack=TOKEN`
     token = None
     for i, a in enumerate(args):
         if a == "--ack" and i + 1 < len(args):
             token = args[i + 1]
         elif a.startswith("--ack="):
             token = a.split("=", 1)[1]
-        elif a.startswith("DRILL-"):
-            token = a
     if token:
         if pf.attest(token):
             return ("✓ preflight attested — build/extract commands unlocked for "
-                    "this session (24h). You confirmed you read the SKILL.")
-        return ("✗ preflight NOT attested: wrong token. The token is the "
-                "`DRILL-…` line at the END of SKILL.md, just before the "
-                "`PREFLIGHT-TOKEN:END` marker — `tail -1` returns that marker, "
-                "so the token is the line ABOVE it. Read the whole file, then "
-                "run `pdfdrill preflight --ack <TOKEN>` with that exact "
-                "value.\n"
-                f"(expected form: {pf.expected_token()[:6]}…)")
+                    "non-interactive callers for 24 h.")
+        if not pf.owner_hash():
+            return ("✗ preflight NOT attested: no owner token is set. The owner "
+                    "sets one with `pdfdrill preflight --set-token` at a terminal. "
+                    "Automation sets PDFDRILL_NO_PREFLIGHT=1 and names it.")
+        return "✗ preflight NOT attested: that is not the owner's token."
     lines = [pf.rules_card(), ""]
     # a quick env sanity line (full check: `pdfdrill doctor`)
     import importlib.util as _u
@@ -793,26 +804,20 @@ def _do_preflight(args):
     lines.append("env: " + ("all core Python deps present"
                             if not miss else f"MISSING core deps: {', '.join(miss)} "
                             f"— run `pdfdrill doctor` / `bash bootstrap.sh`"))
-    # WHERE the SKILL is, not just that there is one. The old text said "read
-    # SKILL.md to the END" and left the reader to find it, while QUICKSTART
-    # said this command "prints the rules and where the SKILL is" — it did not
-    # (an auditing session, finding H). It matters more than it looks: the
-    # token is a hash of ONE file, pdfdrill prefers its BUNDLED copy over the
-    # repo's, and a reader who attests from the other copy gets "wrong token"
-    # with nothing to go on.
+    # WHERE the SKILL is, not just that there is one (an auditing session,
+    # finding H): pdfdrill prefers its bundled copy over the repo's.
     _sk = pf.skill_path()
     lines += [
         "",
-        "TO PROCEED: read the SKILL to its END —",
+        "TO PROCEED: read the SKILL —",
         f"  {_sk}" if _sk else "  (no SKILL.md found beside this install — "
                                "`pdfdrill skill --check`)",
-        "The token is the `DRILL-…` line just before the `PREFLIGHT-TOKEN:END`",
-        "marker — `tail -1` returns the marker, so the token is the line above",
-        f"it (`tail -3 {_sk}` shows both)." if _sk else "it.",
         "",
-        "then run:  pdfdrill preflight --ack <TOKEN>",
-        "Build/extract commands (model, mathpix, latex, tiddlers, …) are BLOCKED",
-        "until you do. Read-only commands (size, pdfinfo, doctor, status) are open.",
+        "A person typing at a terminal is not gated. Build/extract commands",
+        "(model, mathpix, latex, tiddlers, …) from a script or an agent are",
+        "BLOCKED unless PDFDRILL_NO_PREFLIGHT=1 is set (name it wherever you",
+        "report the result) or the owner has acked with the owner's token.",
+        "Read-only commands (size, pdfinfo, doctor, status) are open.",
     ]
     return "\n".join(lines)
 

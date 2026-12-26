@@ -71,4 +71,4 @@ def test_the_advice_runs_as_root_without_sudo(monkeypatch):
 def test_the_message_and_the_skill_name_the_command():
     assert "bootstrap.sh --required" in pdf_reading.gs_missing_message()
     skill = (ROOT / ".claude/skills/pdfdrill/SKILL.md").read_text(encoding="utf-8")
-    assert skill.index("bootstrap.sh --required") < skill.index("MANDATORY PREFLIGHT")
+    assert skill.index("bootstrap.sh --required") < skill.index("## ⛔ PREFLIGHT")

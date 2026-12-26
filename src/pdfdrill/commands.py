@@ -3589,16 +3589,11 @@ def _doctor_storage_and_gate() -> list[str]:
                 out.append(f"  [GATE] NOT attested — every build/extract command "
                            f"refuses until it is.")
                 out.append(f"         marker would be written to {marker}")
-                # A SEVENTH PLACE WITH THE WRONG INSTRUCTION. 905n fixed six;
-                # this one was in `doctor`, which is the command a stuck user
-                # runs first. The SKILL's literal last line is the
-                # `PREFLIGHT-TOKEN:END` comment, so "to its last line" (like
-                # `tail -1`) hands over the marker and the ack is refused.
-                out.append(f"         fix: `pdfdrill preflight`, then read the "
-                           f"`DRILL-…` line just above the "
-                           f"`PREFLIGHT-TOKEN:END` marker at the end of "
-                           f"SKILL.md (`tail -3` shows it; `tail -1` is the "
-                           f"marker), then `pdfdrill preflight --ack <TOKEN>`")
+                # the token is the OWNER's (2026-12-26) and in no file, so the
+                # fix offered to whoever is stuck is the named bypass
+                out.append(f"         fix: a person at a terminal is not gated; "
+                           f"the owner acks with `pdfdrill preflight --ack <TOKEN>` "
+                           f"(set with --set-token);")
                 out.append(f"         or export PDFDRILL_NO_PREFLIGHT=1 (drillui: "
                            f"set it before `bun run tools/drillui_bridge.ts`)")
         except Exception as e:                           # noqa: BLE001

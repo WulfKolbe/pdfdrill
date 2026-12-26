@@ -1,11 +1,11 @@
 """
-Preflight attestation gate: an LLM that did not read the SKILL to the end cannot
-run pdfdrill's build/cost commands, so it can't silently produce trusted-but-wrong
-output. Proof-of-reading = a token printed as the LAST line of SKILL.md
-(catches truncation/skimming); the gate blocks build/cost commands until the LLM
-acknowledges that token; read-only bootstrap commands stay open.
+Preflight gate: build/cost commands from a non-interactive caller are blocked
+unless PDFDRILL_NO_PREFLIGHT=1 is set or the OWNER acked with the owner's token;
+read-only bootstrap commands stay open.
 
-See docs/superpowers/specs/2026-07-14-preflight-attestation-gate.md.
+The token used to be a checksum printed at the end of SKILL.md, so every agent
+that read the file could ack the gate itself. Owner, 2026-12-26: the token is the
+owner's, set at a terminal, and stored only as a sha256 -- it is in no file.
 """
 import sys
 from pathlib import Path
@@ -17,61 +17,49 @@ from pdfdrill import preflight as PF
 
 SKILL = """# pdfdrill
 Some prose the LLM must read.
-- rule one
-- rule two
 
 <!-- PREFLIGHT-TOKEN:BEGIN -->
-Attestation token (last line — prove you read to here): DRILL-PLACEHOLDER
+Attestation token: DRILL-0123abcd
 <!-- PREFLIGHT-TOKEN:END -->
 """
 
 
-def test_token_is_deterministic_and_ignores_its_own_region():
-    t1 = PF.compute_token(SKILL)
-    # re-rendering the token block must not change the computed token (the token
-    # region is excluded from the hash — otherwise it could never be stable)
-    rendered = PF.render_token_block(SKILL)
-    assert PF.compute_token(rendered) == t1
-    assert t1.startswith("DRILL-") and len(t1) == len("DRILL-") + 8
+def test_render_writes_no_token_into_the_skill():
+    out = PF.render_token_block(SKILL)
+    assert "DRILL-" not in out and PF.TOKEN_BEGIN not in out and "prose the LLM must read" in out
 
 
-def test_render_writes_the_token_as_last_meaningful_line():
-    rendered = PF.render_token_block(SKILL)
-    token = PF.compute_token(rendered)
-    assert token in rendered
-    assert rendered.rstrip().endswith(PF.TOKEN_END)          # region closes the file
-    # the token line inside the region carries the real token
-    assert any(token in line for line in rendered.splitlines())
-
-
-def test_skill_change_changes_token():
-    changed = SKILL.replace("rule two", "rule two — NEW important rule")
-    assert PF.compute_token(changed) != PF.compute_token(SKILL)
-
-
-def test_attest_roundtrip_and_wrong_token(tmp_path, monkeypatch):
-    rendered = PF.render_token_block(SKILL)
-    token = PF.compute_token(rendered)
-    monkeypatch.setattr(PF, "skill_text", lambda: rendered)
+def test_attest_needs_the_owners_token(tmp_path, monkeypatch):
     monkeypatch.setattr(PF, "marker_dir", lambda: tmp_path)
+    monkeypatch.delenv("PDFDRILL_PREFLIGHT_TOKEN", raising=False)
+    assert PF.attest("anything-at-all") is False             # no owner token set: nothing attests
+    assert PF.set_owner_token("short") is False              # 8+ characters
+    assert PF.set_owner_token("loom-and-shuttle") is True
+    assert "loom-and-shuttle" not in (tmp_path / "preflight-owner.sha256").read_text()
     assert PF.is_attested() is False
-    assert PF.attest("DRILL-wrong0") is False                # wrong token → no marker
-    assert PF.is_attested() is False
-    assert PF.attest(token) is True                          # correct token → attested
+    assert PF.attest("DRILL-0123abcd") is False              # a SKILL-style token is no longer it
+    assert PF.attest("loom-and-shuttle") is True
     assert PF.is_attested() is True
 
 
-def test_attestation_invalidated_when_skill_changes(tmp_path, monkeypatch):
-    rendered = PF.render_token_block(SKILL)
-    token = PF.compute_token(rendered)
-    monkeypatch.setattr(PF, "skill_text", lambda: rendered)
+def test_an_old_skill_checksum_marker_attests_nothing(tmp_path, monkeypatch):
+    import json, time
     monkeypatch.setattr(PF, "marker_dir", lambda: tmp_path)
-    PF.attest(token)
-    assert PF.is_attested() is True
-    # SKILL changes → old marker token no longer matches → must re-attest
-    monkeypatch.setattr(PF, "skill_text",
-                        lambda: PF.render_token_block(SKILL.replace("rule two", "rule 2 CHANGED")))
+    monkeypatch.setattr(PF, "_legacy_marker_path", lambda: tmp_path / "none.json")
+    monkeypatch.delenv("PDFDRILL_PREFLIGHT_TOKEN", raising=False)
+    (tmp_path / ".pdfdrill-preflight.json").write_text(
+        json.dumps({"token": "DRILL-0123abcd", "ts": int(time.time())}))
+    PF.set_owner_token("loom-and-shuttle")
     assert PF.is_attested() is False
+
+
+def test_the_env_token_is_the_owners_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(PF, "marker_dir", lambda: tmp_path)
+    PF.set_owner_token("loom-and-shuttle")
+    monkeypatch.setenv("PDFDRILL_PREFLIGHT_TOKEN", "DRILL-0123abcd")
+    assert PF.is_attested() is False
+    monkeypatch.setenv("PDFDRILL_PREFLIGHT_TOKEN", "loom-and-shuttle")
+    assert PF.is_attested() is True
 
 
 def test_gate_blocks_build_allows_bootstrap():
@@ -88,20 +76,11 @@ def test_env_bypass(monkeypatch):
     assert PF.enforced() is False                            # gate disabled entirely
 
 
-def test_bundled_skill_token_is_not_stale():
-    """Drift gate: the token printed in the real bundled SKILL.md must equal the
-    checksum pdfdrill recomputes from it — i.e. `skillsync` was re-run after any
-    SKILL edit. A stale token would make the whole SKILL unattestable."""
+def test_the_bundled_skill_holds_no_token():
     text = PF.skill_text()
     assert text, "no bundled SKILL.md found"
-    assert PF.TOKEN_BEGIN in text and PF.TOKEN_END in text, "SKILL has no token block"
-    printed = None
-    for line in text.splitlines():
-        if line.strip().startswith("DRILL-") and len(line.strip()) == len("DRILL-") + 8:
-            printed = line.strip()
-    assert printed == PF.expected_token(), (
-        f"stale token: SKILL prints {printed}, checksum is {PF.expected_token()} "
-        f"— re-run `python3 tools/skillsync.py all .`")
+    import re
+    assert not re.search(r"DRILL-[0-9a-f]{8}", text) and PF.TOKEN_BEGIN not in text
 
 
 if __name__ == "__main__":

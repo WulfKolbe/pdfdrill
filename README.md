@@ -71,19 +71,18 @@ patch; `--check` compares and changes nothing. `pdfdrill doctor` lists it.
 
 `size`, `route`, `links`, `doctor` and the other read-only commands answer
 immediately. **Everything that BUILDS — `model`, `report`, `inspect`, `md`,
-`drill`, … — is blocked until you attest that you read the SKILL**, because
-pdfdrill prose looks authoritative and is silently wrong when used without the
-usage rules:
+`drill`, … — is blocked for a script or an agent**, because pdfdrill prose looks
+authoritative and is silently wrong when used without the usage rules. A person
+typing at a terminal is not gated.
 
 ```bash
 pdfdrill preflight                            # the rules, and where the SKILL is
-tail -3 .claude/skills/pdfdrill/SKILL.md      # the DRILL-… token, ABOVE the END marker
-pdfdrill preflight --ack DRILL-xxxxxxxx       # the token you just read
+PDFDRILL_NO_PREFLIGHT=1 pdfdrill model x.pdf  # automation that has read them; say so in its report
 ```
 
-The token is a checksum of the SKILL body and changes whenever the SKILL does, so
-read it from the file. Automation that has read the rules sets
-`PDFDRILL_NO_PREFLIGHT=1`. Full walk-through: **QUICKSTART.md**.
+`pdfdrill preflight --ack <TOKEN>` takes the owner's token, which the owner sets
+once with `pdfdrill preflight --set-token` at a terminal; it is in no file, and an
+agent never acks. Full walk-through: **QUICKSTART.md**.
 
 ## Quick start
 

@@ -17,30 +17,23 @@ pdfdrill doctor            # confirm: present/missing tools + Python deps + keys
 Not on Debian/Ubuntu? `bootstrap.sh` prints the exact packages; install the
 equivalents, then `pip install -e .`.
 
-## Unlock the build commands (once per machine, for 24 hours)
+## The build commands and the preflight gate
 
 `size`, `route` and `doctor` answer immediately. **Every build/extract command —
-`model`, `report`, `inspect`, `md`, `drill`, … — is BLOCKED until you attest that
-you read the SKILL**, because pdfdrill output looks authoritative and is silently
-wrong when it is used without the usage rules. One ack covers every directory
-on this machine for 24 hours — the marker is per-user state, not per-folder
-(before 2026-10-22 it was written into the download folder, or, when there was
-none, into whatever directory you happened to run from):
+`model`, `report`, `inspect`, `md`, `drill`, … — is blocked for a script or an
+agent**, because pdfdrill output looks authoritative and is silently wrong when it
+is used without the usage rules. A person typing at a terminal is not gated.
 
 ```bash
 pdfdrill preflight                            # prints the rules and where the SKILL is
-tail -3 .claude/skills/pdfdrill/SKILL.md      # the token: the DRILL-… line, above the END marker
-pdfdrill preflight --ack DRILL-xxxxxxxx       # paste the token you just read
+PDFDRILL_NO_PREFLIGHT=1 pdfdrill model x.pdf  # automation that has read them; it says so in its report
 ```
 
-`tail -1` gives you the `<!-- PREFLIGHT-TOKEN:END -->` marker, not the token —
-the token is the line above it, which is why the command above asks for three.
-
-The token is a checksum of the SKILL body, so it CHANGES whenever the SKILL
-changes. No token is written on this page on purpose — read it from the file,
-and do not pipe `tail` straight into `--ack`, because the whole point of the
-gate is that something read the rules. Automation that has read them once sets
-`PDFDRILL_NO_PREFLIGHT=1` instead.
+`pdfdrill preflight --ack <TOKEN>` unlocks non-interactive callers for 24 hours
+with the OWNER's token. The owner sets it once with `pdfdrill preflight
+--set-token`, typed at a terminal without echo; only its sha256 is stored. It is
+in no file, and an agent never acks (owner, 2026-12-26: the token used to be a
+checksum printed at the end of the SKILL, so every reader of the file could ack).
 
 ## Drill a paper (keyless — arXiv gold LaTeX, no OCR, no key)
 
