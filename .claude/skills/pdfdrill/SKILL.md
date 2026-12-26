@@ -56,6 +56,22 @@ agent are **HARD-BLOCKED**:
 A person typing at a terminal is not gated. Read-only commands (`size`,
 `pdfinfo`, `doctor`, `status`, `config`, `steps`, `plan`) stay open.
 
+### Running pdfdrill from a CLI session or on another machine
+
+The usual case (owner, 2026-12-26): a CLI session, often on another machine,
+runs the commands and nobody sits at its terminal. Then:
+
+```bash
+export PDFDRILL_NO_PREFLIGHT=1     # the session has read the rules
+pdfdrill acceptance                # or any build command
+```
+
+- Name `PDFDRILL_NO_PREFLIGHT=1` in the report of every result it produced
+  (`pdfdrill acceptance` prints it in its own header).
+- No token is involved: never `--ack`, never `--set-token`, no marker file.
+- Without the variable a non-interactive build command exits 2, blocked by the
+  gate, and `pdfdrill acceptance` reports those lines as NOT RUN (exit 3).
+
 **The distilled rules:**
 1. Pass an identifier (path / https URL / bare arXiv id) as `<pdf>`; pdfdrill
    downloads + resolves it. NEVER `curl`/`wget`/`tar`/`unzip` a PDF or e-print.

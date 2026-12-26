@@ -35,6 +35,22 @@ with the OWNER's token. The owner sets it once with `pdfdrill preflight
 in no file, and an agent never acks (owner, 2026-12-26: the token used to be a
 checksum printed at the end of the SKILL, so every reader of the file could ack).
 
+## Running pdfdrill from a CLI session or on another machine
+
+The usual case (owner, 2026-12-26): a CLI session, often on another machine,
+runs the commands and nobody sits at its terminal. Then:
+
+```bash
+export PDFDRILL_NO_PREFLIGHT=1     # the session has read the rules
+pdfdrill acceptance                # or any build command
+```
+
+- Name `PDFDRILL_NO_PREFLIGHT=1` in the report of every result it produced
+  (`pdfdrill acceptance` prints it in its own header).
+- No token is involved: never `--ack`, never `--set-token`, no marker file.
+- Without the variable a non-interactive build command exits 2, blocked by the
+  gate, and `pdfdrill acceptance` reports those lines as NOT RUN (exit 3).
+
 ## Drill a paper (keyless — arXiv gold LaTeX, no OCR, no key)
 
 You pass an **id, URL, or path** — pdfdrill downloads/resolves it (cached). Never
