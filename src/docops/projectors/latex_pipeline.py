@@ -65,6 +65,7 @@ _MATH_UNICODE = {
     "Σ": "\\Sigma ", "Ω": "\\Omega ",
 }
 _MATH_UNICODE_RE = re.compile("|".join(re.escape(k) for k in _MATH_UNICODE))
+_BARE_RADICAL = re.compile(r"√(?!\s*[A-Za-z0-9{])")
 
 
 # text-mode structure that leaks INTO a math body from an enclosing environment
@@ -211,6 +212,10 @@ def sanitize_math(latex: str) -> str:
     math delimiter (`\\[…\\]`). A formula that then STARTS with `[` (a Lie bracket
     `[X,Y]=…`) is prefixed with `{}` so amsmath doesn't read the bracket as a
     misplaced optional argument ('Bracket group … at formula start!')."""
+    # A printed radical takes `\sqrt` only when a radicand follows (a letter, a
+    # digit or a group); `\sqrt\)` or `\sqrt \sqrt 5` stops xelatex, so any
+    # other `√` is the sign itself, `\surd` (a garbled reading wrote `√√52`).
+    latex = _BARE_RADICAL.sub(r"\\surd ", latex)
     latex = _MATH_UNICODE_RE.sub(lambda m: _MATH_UNICODE[m.group(0)], latex)
     latex = _LEAKED_MATH_ENV.sub(" ", latex)      # drop leaked list/float envs
     latex = _plain_tex_matrices(latex)            # \pmatrix{…} -> the environment
