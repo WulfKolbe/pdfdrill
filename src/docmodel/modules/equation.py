@@ -333,6 +333,48 @@ def numbered_rows(latex: str, count: int) -> list[str]:
     return rows if len(rows) == count else []
 
 
+def grouped_rows(latex: str, ys: list, region: dict) -> list[str]:
+    r"""The parts of a block that prints FEWER numbers than it has rows.
+
+    A derivation `a = b \\ = c \\ \propto d` may number only some of its
+    rows: lib:be3d41d61f92 p8 printed (33) and (34) beside rows 2 and 3 of a
+    three-row `aligned`, `numbered_rows` found 3 rows against 2 numbers, the
+    block stayed whole and (34) was lost (docmodel-d3). Each number takes the
+    row at its height, the box cut into equal row bands; a part runs from the
+    row after the previous numbered row to its own, and the rows after the
+    last number join the last part. `[]` unless every number falls on a row of
+    its own, in order, and clear of the row's edges by a tenth of a row --
+    equal bands are an estimate, and a doubtful case stays whole as before.
+    """
+    count = len(ys)
+    if count < 2:
+        return []
+    m = _ENV_OPEN.search(latex or "")
+    if m and m.group(1) == "array" and _FENCED_ARRAY.search(latex[:m.start()]):
+        return []
+    rows = alignment_rows(latex, _NUMBERED_ROW_ENVS)
+    top = float(region.get("top_left_y") or 0)
+    height = float(region.get("height") or 0)
+    if len(rows) <= count or height <= 0:
+        return []
+    step = height / len(rows)
+    at = [min(len(rows) - 1, max(0, int((y - top) / step))) for y in ys]
+    if any(b <= a for a, b in zip(at, at[1:])):
+        return []
+    # a number standing on a row boundary names no row: which row it belongs
+    # to is the guess the count test exists to refuse
+    if any(min(y - (top + i * step), top + (i + 1) * step - y) < 0.1 * step for y, i in zip(ys, at)):
+        return []
+    out, start = [], 0
+    for k, end in enumerate(at):
+        last = len(rows) - 1 if k == count - 1 else end
+        part = rows[start:last + 1]
+        out.append(standalone_row(part[0]) if len(part) == 1
+                   else "\\begin{aligned} %s \\end{aligned}" % " \\\\ ".join(r.strip() for r in part))
+        start = last + 1
+    return out
+
+
 def standalone_row(row: str) -> str:
     r"""One alignment row as a formula in its own right.
 
@@ -690,13 +732,17 @@ class EquationProcessor(BaseModule):
                     continue
                 latex = _normalize_latex(
                     line_content(p))
-                rows = numbered_rows(latex, len(inside))
+                rows = [standalone_row(r) for r in numbered_rows(latex, len(inside))]
+                if not rows:
+                    rows = grouped_rows(latex, [n[0] for n in inside], p.get("region") or {})
+                    if rows:
+                        self.bump("equations_split_grouped")
                 if not rows:
                     self.bump("equation_number_blocks_unsplit")
                     continue
                 bands = number_bands(p.get("region") or {},
                                      [n[0] for n in inside])
-                plan[a] = [(t, na, standalone_row(row), band)
+                plan[a] = [(t, na, row, band)
                            for (_y, t, na), row, band
                            in zip(inside, rows, bands)]
                 self.bump("equations_split")

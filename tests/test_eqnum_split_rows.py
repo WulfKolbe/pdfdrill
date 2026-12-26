@@ -265,11 +265,18 @@ def test_one_number_on_an_array_does_not_split_it():
     assert eqs[0].props.get("split_count") is None
 
 
-def test_a_row_count_that_disagrees_is_still_a_refusal():
+def test_a_row_count_that_disagrees_splits_only_at_rows_the_numbers_name():
+    """Two numbers over three rows, each at the middle of a row: the block
+    splits there, and the unnumbered row goes with the number after it (a
+    derivation numbering only some of its rows lost every number but one,
+    docmodel-d3). A number standing on a row boundary still names no row:
+    `test_row_count_must_equal_number_count_or_nothing_is_split`."""
     assert numbered_rows(HILBERT_P96, 2) == []
     eqs = _build(_page(HILBERT_P96, [("(1)", 1082), ("(2)", 1207)],
                        top=1061, height=170))
-    assert len(eqs) == 1, "two numbers over three rows is a guess"
+    assert [e.props["refnum"] for e in eqs] == ["1", "2"]
+    assert "x_{1}" in eqs[0].props["latex"] and "y_{1}" not in eqs[0].props["latex"]
+    assert "y_{1}" in eqs[1].props["latex"] and "z_{1}" in eqs[1].props["latex"]
 
 
 def test_a_fenced_array_is_a_matrix_whatever_is_printed_beside_it():
