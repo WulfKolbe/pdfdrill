@@ -43,3 +43,24 @@ def test_each_number_takes_the_rows_up_to_its_own():
 
 def test_two_numbers_on_one_row_leave_the_block_whole():
     assert grouped_rows(BLOCK, [560.0, 570.0], _r(220, 380, 790, 300)) == []
+
+
+def test_a_row_break_inside_braces_is_no_row():
+    # the `\\` of a \substack belongs to the stack: 4 rows for 4 numbers
+    tex = (r"\[ \begin{aligned} p & = q \\ & = \sum_{\substack{u = v \\ w \in W}} r \\ "
+           r"& = s \\ & = t \end{aligned} \]")
+    from docmodel.modules.equation import alignment_rows
+    assert len(alignment_rows(tex)) == 4
+
+
+def test_a_tall_row_takes_more_of_the_box():
+    # five rows, all but the first tall; the first number stands beside row 2
+    tex = (r"\[ \begin{aligned} a & = b \\ d & = \frac{e}{f} \\ g & = \sum_i h_i \\ "
+           r"k & = \int l \\ m & = \frac{n}{o} \end{aligned} \]")
+    box = _r(200, 1000, 800, 450)
+    # y 1090 stands on the edge of two equal bands (90 each) and names no row
+    # there; in the weighted bands (50, then 100 each) it is row 2
+    got = grouped_rows(tex, [1090.0, 1400.0], box)
+    assert len(got) == 2 and "frac{e}{f}" in got[0] and "sum" not in got[0], got
+    # y 1080: row 1 by equal bands, row 2 by weighted ones -- a doubt, so whole
+    assert grouped_rows(tex, [1080.0, 1400.0], box) == []

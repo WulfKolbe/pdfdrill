@@ -230,7 +230,9 @@ def alignment_rows(latex: str, envs=_MULTI_EQ_ENVS) -> list[str]:
 
     Splits on `\\` at environment depth 0 ONLY. A `\\` inside a nested
     `array`, `matrix` or `cases` is that environment's own row break and
-    belongs to the formula; cutting there would take a matrix apart.
+    belongs to the formula; cutting there would take a matrix apart. The same
+    holds at brace depth: the `\\` of `\substack{a \\ b}` is the stack's,
+    and counting it gave a four-row block five rows (docmodel-d3).
 
     `envs` is which environments count as an alignment, and the default is the
     only safe answer when the LaTeX is all there is to go on. `numbered_rows`
@@ -246,14 +248,18 @@ def alignment_rows(latex: str, envs=_MULTI_EQ_ENVS) -> list[str]:
     body = latex[_after_env_args(latex, m.end(), m.group(1)):end]
     rows: list[str] = []
     cur: list[str] = []
-    depth = i = 0
+    depth = braces = i = 0
     while i < len(body):
         if body[i] != "\\":
+            if body[i] == "{":
+                braces += 1
+            elif body[i] == "}":
+                braces = max(0, braces - 1)
             cur.append(body[i])
             i += 1
             continue
         if body.startswith("\\\\", i):
-            if depth:
+            if depth or braces:
                 cur.append("\\\\")
             else:
                 rows.append("".join(cur))
@@ -333,6 +339,30 @@ def numbered_rows(latex: str, count: int) -> list[str]:
     return rows if len(rows) == count else []
 
 
+_TALL_ROW = re.compile(r"\\(?:sum|prod|int|iint|oint|frac|dfrac|tfrac|begin)(?![A-Za-z])")
+
+
+def _rows_named(ys, top, height, weights):
+    """The row each number stands on, the box cut in proportion to `weights`;
+    None unless every number names a row of its own, in order, clear of the
+    row's edges by a tenth of the row -- a number on a boundary names no row."""
+    unit = height / sum(weights)
+    edges = [top]
+    for w in weights:
+        edges.append(edges[-1] + w * unit)
+    at = []
+    for y in ys:
+        i = 0
+        while i < len(weights) - 1 and y >= edges[i + 1]:
+            i += 1
+        if min(y - edges[i], edges[i + 1] - y) < 0.1 * (edges[i + 1] - edges[i]):
+            return None
+        at.append(i)
+    if any(b <= a for a, b in zip(at, at[1:])):
+        return None
+    return at
+
+
 def grouped_rows(latex: str, ys: list, region: dict) -> list[str]:
     r"""The parts of a block that prints FEWER numbers than it has rows.
 
@@ -340,11 +370,10 @@ def grouped_rows(latex: str, ys: list, region: dict) -> list[str]:
     rows: lib:be3d41d61f92 p8 printed (33) and (34) beside rows 2 and 3 of a
     three-row `aligned`, `numbered_rows` found 3 rows against 2 numbers, the
     block stayed whole and (34) was lost (docmodel-d3). Each number takes the
-    row at its height, the box cut into equal row bands; a part runs from the
-    row after the previous numbered row to its own, and the rows after the
-    last number join the last part. `[]` unless every number falls on a row of
-    its own, in order, and clear of the row's edges by a tenth of a row --
-    equal bands are an estimate, and a doubtful case stays whole as before.
+    row at its height (`_rows_named`); a part runs from the row after the
+    previous numbered row to its own, and the rows after the last number join
+    the last part. The bands are an estimate, and a doubtful case stays whole
+    as before.
     """
     count = len(ys)
     if count < 2:
@@ -357,14 +386,19 @@ def grouped_rows(latex: str, ys: list, region: dict) -> list[str]:
     height = float(region.get("height") or 0)
     if len(rows) <= count or height <= 0:
         return []
-    step = height / len(rows)
-    at = [min(len(rows) - 1, max(0, int((y - top) / step))) for y in ys]
-    if any(b <= a for a, b in zip(at, at[1:])):
+    # Two estimates of where the rows lie: equal bands, and bands in which a
+    # row with a big operator, a fraction or an inner environment counts
+    # double. Equal bands put lib:9c3ed0f761c9 p11 (14) on the row above its
+    # own; weighted bands refuse a block whose rows print equally tall in
+    # spite of a `\sum` (docmodel-d3). One that passes alone, or two that
+    # agree, decide; two that disagree leave the block whole.
+    found = {tuple(a) for a in (
+        _rows_named(ys, top, height, [1.0] * len(rows)),
+        _rows_named(ys, top, height, [2.0 if _TALL_ROW.search(r) else 1.0 for r in rows]))
+        if a is not None}
+    if len(found) != 1:
         return []
-    # a number standing on a row boundary names no row: which row it belongs
-    # to is the guess the count test exists to refuse
-    if any(min(y - (top + i * step), top + (i + 1) * step - y) < 0.1 * step for y, i in zip(ys, at)):
-        return []
+    at = list(found.pop())
     out, start = [], 0
     for k, end in enumerate(at):
         last = len(rows) - 1 if k == count - 1 else end
