@@ -87,17 +87,25 @@ def _library_has_the_document() -> bool:
 @pytest.mark.skipif(not _library_has_the_document(),
                     reason=f"the library does not hold {acceptance.DOC}; the "
                            "A-group still runs via the runner itself")
-def test_the_owner_lines_pass():
+def test_the_owner_lines_pass(monkeypatch):
     """The lines themselves, run as the owner runs them. This is what T-0136
     meant by putting the runner in the test command: a defect that only shows
     through the installed entry point on a real document now turns the suite
     red, which is the gap that let the 2026-11-10 failures through a 6,331-green
-    suite."""
+    suite.
+
+    PDFDRILL_NO_PREFLIGHT=1, NAMED HERE (coordinator, 2026-12-26): the suite is
+    not a person at a terminal, so the gated lines (`md`, `model`) would be NOT
+    RUN. They passed before only through a marker a session had written; since
+    03ac2ce4 the ack is the owner's alone, and the report names the bypass."""
+    monkeypatch.setenv("PDFDRILL_NO_PREFLIGHT", "1")
     out = acceptance.run()
+    assert "PDFDRILL_NO_PREFLIGHT=1" in str(out)              # the bypass is named in the report
     m = re.search(r"(\d+) passed, (\d+) failed, (\d+) NOT RUN", str(out))
     assert m, f"no summary line in:\n{out}"
     passed, failed, not_run = (int(g) for g in m.groups())
     assert failed == 0, f"owner lines failed:\n{out}"
+    assert not_run == 0, f"owner lines not run:\n{out}"
     assert passed >= 6, f"too few lines ran:\n{out}"
 
 

@@ -175,7 +175,11 @@ def run(args=()) -> str:
     width = max(len(r["why"]) for r in rows) if rows else 10
     out = [f"pdfdrill acceptance — the owner's one-line commands",
            f"  entry point : {' '.join(exe)}",
-           f"  run in      : {cwd}", ""]
+           f"  run in      : {cwd}"]
+    from . import preflight as _pf
+    if not _pf.enforced():
+        out.append("  preflight   : PDFDRILL_NO_PREFLIGHT=1 (gate bypassed, named)")
+    out.append("")
     for r in rows:
         cmd = "pdfdrill " + " ".join(r["argv"])
         out.append(f"  [{r['state']:7s}] {cmd:34s} {r['seconds']:6.2f}s  "
