@@ -299,12 +299,23 @@ _FENCED_ARRAY = re.compile(r"(?:\\left\s*[\(\[\|]|\\left\\[\{\|]|[\(\[]|\\\{)\s*
 NEAR_NUMBERS = 3
 
 
+#: How many numbers inside one formula's band the pairing considers. The
+#: library's fullest page has 18 numbers beside 17 formulas (docmodel-d3); a
+#: band holding more keeps the MAX_BAND_NUMBERS nearest to the formula's
+#: centre, so formulas times numbers stays bounded on any page.
+MAX_BAND_NUMBERS = 32
+
+
 def _near_numbers(nums, ys, ey, eys):
-    """The numbers a formula may pair with: those inside its band, and the
-    NEAR_NUMBERS nearest above and below it. `nums` sorted by height, `ys`
-    their heights; a binary search finds the band (no scan of the page)."""
+    """The numbers a formula may pair with: those inside its band (at most
+    MAX_BAND_NUMBERS, nearest its centre), and the NEAR_NUMBERS nearest above
+    and below. `nums` sorted by height, `ys` their heights; binary searches
+    find the band (no scan of the page)."""
     lo, hi = (eys if eys is not None else (ey, ey))
     a, b = bisect_left(ys, lo), bisect_right(ys, hi)
+    if b - a > MAX_BAND_NUMBERS:
+        c = min(max(bisect_left(ys, ey), a + MAX_BAND_NUMBERS // 2), b - MAX_BAND_NUMBERS // 2)
+        a, b = c - MAX_BAND_NUMBERS // 2, c + MAX_BAND_NUMBERS // 2
     return nums[max(0, a - NEAR_NUMBERS):b + NEAR_NUMBERS]
 
 

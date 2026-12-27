@@ -269,377 +269,420 @@ def _column_states_an_indent(x, page, edges: dict) -> bool:
     return _column_body_edge(float(x), cols, em, lines_at) is not None
 
 
-class ParagraphProcessor(BaseModule):
-    def find_items(self, doc: Document) -> list[dict[str, Any]]:
-        if self.LINES_STREAM not in doc.streams:
-            return []
-        stream = doc.stream(self.LINES_STREAM)
-        items: list[dict[str, Any]] = []
-        edges = _body_edges(stream, _PROSE_TYPES)
+class _Run:
+    """The state of one pass of ParagraphProcessor over a line stream: the
+    paragraphs so far, the open one, the abstract latch, and what is read once
+    per document (body edges, edge bands, abstract fences, hyphen compounds)."""
+
+    def __init__(self, doc, stream, lines_stream):
+        self.stream = stream
+        self.items: list = []
+        self.current: Optional[dict] = None
+        self.current_page = None
+        self.in_abstract = False
+        self.edges = _body_edges(stream, _PROSE_TYPES)
         # P9-21 — the bands of the lines that stand at a body edge, once for
         # the document rather than once per candidate.
-        bands = _edge_bands(stream, _PROSE_TYPES)
-
-        current: Optional[dict[str, Any]] = None
-        current_page: Optional[int] = None
-        in_abstract = False
+        self.bands = _edge_bands(stream, _PROSE_TYPES)
         # DOES THIS READING TYPE ITS ABSTRACT? It decides which fence closes
         # the abstract below, and it is a property of the READER, not of the
         # document, so it is answered once.
-        typed_abstract = any(
+        self.typed_abstract = any(
             (stream.payload.get(a) or {}).get("type") == "abstract"
             for a in stream.anchors)
         # ...and where it does not, the fence is markup in text lines, read once by `abstract.text_fenced_abstracts`
         # for both modules: those lines are the Abstract's, and the fence ends at the next heading if no
         # `\end{abstract}` comes.
         from .abstract import text_fenced_abstracts
-        fenced = {a for run in text_fenced_abstracts(stream) for a in run}
+        self.fenced = {a for run in text_fenced_abstracts(stream) for a in run}
+        self.compounds = doc_hyphen_compounds(doc, lines_stream)
+        self.source = doc.meta.get("source")
+
+    def flush(self) -> None:
+        if self.current is not None and self.current["lines"]:
+            self.items.append(self.current)
+        self.current = None
+
+
+
+class ParagraphProcessor(BaseModule):
+    def find_items(self, doc: Document) -> list[dict[str, Any]]:
+        """Paragraphs of the line stream: one pass, one line at a time
+        (`_step`), the open paragraph and the abstract latch in a `_Run`."""
+        if self.LINES_STREAM not in doc.streams:
+            return []
+        stream = doc.stream(self.LINES_STREAM)
+        st = _Run(doc, stream, self.LINES_STREAM)
         # EVERY TEXT THE READING HOLDS ONCE IS PRINTED ONCE: a line whose words an
         # object already carries (an abstract's or a margin note's child, a
         # heading's text, a caption a figure took) is not prose. See held_lines.
         from ..held_lines import stamp as _stamp_held
         for kind, n in sorted(_stamp_held(doc, stream).items()):
             self.bump(f"lines_held_by_{kind}", n)
-
-        def flush() -> None:
-            nonlocal current
-            if current is not None and current["lines"]:
-                items.append(current)
-            current = None
-
         for anchor in stream.anchors:
-            payload = stream.payload[anchor]
-            page = payload.get("_page")
-            ltype = payload.get("type")
+            self._step(st, anchor)
+        st.flush()
+        return st.items
 
-            if page != current_page:
-                flush()
-                current_page = page
+    def _step(self, st: "_Run", anchor) -> None:
+        """One line: it ends the open paragraph, is skipped, or joins one."""
+        payload = st.stream.payload[anchor]
+        page = payload.get("_page")
+        if page != st.current_page:
+            st.flush()
+            st.current_page = page
+        text = line_content(payload)
+        if self._held_or_fenced(st, anchor, payload, payload.get("type"), text):
+            return
+        line = self._not_prose(st, payload, page, text)
+        if line is None:
+            return
+        if st.current is not None:
+            self._breaks_before(st, line)
+        if st.current is None:
+            self._start(st, anchor, payload, line)
+        else:
+            self._extend(st, anchor, payload, line)
 
-            # Track abstract environment via the abstract line type itself
-            # (most reliable signal in this corpus).
-            if ltype == "abstract":
-                in_abstract = True
-                flush()
-                self.bump("lines_typed_abstract")
-                continue
+    def _held_or_fenced(self, st: "_Run", anchor, payload, ltype, text) -> bool:
+        """True when the line belongs to an abstract, a list, a held object or
+        a promoted heading, and so is no paragraph's; a caption edge ends the
+        open paragraph and lets the line through."""
+        if ltype == "abstract":
+            st.in_abstract = True
+            st.flush()
+            self.bump("lines_typed_abstract")
+            return True
 
-            # WHERE A READING TYPES ITS ABSTRACT, THE TYPE IS THE FENCE AT BOTH
-            # ENDS. `in_abstract` was latched on above and cleared only by
-            # `_ABSTRACT_END` — the literal `\end{abstract}`, which only a
-            # reading carrying LaTeX markup contains. MathPix types its
-            # abstract as plain `text`, so the regex released the latch and in
-            # the corpus this was written against the bug could not appear. The
-            # glyph reader DOES type it, and the first such line then shut the
-            # paragraph builder for the rest of the document: measured on the
-            # owner's sensors-15-23763, `lines_skipped_inside_an_abstract` 874,
-            # 4 Paragraph objects holding 460 of the reading's 69,566 prose
-            # characters, a 66 KB markdown file down to 9 KB. Exactly the three
-            # documents of the 15 with typed abstracts lost their text.
-            if typed_abstract and in_abstract:
-                in_abstract = False
+        # WHERE A READING TYPES ITS ABSTRACT, THE TYPE IS THE FENCE AT BOTH
+        # ENDS. `in_abstract` was latched on above and cleared only by
+        # `_ABSTRACT_END` — the literal `\end{abstract}`, which only a
+        # reading carrying LaTeX markup contains. MathPix types its
+        # abstract as plain `text`, so the regex released the latch and in
+        # the corpus this was written against the bug could not appear. The
+        # glyph reader DOES type it, and the first such line then shut the
+        # paragraph builder for the rest of the document: measured on the
+        # owner's sensors-15-23763, `lines_skipped_inside_an_abstract` 874,
+        # 4 Paragraph objects holding 460 of the reading's 69,566 prose
+        # characters, a 66 KB markdown file down to 9 KB. Exactly the three
+        # documents of the 15 with typed abstracts lost their text.
+        if st.typed_abstract and st.in_abstract:
+            st.in_abstract = False
 
-            # 811 — a line the ListProcessor already folded into a ListItem is
-            # not prose. 248 broke the paragraph on the `list_item` CONTAINER,
-            # but a container's children are typed `text` — a prose type — so
-            # they kept contributing, and the list text ended up in the model
-            # twice: once as a ListItem, once inside a Paragraph. The stamp is
-            # set (procOrder 10, before this one at 13) only for containers
-            # whose content already holds the child's words, so nothing is lost.
-            if payload.get("_held_by"):
-                flush()
-                self.bump("lines_skipped_as_held")
-                continue
+        # 811 — a line the ListProcessor already folded into a ListItem is
+        # not prose. 248 broke the paragraph on the `list_item` CONTAINER,
+        # but a container's children are typed `text` — a prose type — so
+        # they kept contributing, and the list text ended up in the model
+        # twice: once as a ListItem, once inside a Paragraph. The stamp is
+        # set (procOrder 10, before this one at 13) only for containers
+        # whose content already holds the child's words, so nothing is lost.
+        if payload.get("_held_by"):
+            st.flush()
+            self.bump("lines_skipped_as_held")
+            return True
 
-            if payload.get("_in_list_item"):
-                flush()
-                self.bump("lines_owned_by_a_list_item")
-                continue
+        if payload.get("_in_list_item"):
+            st.flush()
+            self.bump("lines_owned_by_a_list_item")
+            return True
 
-            # A float's caption is a paragraph of its own: a line that enters
-            # or leaves a caption (`_caption_of`, held_lines) ends the paragraph
-            # before it, so `caption_of` can name the whole paragraph and the
-            # projections leave it to its float (docmodel-d3: 16 captions were
-            # printed twice because their paragraph held other lines too).
-            if current is not None and payload.get("_caption_of") != \
-                    (current["lines"][-1][2] or {}).get("_caption_of"):
-                flush()
-                self.bump("paragraphs_cut_at_a_caption_edge")
+        # A float's caption is a paragraph of its own: a line that enters
+        # or leaves a caption (`_caption_of`, held_lines) ends the paragraph
+        # before it, so `caption_of` can name the whole paragraph and the
+        # projections leave it to its float (docmodel-d3: 16 captions were
+        # printed twice because their paragraph held other lines too).
+        if st.current is not None and payload.get("_caption_of") != \
+                (st.current["lines"][-1][2] or {}).get("_caption_of"):
+            st.flush()
+            self.bump("paragraphs_cut_at_a_caption_edge")
 
-            # 811 — a `text` line HeaderProcessor promoted to a Section (a
-            # back-matter label, or a number-series gap its own document
-            # witnesses). Its type is still `text`, so without this it would be
-            # a heading AND a paragraph, and the heading would read as the first
-            # sentence of the prose beneath it.
-            if payload.get("_promoted_heading"):
-                flush()
-                self.bump("lines_promoted_to_a_heading")
-                continue
+        # 811 — a `text` line HeaderProcessor promoted to a Section (a
+        # back-matter label, or a number-series gap its own document
+        # witnesses). Its type is still `text`, so without this it would be
+        # a heading AND a paragraph, and the heading would read as the first
+        # sentence of the prose beneath it.
+        if payload.get("_promoted_heading"):
+            st.flush()
+            self.bump("lines_promoted_to_a_heading")
+            return True
 
-            text = line_content(payload)
 
-            if anchor in fenced:
-                flush()
-                self.bump("lines_skipped_inside_an_abstract")
-                continue
+        if anchor in st.fenced:
+            st.flush()
+            self.bump("lines_skipped_inside_an_abstract")
+            return True
 
-            # Defensive: text-typed lines may also delimit the abstract (a typed reading's stray markup).
-            if typed_abstract and ltype in _PROSE_TYPES:
-                if _ABSTRACT_BEGIN.search(text):
-                    in_abstract = True
-                    flush()
-                    continue
-                if _ABSTRACT_END.search(text):
-                    in_abstract = False
-                    flush()
-                    continue
+        # Defensive: text-typed lines may also delimit the abstract (a typed reading's stray markup).
+        if st.typed_abstract and ltype in _PROSE_TYPES:
+            if _ABSTRACT_BEGIN.search(text):
+                st.in_abstract = True
+                st.flush()
+                return True
+            if _ABSTRACT_END.search(text):
+                st.in_abstract = False
+                st.flush()
+                return True
 
-            if in_abstract:
-                # Skip while inside an abstract block.
-                flush()
-                self.bump("lines_skipped_inside_an_abstract")
-                continue
+        if st.in_abstract:
+            # Skip while inside an abstract block.
+            st.flush()
+            self.bump("lines_skipped_inside_an_abstract")
+            return True
 
-            # a list item inside a footnote is the footnote's text: the block
-            # stays one paragraph, `\footnotetext{` to its closing brace, so
-            # the footnote repair can take it whole (ListProcessor leaves it)
-            if ltype == "list_item" and payload.get("_footnote_block"):
-                ltype = "text"
-            if ltype in _BREAK_TYPES:
-                flush()
-                self.bump("lines_of_a_breaking_type")
-                continue
-            if ltype not in _PROSE_TYPES:
-                flush()
-                self.bump("lines_of_a_non_prose_type")
-                continue
+        # a list item inside a footnote is the footnote's text: the block
+        # stays one paragraph, `\footnotetext{` to its closing brace, so
+        return False
 
-            # Skip a "title" line whose only content is the literal word
-            # 'Abstract' or 'ABSTRACT' (heading-like markers).
-            stripped = text.strip()
-            if ltype == "title" and re.match(r"^A[Bb][Ss][Tt][Rr][Aa][Cc][Tt]$", stripped):
-                flush()
-                continue
+    def _not_prose(self, st: "_Run", payload, page, text) -> "Optional[dict]":
+        """The line's facts for the paragraph rules, or None when its type,
+        its place in a gutter or its lack of a word make it no prose."""
+        ltype = payload.get("type")
+        if ltype == "list_item" and payload.get("_footnote_block"):
+            ltype = "text"
+        if ltype in _BREAK_TYPES:
+            st.flush()
+            self.bump("lines_of_a_breaking_type")
+            return None
+        if ltype not in _PROSE_TYPES:
+            st.flush()
+            self.bump("lines_of_a_non_prose_type")
+            return None
 
-            group = (payload.get("block_num"), payload.get("par_num"))
-            # The `footnote` record this line is a child of, stamped by
-            # FootnoteProcessor (procOrder 2). See the chain below.
-            block = payload.get("_footnote_block")
-            # T-0154 -- THE READING SAYS A BLOCK BEGINS HERE. A leading "\n\n"
-            # in MathPix's `text_display` is its own statement, named as such
-            # in `text_utils.join_stated`; MathPix states it nowhere else, so it
-            # is read from a MathPix reading only (`line_stated`, reading.md
-            # section 7). See the chain below for why it beats a `subtype` that
-            # claims a continuation.
-            marks_block = line_stated(payload, doc.meta.get("source")).get("block_start", False)
-            region = payload.get("region") or {}
-            y, h = region.get("top_left_y"), region.get("height")
-            x0 = region.get("top_left_x")
+        # Skip a "title" line whose only content is the literal word
+        # 'Abstract' or 'ABSTRACT' (heading-like markers).
+        stripped = text.strip()
+        if ltype == "title" and re.match(r"^A[Bb][Ss][Tt][Rr][Aa][Cc][Tt]$", stripped):
+            st.flush()
+            return None
 
-            # P9-14 — a line standing in the page's equation-number gutter is
-            # not a sentence. It ends the paragraph above it and starts none:
-            # `flush` and `continue`, never `contribute`. Nothing is lost —
-            # UnclaimedLineProcessor (procOrder 998) gives every record no
-            # module claimed its own ReadingRecord object with its own type and
-            # region, byte for byte, so the number stays in the model and stops
-            # being prose.
-            if _in_a_gutter(x0, page, edges):
-                flush()
-                self.bump("lines_in_an_equation_number_gutter")
-                continue
+        group = (payload.get("block_num"), payload.get("par_num"))
+        # The `footnote` record this line is a child of, stamped by
+        # FootnoteProcessor (procOrder 2). See the chain below.
+        block = payload.get("_footnote_block")
+        # T-0154 -- THE READING SAYS A BLOCK BEGINS HERE. A leading "\n\n"
+        # in MathPix's `text_display` is its own statement, named as such
+        # in `text_utils.join_stated`; MathPix states it nowhere else, so it
+        # is read from a MathPix reading only (`line_stated`, reading.md
+        # section 7). See the chain below for why it beats a `subtype` that
+        # claims a continuation.
+        marks_block = line_stated(payload, st.source).get("block_start", False)
+        region = payload.get("region") or {}
+        y, h = region.get("top_left_y"), region.get("height")
+        x0 = region.get("top_left_x")
 
-            # P9-21 — a line with no word in it is not a sentence. Same
-            # treatment as the gutter above, and for the same reason: `flush`
-            # and `continue`, so procOrder 998 keeps the record untouched.
-            # See `_is_not_a_sentence` for why this declines and never
-            # promotes.
-            if (ltype in _PROSE_TYPES
-                    and _is_not_a_sentence(text, x0, y, h, page, edges, bands)):
-                flush()
-                self.bump("lines_with_no_word_are_not_prose")
-                continue
+        # P9-14 — a line standing in the page's equation-number gutter is
+        # not a sentence. It ends the paragraph above it and starts none:
+        # `flush` and `continue`, never `contribute`. Nothing is lost —
+        # UnclaimedLineProcessor (procOrder 998) gives every record no
+        # module claimed its own ReadingRecord object with its own type and
+        # region, byte for byte, so the number stays in the model and stops
+        # being prose.
+        if _in_a_gutter(x0, page, st.edges):
+            st.flush()
+            self.bump("lines_in_an_equation_number_gutter")
+            return None
 
-            if current is not None:
-                if block != current.get("footnote_block"):
-                    # A BLOCK THE READING BRACKETED IS NOT CUT BY A LAYOUT
-                    # RULE, AND IT DOES NOT WELD TO WHAT IS AROUND IT.
-                    # Leaving a block changes the group, so flush; entering
-                    # one does too. Going from one block straight into the
-                    # next (two footnotes of one page) is the same change.
-                    flush()
-                elif block is not None:
-                    # Inside one block: the reading already said these lines
-                    # belong together, so none of the rules below gets a
-                    # vote. On lib:d68e0271bd4d p18 the three children stand
-                    # at x = 171, 185 and 208 while the page's body edge is
-                    # 170.5 with an em of 31, so `_is_first_line` read the
-                    # third as an indent 37 px deep and started a paragraph
-                    # there -- cutting the `\footnotetext{` from its closing
-                    # brace. That happened to 76 of 156 blocks on that book
-                    # alone, and the cleanup abstained on every one of them.
-                    pass
-                elif marks_block and _begins_a_sentence(stripped) and not (
-                        _column_states_an_indent(x0, page, edges)
-                        and not _ENV_OPENER.match(stripped)):
-                    # T-0154 -- THE READING'S OWN STATEMENT, BEFORE OUR
-                    # GEOMETRY. The reader marks the line that begins a
-                    # block, and until now nothing read that mark: on the
-                    # ten-document Gemma4 set 1757 marked lines were placed
-                    # MID paragraph (lib:c9daf79960c3 471, lib:d68e0271bd4d
-                    # 467, lib:008d43e5db48 424, BH3 284, 2312.11532 62,
-                    # 1805.01788 30, 0864 8, US6100897A 6,
-                    # lib:5a5c76391c9c 5).
-                    #
-                    # IT BEATS A STATED CONTINUATION, which is the whole
-                    # difficulty: the same record often says BOTH, and 407
-                    # of c9's 471 are that contradictory cell rather than
-                    # the clean one. The marker is the specific claim and
-                    # the subtype is mechanical -- c9 stamps
-                    # `continues_line_space` on 5243 of its 7545 prose
-                    # lines, including every "Theorem 0.0.1 (...)" that
-                    # opens a numbered environment. 0864 p2 l61 is the
-                    # worked case: "Definition 1. Let \(A\) and \(B\) be
-                    # maps..." at x = 1094 against a body edge of 1095, so
-                    # no indent for `_is_first_line` to see, immediately
-                    # after its predecessor, so no gap either. One
-                    # Paragraph held MathPix's four units.
-                    #
-                    # The mark is read as a BOUNDARY and nobody's text is
-                    # rewritten. Stripping it was tried and cost 8 of
-                    # texbook Appendix G's 34 numbered rules their line in
-                    # the projection, which is why `join_stated` leaves a
-                    # line that states no join to its caller verbatim.
-                    #
-                    # A footnote block's children are decided ABOVE and
-                    # never reach here: their first child carries the
-                    # block's "\n\n" and the block's own edges already
-                    # flush, so this cannot cut one in half again.
-                    #: ...UNLESS THE PAGE ITSELF SAYS OTHERWISE. See
-                    #: `_column_states_an_indent` and `_ENV_OPENER`: where
-                    #: the column indents its paragraphs and this line sits
-                    #: on the body edge without a printed environment label,
-                    #: the page's own convention is the better evidence and
-                    #: the mark is overruled. Measured on all ten documents
-                    #: of the Gemma4 set; the table is in
-                    #: tests/test_the_reading_says_where_a_paragraph_starts.py
-                    flush()
-                    self.bump("paragraphs_started_by_the_readings_marker")
-                elif _is_first_line(x0, page, edges):
-                    # the page's own indent says a new paragraph starts here
-                    flush()
-                    self.bump("paragraphs_started_by_an_indent")
-                elif group != (None, None) and group != current.get("group"):
-                    flush()
-                elif (_CAPTION_START.match(stripped)
-                        and current.get("kind") != "caption"):
-                    # a caption starts its OWN paragraph, never rides the tail
-                    # of the previous one
-                    flush()
-                elif (y is not None and current.get("_last_y") is not None):
-                    # A PARAGRAPH ENDS AT A BLANK BAND, prose as well as
-                    # caption. It was gated to captions, and 0864 p4 read by
-                    # glyphdrill3 shows what that cost: one Paragraph holding
-                    # the results paragraph, the section heading "6 Conclusion"
-                    # and the Conclusion paragraph, with a rectangle 1479 px
-                    # tall over half the column. The same weld joined a
-                    # Conclusion to an "Acknowledgements" block on
-                    # lib:5a5c76391c9c p12.
-                    #
-                    # Nothing else in the data could stop it there: the heading
-                    # is typed `text` so it is prose, it is not indented, and
-                    # that reading states no block_num/par_num, so the group
-                    # test above skips itself. The gap is the signal that IS
-                    # present -- pitch about 61 px, the band above the heading
-                    # 187 px and above the Conclusion 137 px.
-                    #
-                    # A display between two prose runs does NOT depend on this:
-                    # `find_items` already flushes on any non-prose line type.
-                    #: THE JUMP'S SIZE, NOT ITS DIRECTION. This read
-                    #: `gap = y - _last_y` and tested `gap > 1.6 * ref`, which
-                    #: is downward only. Reading order jumps UP at every
-                    #: column break -- the foot of the left column to the head
-                    #: of the right -- and an upward jump is negative, so the
-                    #: paragraph ran on across it. On lib:d68e0271bd4d p400,
-                    #: the book's index, obj_e390e3cade20 held three lines at
-                    #: y 1937, 1973 and 322: a union box down the whole column
-                    #: that overlapped every object between, and most of that
-                    #: page's 15 overlap findings. Upwards the gap is stronger
-                    #: evidence, not weaker: running text never goes back up.
-                    gap = abs(y - current["_last_y"])
-                    pitches = current.get("_pitches") or []
-                    ref = sum(pitches) / len(pitches) if pitches else None
-                    if ((ref and gap > 1.6 * ref)
-                            or (ref is None and h and gap > 1.8 * h)):
-                        flush()
+        # P9-21 — a line with no word in it is not a sentence. Same
+        # treatment as the gutter above, and for the same reason: `flush`
+        # and `continue`, so procOrder 998 keeps the record untouched.
+        # See `_is_not_a_sentence` for why this declines and never
+        # promotes.
+        if (ltype in _PROSE_TYPES
+                and _is_not_a_sentence(text, x0, y, h, page, st.edges, st.bands)):
+            st.flush()
+            self.bump("lines_with_no_word_are_not_prose")
+            return None
+        return {"page": page, "text": text, "stripped": stripped, "group": group,
+                "block": block, "marks_block": marks_block, "y": y, "h": h, "x0": x0}
 
-            if current is None:
-                # T-0156 — A BREAK BEFORE THE FIRST LINE HAS NO LINE TO BREAK.
+    def _breaks_before(self, st: "_Run", line: dict) -> None:
+        """End the open paragraph when this line starts a new one."""
+        page, stripped, group, block = line["page"], line["stripped"], line["group"], line["block"]
+        marks_block, y, h, x0 = line["marks_block"], line["y"], line["h"], line["x0"]
+        if st.current is not None:
+            if block != st.current.get("footnote_block"):
+                # A BLOCK THE READING BRACKETED IS NOT CUT BY A LAYOUT
+                # RULE, AND IT DOES NOT WELD TO WHAT IS AROUND IT.
+                # Leaving a block changes the group, so flush; entering
+                # one does too. Going from one block straight into the
+                # next (two footnotes of one page) is the same change.
+                st.flush()
+            elif block is not None:
+                # Inside one block: the reading already said these lines
+                # belong together, so none of the rules below gets a
+                # vote. On lib:d68e0271bd4d p18 the three children stand
+                # at x = 171, 185 and 208 while the page's body edge is
+                # 170.5 with an em of 31, so `_is_first_line` read the
+                # third as an indent 37 px deep and started a paragraph
+                # there -- cutting the `\footnotetext{` from its closing
+                # brace. That happened to 76 of 156 blocks on that book
+                # alone, and the cleanup abstained on every one of them.
+                pass
+            elif marks_block and _begins_a_sentence(stripped) and not (
+                    _column_states_an_indent(x0, page, st.edges)
+                    and not _ENV_OPENER.match(stripped)):
+                # T-0154 -- THE READING'S OWN STATEMENT, BEFORE OUR
+                # GEOMETRY. The reader marks the line that begins a
+                # block, and until now nothing read that mark: on the
+                # ten-document Gemma4 set 1757 marked lines were placed
+                # MID paragraph (lib:c9daf79960c3 471, lib:d68e0271bd4d
+                # 467, lib:008d43e5db48 424, BH3 284, 2312.11532 62,
+                # 1805.01788 30, 0864 8, US6100897A 6,
+                # lib:5a5c76391c9c 5).
                 #
-                # `text_display` states the break that PRECEDES its line, so
-                # MathPix writes ` \\ sreyasi@mpi-inf.mpg.de` for a line that
-                # follows one. Kept verbatim at the head of a block that
-                # statement becomes a paragraph-leading `\\`, and LaTeX
-                # answers "There's no line here to end" — 15 of the eight
-                # e-prints' 146 errors, all in 1909.00741's author and
-                # affiliation block, where every line carries one.
+                # IT BEATS A STATED CONTINUATION, which is the whole
+                # difficulty: the same record often says BOTH, and 407
+                # of c9's 471 are that contradictory cell rather than
+                # the clean one. The marker is the specific claim and
+                # the subtype is mechanical -- c9 stamps
+                # `continues_line_space` on 5243 of its 7545 prose
+                # lines, including every "Theorem 0.0.1 (...)" that
+                # opens a numbered environment. 0864 p2 l61 is the
+                # worked case: "Definition 1. Let \(A\) and \(B\) be
+                # maps..." at x = 1094 against a body edge of 1095, so
+                # no indent for `_is_first_line` to see, immediately
+                # after its predecessor, so no gap either. One
+                # Paragraph held MathPix's four units.
                 #
-                # The break is meaningful BETWEEN lines and says nothing at
-                # the start of one, so it is dropped only there. The line's
-                # own text is untouched: the reading's `text` field for that
-                # line is `sreyasi@mpi-inf.mpg.de`, and this restores exactly
-                # that.
-                text = _LEADING_BREAK.sub("", text, count=1)
-                current = {
-                    "page": page,
-                    "start_anchor": anchor,
-                    "end_anchor": anchor,
-                    "lines": [(anchor, text, payload)],
-                    "text": text,
-                    "from_line_index": payload.get("_line_index"),
-                    "to_line_index": payload.get("_line_index"),
-                    "group": group,
-                    "footnote_block": block,
-                    "kind": ("caption" if _CAPTION_START.match(stripped)
-                             else "prose"),
-                    "_last_y": y,
-                    "_pitches": [],
-                }
-            else:
-                if y is not None and current.get("_last_y") is not None:
-                    current["_pitches"].append(y - current["_last_y"])
-                if y is not None:
-                    current["_last_y"] = y
-                current["end_anchor"] = anchor
-                current["lines"].append((anchor, text, payload))
-                # 256/T-0010 — the line's own subtype states how it attaches to
-                # the one before it. This used to be an unconditional space,
-                # which put one into the middle of every hyphenation-broken
-                # word: 31 of 143 stated no-space joins on Killing, Math. Ann.
-                # 33 (1889) read "Transformations gruppen". The rule was already
-                # written down in STATED_JOIN and already tested — against the
-                # Dehyphenate MUTATOR, which no build command runs. props.text
-                # is composed here, so the join has to be honoured here.
-                # A line that states nothing keeps the join this composer
-                # always did, verbatim: `text_display`'s own leading "\n\n"
-                # is MathPix saying the line begins a block, and all 34
-                # numbered rules of texbook Appendix G start one that way.
-                action = STATED_JOIN.get(payload.get("subtype") or "")
-                if action is None:
-                    current["text"] += " " + text
-                else:
-                    prev_line = current["lines"][-2][2] if len(current["lines"]) > 1 else {}
-                    head, chunk, dropped = join_stated(
-                        current["text"], text, action,
-                        doc_hyphen_compounds(doc, self.LINES_STREAM),
-                        (prev_line or {}).get("text") or "")
-                    current["text"] = head + chunk
-                    if dropped:
-                        current["soft_breaks_joined"] = (
-                            current.get("soft_breaks_joined", 0) + 1)
-                current["to_line_index"] = payload.get("_line_index")
+                # The mark is read as a BOUNDARY and nobody's text is
+                # rewritten. Stripping it was tried and cost 8 of
+                # texbook Appendix G's 34 numbered rules their line in
+                # the projection, which is why `join_stated` leaves a
+                # line that states no join to its caller verbatim.
+                #
+                # A footnote block's children are decided ABOVE and
+                # never reach here: their first child carries the
+                # block's "\n\n" and the block's own edges already
+                # flush, so this cannot cut one in half again.
+                #: ...UNLESS THE PAGE ITSELF SAYS OTHERWISE. See
+                #: `_column_states_an_indent` and `_ENV_OPENER`: where
+                #: the column indents its paragraphs and this line sits
+                #: on the body edge without a printed environment label,
+                #: the page's own convention is the better evidence and
+                #: the mark is overruled. Measured on all ten documents
+                #: of the Gemma4 set; the table is in
+                #: tests/test_the_reading_says_where_a_paragraph_starts.py
+                st.flush()
+                self.bump("paragraphs_started_by_the_readings_marker")
+            elif _is_first_line(x0, page, st.edges):
+                # the page's own indent says a new paragraph starts here
+                st.flush()
+                self.bump("paragraphs_started_by_an_indent")
+            elif group != (None, None) and group != st.current.get("group"):
+                st.flush()
+            elif (_CAPTION_START.match(stripped)
+                    and st.current.get("kind") != "caption"):
+                # a caption starts its OWN paragraph, never rides the tail
+                # of the previous one
+                st.flush()
+            elif (y is not None and st.current.get("_last_y") is not None):
+                # A PARAGRAPH ENDS AT A BLANK BAND, prose as well as
+                # caption. It was gated to captions, and 0864 p4 read by
+                # glyphdrill3 shows what that cost: one Paragraph holding
+                # the results paragraph, the section heading "6 Conclusion"
+                # and the Conclusion paragraph, with a rectangle 1479 px
+                # tall over half the column. The same weld joined a
+                # Conclusion to an "Acknowledgements" block on
+                # lib:5a5c76391c9c p12.
+                #
+                # Nothing else in the data could stop it there: the heading
+                # is typed `text` so it is prose, it is not indented, and
+                # that reading states no block_num/par_num, so the group
+                # test above skips itself. The gap is the signal that IS
+                # present -- pitch about 61 px, the band above the heading
+                # 187 px and above the Conclusion 137 px.
+                #
+                # A display between two prose runs does NOT depend on this:
+                # `find_items` already flushes on any non-prose line type.
+                #: THE JUMP'S SIZE, NOT ITS DIRECTION. This read
+                #: `gap = y - _last_y` and tested `gap > 1.6 * ref`, which
+                #: is downward only. Reading order jumps UP at every
+                #: column break -- the foot of the left column to the head
+                #: of the right -- and an upward jump is negative, so the
+                #: paragraph ran on across it. On lib:d68e0271bd4d p400,
+                #: the book's index, obj_e390e3cade20 held three lines at
+                #: y 1937, 1973 and 322: a union box down the whole column
+                #: that overlapped every object between, and most of that
+                #: page's 15 overlap findings. Upwards the gap is stronger
+                #: evidence, not weaker: running text never goes back up.
+                gap = abs(y - st.current["_last_y"])
+                pitches = st.current.get("_pitches") or []
+                ref = sum(pitches) / len(pitches) if pitches else None
+                if ((ref and gap > 1.6 * ref)
+                        or (ref is None and h and gap > 1.8 * h)):
+                    st.flush()
 
-        flush()
-        return items
+    def _start(self, st: "_Run", anchor, payload, line: dict) -> None:
+        """Open a paragraph on this line."""
+        page, text, stripped, y = line["page"], line["text"], line["stripped"], line["y"]
+        group, block = line["group"], line["block"]
+        # T-0156 — A BREAK BEFORE THE FIRST LINE HAS NO LINE TO BREAK.
+        #
+        # `text_display` states the break that PRECEDES its line, so
+        # MathPix writes ` \\ sreyasi@mpi-inf.mpg.de` for a line that
+        # follows one. Kept verbatim at the head of a block that
+        # statement becomes a paragraph-leading `\\`, and LaTeX
+        # answers "There's no line here to end" — 15 of the eight
+        # e-prints' 146 errors, all in 1909.00741's author and
+        # affiliation block, where every line carries one.
+        #
+        # The break is meaningful BETWEEN lines and says nothing at
+        # the start of one, so it is dropped only there. The line's
+        # own text is untouched: the reading's `text` field for that
+        # line is `sreyasi@mpi-inf.mpg.de`, and this restores exactly
+        # that.
+        text = _LEADING_BREAK.sub("", text, count=1)
+        st.current = {
+            "page": page,
+            "start_anchor": anchor,
+            "end_anchor": anchor,
+            "lines": [(anchor, text, payload)],
+            "text": text,
+            "from_line_index": payload.get("_line_index"),
+            "to_line_index": payload.get("_line_index"),
+            "group": group,
+            "footnote_block": block,
+            "kind": ("caption" if _CAPTION_START.match(stripped)
+                     else "prose"),
+            "_last_y": y,
+            "_pitches": [],
+        }
+
+    def _extend(self, st: "_Run", anchor, payload, line: dict) -> None:
+        """Join this line to the open paragraph by the join its subtype states."""
+        text, y = line["text"], line["y"]
+        if y is not None and st.current.get("_last_y") is not None:
+            st.current["_pitches"].append(y - st.current["_last_y"])
+        if y is not None:
+            st.current["_last_y"] = y
+        st.current["end_anchor"] = anchor
+        st.current["lines"].append((anchor, text, payload))
+        # 256/T-0010 — the line's own subtype states how it attaches to
+        # the one before it. This used to be an unconditional space,
+        # which put one into the middle of every hyphenation-broken
+        # word: 31 of 143 stated no-space joins on Killing, Math. Ann.
+        # 33 (1889) read "Transformations gruppen". The rule was already
+        # written down in STATED_JOIN and already tested — against the
+        # Dehyphenate MUTATOR, which no build command runs. props.text
+        # is composed here, so the join has to be honoured here.
+        # A line that states nothing keeps the join this composer
+        # always did, verbatim: `text_display`'s own leading "\n\n"
+        # is MathPix saying the line begins a block, and all 34
+        # numbered rules of texbook Appendix G start one that way.
+        action = STATED_JOIN.get(payload.get("subtype") or "")
+        if action is None:
+            st.current["text"] += " " + text
+        else:
+            prev_line = st.current["lines"][-2][2] if len(st.current["lines"]) > 1 else {}
+            head, chunk, dropped = join_stated(
+                st.current["text"], text, action,
+                st.compounds,
+                (prev_line or {}).get("text") or "")
+            st.current["text"] = head + chunk
+            if dropped:
+                st.current["soft_breaks_joined"] = (
+                    st.current.get("soft_breaks_joined", 0) + 1)
+        st.current["to_line_index"] = payload.get("_line_index")
 
     def create_object(self, item: dict[str, Any], doc: Document) -> Optional[DocObject]:
         paragraph_no = self.bump("paragraphs_created")

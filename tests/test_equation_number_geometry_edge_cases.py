@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from docmodel.modules.equation import (  # noqa: E402
-    NEAR_NUMBERS, _near_numbers, _owners, _rows_named)
+    MAX_BAND_NUMBERS, NEAR_NUMBERS, _near_numbers, _owners, _rows_named)
 
 
 def _f(y0, y1, x0=100, x1=500, column=None):
@@ -77,3 +77,15 @@ def test_rows_named_both_sides_of_the_edge_threshold():
     assert _rows_named([0.0, 250.0], 0.0, 400.0, [1.0] * 4) is None        # on the top edge
     assert _rows_named([250.0, 150.0], 0.0, 400.0, [1.0] * 4) is None      # out of order
     assert _rows_named([250.0, 260.0], 0.0, 400.0, [1.0] * 4) is None      # one row twice
+
+
+def test_a_band_holding_more_than_the_bound_keeps_the_nearest_to_its_centre():
+    k = MAX_BAND_NUMBERS
+    nums = [_n(y, str(y)) for y in range(0, 10 * (3 * k), 10)]        # 3k numbers, all in the band
+    ys = [n[0] for n in nums]
+    for centre in (0.0, 10.0 * k * 1.5, 10.0 * (3 * k - 1)):         # top edge, middle, bottom edge
+        got = _near_numbers(nums, ys, centre, (0.0, 10.0 * 3 * k))
+        assert len(got) <= k + 2 * NEAR_NUMBERS
+        assert any(n[0] == centre for n in got), centre
+    exact = [_n(y, str(y)) for y in range(0, 10 * k, 10)]               # exactly the bound: all kept
+    assert len(_near_numbers(exact, [n[0] for n in exact], 5.0, (0.0, 10.0 * k))) == k
