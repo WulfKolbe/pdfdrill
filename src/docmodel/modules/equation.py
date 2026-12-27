@@ -301,16 +301,17 @@ NEAR_NUMBERS = 3
 
 #: How many numbers inside one formula's band the pairing considers. The
 #: library's fullest page has 18 numbers beside 17 formulas (docmodel-d3); a
-#: band holding more keeps the MAX_BAND_NUMBERS nearest to the formula's
-#: centre, so formulas times numbers stays bounded on any page.
+#: band holding more keeps MAX_BAND_NUMBERS // 2 on each side of the
+#: formula's centre, by order (not the nearest by distance: with uneven
+#: spacing the two differ), so formulas times numbers stays bounded.
 MAX_BAND_NUMBERS = 32
 
 
 def _near_numbers(nums, ys, ey, eys):
     """The numbers a formula may pair with: those inside its band (at most
-    MAX_BAND_NUMBERS, nearest its centre), and the NEAR_NUMBERS nearest above
-    and below. `nums` sorted by height, `ys` their heights; binary searches
-    find the band (no scan of the page)."""
+    MAX_BAND_NUMBERS: half on each side of its centre, by order), and the
+    NEAR_NUMBERS nearest above and below. `nums` sorted by height, `ys`
+    their heights; binary searches find the band (no scan of the page)."""
     lo, hi = (eys if eys is not None else (ey, ey))
     a, b = bisect_left(ys, lo), bisect_right(ys, hi)
     if b - a > MAX_BAND_NUMBERS:

@@ -79,7 +79,7 @@ def test_rows_named_both_sides_of_the_edge_threshold():
     assert _rows_named([250.0, 260.0], 0.0, 400.0, [1.0] * 4) is None      # one row twice
 
 
-def test_a_band_holding_more_than_the_bound_keeps_the_nearest_to_its_centre():
+def test_a_band_holding_more_than_the_bound_keeps_half_on_each_side_of_its_centre():
     k = MAX_BAND_NUMBERS
     nums = [_n(y, str(y)) for y in range(0, 10 * (3 * k), 10)]        # 3k numbers, all in the band
     ys = [n[0] for n in nums]
